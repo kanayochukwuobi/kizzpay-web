@@ -1288,10 +1288,11 @@
   .kp-mobile-promo {
     display: block;
     overflow: hidden;
-    margin-top: 24px;
-    border: 1px solid var(--kp-border);
-    border-radius: 19px;
+    margin-top: 25px;
+    border: 1px solid rgba(29, 72, 145, .12);
+    border-radius: 22px;
     background: var(--kp-surface);
+    box-shadow: 0 12px 30px rgba(19, 48, 104, .10);
   }
 
   .kp-mobile-promo-art {
@@ -1299,14 +1300,27 @@
     isolation: isolate;
     display: flex;
     flex-direction: column;
-    justify-content: flex-end;
-    min-height: 205px;
-    padding: 20px;
+    justify-content: space-between;
+    min-height: 238px;
+    padding: 17px 18px 19px;
     overflow: hidden;
     background:
-      radial-gradient(circle at 95% 20%, rgba(89, 153, 255, .55), transparent 36%),
-      linear-gradient(120deg, #0638b9, #0759ed 65%, #1739b7);
-    color: white;
+      radial-gradient(ellipse at 88% 18%, rgba(103, 167, 255, .42), transparent 36%),
+      linear-gradient(118deg, #071e59 0%, #1049b8 58%, #1b6ee6 100%);
+    color: #fff;
+  }
+
+  .kp-mobile-promo-art::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    width: 210px;
+    height: 210px;
+    top: -105px;
+    right: -68px;
+    border: 1px solid rgba(255,255,255,.2);
+    border-radius: 50%;
+    box-shadow: 0 0 0 22px rgba(255,255,255,.035), 0 0 0 46px rgba(255,255,255,.025);
   }
 
   .kp-mobile-promo-image {
@@ -1320,57 +1334,187 @@
     position: absolute;
     z-index: -1;
     inset: 0;
-    background: linear-gradient(90deg, rgba(5, 24, 70, .9), rgba(5, 35, 92, .12));
+    background:
+      linear-gradient(90deg, rgba(4, 18, 54, .94) 0%, rgba(5, 30, 78, .82) 48%, rgba(5, 35, 92, .22) 100%),
+      linear-gradient(0deg, rgba(3, 18, 52, .28), transparent 65%);
   }
 
-  .kp-mobile-promo-art h3 {
-    max-width: 290px;
-    margin: 12px 0 8px;
-    color: white;
-    font: 850 21px/1.18 Manrope, sans-serif;
+  .kp-mobile-promo-topline {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
   }
 
-  .kp-mobile-promo-art p {
-    max-width: 270px;
-    margin: 0;
-    color: #e0eaff;
-    font-size: 10px;
-    line-height: 1.6;
-  }
-
-  .kp-mobile-promo-art a {
+  .kp-mobile-promo-kicker,
+  .kp-mobile-promo-featured {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
+    gap: 5px;
+    color: rgba(255,255,255,.88);
+    font-size: 8px;
+    font-weight: 800;
+    letter-spacing: 1px;
+  }
+
+  .kp-mobile-promo-featured {
+    padding: 6px 8px;
+    border: 1px solid rgba(255,255,255,.22);
+    border-radius: 30px;
+    background: rgba(255,255,255,.12);
+    letter-spacing: .65px;
+    backdrop-filter: blur(8px);
+  }
+
+  .kp-mobile-promo-copy {
+    position: relative;
+    z-index: 1;
+    max-width: 76%;
+    margin-top: 25px;
+  }
+
+  .kp-mobile-promo-category {
+    display: inline-flex;
+    align-items: center;
+    padding: 5px 9px;
+    border: 1px solid rgba(255,255,255,.24);
+    border-radius: 30px;
+    background: rgba(255,255,255,.13);
+    color: #e5efff;
+    font-size: 8px;
+    font-weight: 800;
+    letter-spacing: .55px;
+    backdrop-filter: blur(8px);
+  }
+
+  .kp-mobile-promo-copy h3 {
+    max-width: 270px;
+    margin: 10px 0 7px;
+    color: #fff;
+    font: 850 clamp(20px, 5.5vw, 25px)/1.12 Manrope, sans-serif;
+    letter-spacing: -.65px;
+    text-wrap: balance;
+  }
+
+  .kp-mobile-promo-copy p {
+    max-width: 250px;
+    margin: 0;
+    color: rgba(237,244,255,.88);
+    font-size: 10px;
+    line-height: 1.55;
+  }
+
+  .kp-mobile-promo-copy a {
+    display: inline-flex;
+    align-items: center;
+    gap: 13px;
     margin-top: 14px;
-    padding: 9px 12px;
-    border-radius: 8px;
-    background: white;
-    color: #1046c9;
+    padding: 7px 7px 7px 12px;
+    border: 1px solid rgba(255,255,255,.22);
+    border-radius: 10px;
+    background: #fff;
+    color: #1248ae;
     font-size: 9px;
     font-weight: 850;
+    box-shadow: 0 5px 14px rgba(0,0,0,.12);
+    transition: transform .2s ease;
+  }
+
+  .kp-mobile-promo-copy a:active {
+    transform: translateY(1px) scale(.98);
+  }
+
+  .kp-mobile-promo-copy a > span {
+    width: 23px;
+    height: 23px;
+    display: grid;
+    place-items: center;
+    border-radius: 7px;
+    background: #eaf1ff;
+  }
+
+  .kp-mobile-promo-index {
+    position: absolute;
+    right: 17px;
+    bottom: 17px;
+    color: rgba(255,255,255,.55);
+    font: 800 32px/1 Manrope, sans-serif;
+    letter-spacing: -2px;
   }
 
   .kp-mobile-promo-controls {
-    min-height: 43px;
+    min-height: 52px;
     display: flex;
     align-items: center;
-    justify-content: flex-end;
-    gap: 12px;
+    gap: 11px;
     padding: 0 13px;
+    background: var(--kp-surface);
     color: var(--kp-muted);
-    font-size: 9px;
   }
 
-  .kp-mobile-promo-controls button {
-    width: 28px;
-    height: 28px;
+  .kp-mobile-promo-progress {
+    height: 4px;
+    flex: 1;
+    overflow: hidden;
+    border-radius: 10px;
+    background: var(--kp-border);
+  }
+
+  .kp-mobile-promo-progress > span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--kp-accent);
+    transition: width .25s ease;
+  }
+
+  .kp-mobile-promo-count {
+    flex: 0 0 auto;
+    font-size: 9px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  .kp-mobile-promo-count b {
+    color: var(--kp-text);
+  }
+
+  .kp-mobile-promo-arrows {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .kp-mobile-promo-arrows button {
+    width: 29px;
+    height: 29px;
     display: grid;
     place-items: center;
     border: 1px solid var(--kp-border);
-    border-radius: 50%;
+    border-radius: 10px;
     background: var(--kp-surface-2);
     color: var(--kp-text);
+    cursor: pointer;
+    transition: background .2s ease, color .2s ease, transform .2s ease;
+  }
+
+  .kp-mobile-promo-arrows button:active {
+    transform: scale(.93);
+    background: var(--kp-soft);
+  }
+
+  .kp-mobile-promo-slide-numbers {
+    background-color: #0a286f;
+  }
+
+  .kp-mobile-promo-slide-gifts {
+    background-color: #3b236f;
+  }
+
+  .kp-mobile-promo-slide-esim {
+    background-color: #07516e;
   }
 
   .kp-activity-panel {
