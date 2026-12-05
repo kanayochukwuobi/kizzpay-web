@@ -2032,3 +2032,7 @@
     max-height: 176px;
   }
 }
+
+/* Fixed dimensions: source artwork never controls carousel layout */
+.kp-promo-art.kp-art-backend { height: 190px; min-height: 190px; max-height: 190px; overflow: hidden; }
+.kp-mobile-promo-art { height: 176px; min-height: 176px; max-height: 176px; overflow: hidden; }
