@@ -727,30 +727,18 @@ useEffect(() => {
                   priority={activePromotion === 0}
                 />
               )}
-              <div className="kp-mobile-promo-copy">
-                <span>{currentPromotion.label}</span>
-                <h3>{currentPromotion.title}</h3>
-                <p>{currentPromotion.description}</p>
-                <Link href="#services">
-                  {currentPromotion.action} <ArrowRight size={14} />
-                </Link>
-              </div>
+              <span>{currentPromotion.label}</span>
+              <h3>{currentPromotion.title}</h3>
+              <p>{currentPromotion.description}</p>
+              <Link href="#services">
+                {currentPromotion.action} <ArrowRight size={14} />
+              </Link>
             </div>
 
             <div className="kp-mobile-promo-controls">
               <button onClick={() => changePromotion(-1)} aria-label="Previous promotion">
                 <ChevronLeft size={18} />
               </button>
-              <div className="kp-mobile-promo-indicators" aria-label={`Promotion ${activePromotion + 1} of ${promotions.length}`}>
-                {promotions.map((promotion, index) => (
-                  <button
-                    key={promotion.label}
-                    className={index === activePromotion ? "active" : ""}
-                    onClick={() => setActivePromotion(index)}
-                    aria-label={`Show ${promotion.label} promotion`}
-                  />
-                ))}
-              </div>
               <span>{activePromotion + 1} / {promotions.length}</span>
               <button onClick={() => changePromotion(1)} aria-label="Next promotion">
                 <ChevronRight size={18} />
