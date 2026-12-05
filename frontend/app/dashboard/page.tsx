@@ -725,8 +725,6 @@ useEffect(() => {
             </div>
           </section>
 
-          </section>
-
           {/* RECENT ACTIVITY */}
           <section className="kp-panel kp-activity-panel" id="activity">
             <div className="kp-activity-heading">
