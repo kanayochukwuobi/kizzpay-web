@@ -39,6 +39,7 @@ import {
   CheckCircle2,
   MailCheck,
   ShieldCheck,
+  Sparkles,
   ArrowRight,
   X,
 } from "lucide-react";
