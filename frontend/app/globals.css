@@ -3007,12 +3007,32 @@ html{scroll-snap-type:none}
   }
 
   .kp-mobile-promo-art {
-    min-height: 195px;
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    min-height: 205px;
     padding: 20px;
+    overflow: hidden;
     background:
       radial-gradient(circle at 95% 20%, rgba(89, 153, 255, .55), transparent 36%),
       linear-gradient(120deg, #0638b9, #0759ed 65%, #1739b7);
     color: white;
+  }
+
+  .kp-mobile-promo-image {
+    z-index: -2;
+    object-fit: cover;
+    object-position: center;
+  }
+
+  .kp-mobile-promo-art::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    background: linear-gradient(90deg, rgba(5, 24, 70, .9), rgba(5, 35, 92, .12));
   }
 
   .kp-mobile-promo-art h3 {
@@ -3310,8 +3330,8 @@ html{scroll-snap-type:none}
     max-width: 520px;
     padding: 22px 18px 30px;
     border-radius: 24px 24px 18px 18px;
-    background: var(--kp-card, #fff);
-    color: var(--kp-text, #172033);
+    background: var(--kp-surface);
+    color: var(--kp-text);
     box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.15);
     animation: kp-settings-enter 0.25s ease-out;
   }
@@ -3483,144 +3503,5 @@ html{scroll-snap-type:none}
   to {
     opacity: 1;
     transform: translateY(0);
-  }
-}
-
-/* KIZZPAY DASHBOARD FINISHING FIXES */
-.kp-settings-panel {
-  background: var(--kp-surface);
-  color: var(--kp-text);
-  border: 1px solid var(--kp-border);
-}
-
-.kp-settings-heading > button {
-  cursor: pointer;
-}
-
-.kp-mobile-promo-art {
-  position: relative;
-  isolation: isolate;
-  min-height: 205px;
-  display: flex;
-  align-items: flex-end;
-  overflow: hidden;
-  background: #0b3eaf;
-}
-
-.kp-mobile-promo-image {
-  z-index: -2;
-  object-fit: cover;
-  object-position: center;
-}
-
-.kp-mobile-promo-art::after {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: 0;
-  background: linear-gradient(90deg, rgba(5, 24, 70, .9) 0%, rgba(5, 35, 92, .62) 55%, rgba(5, 35, 92, .12) 100%);
-}
-
-.kp-mobile-promo-copy {
-  position: relative;
-  z-index: 1;
-  width: min(78%, 330px);
-  padding: 20px;
-}
-
-.kp-mobile-promo-copy > span {
-  color: #d9e8ff;
-  font-size: 9px;
-  font-weight: 850;
-  letter-spacing: 1.1px;
-}
-
-.kp-mobile-promo-copy h3 {
-  margin: 11px 0 8px;
-  color: #fff;
-  font: 850 21px/1.18 Manrope, sans-serif;
-}
-
-.kp-mobile-promo-copy p {
-  margin: 0;
-  color: #e0eaff;
-  font-size: 10px;
-  line-height: 1.6;
-}
-
-.kp-mobile-promo-copy a {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  margin-top: 14px;
-  padding: 9px 12px;
-  border-radius: 8px;
-  background: #fff;
-  color: #1046c9;
-  font-size: 9px;
-  font-weight: 850;
-}
-
-.kp-mobile-promo-indicators {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  margin-right: auto;
-}
-
-.kp-mobile-promo-indicators button {
-  width: 6px;
-  height: 6px;
-  padding: 0;
-  border: 0;
-  border-radius: 20px;
-  background: var(--kp-border);
-  cursor: pointer;
-}
-
-.kp-mobile-promo-indicators button.active {
-  width: 19px;
-  background: var(--kp-accent);
-}
-
-@media (max-width: 768px) {
-  .kp-settings-panel {
-    background: var(--kp-surface);
-    color: var(--kp-text);
-  }
-
-  .kp-mobile-promo-art {
-    min-height: 205px;
-    padding: 0;
-  }
-
-  .kp-mobile-promo-copy {
-    width: min(82%, 330px);
-    padding: 19px;
-  }
-
-  .kp-mobile-service {
-    color: #2475ed;
-  }
-
-  .kp-activity-panel {
-    background: var(--kp-surface);
-    border: 1px solid var(--kp-border);
-  }
-
-  .kp-bottom-nav {
-    background: var(--kp-surface);
-    border-top-color: var(--kp-border);
-  }
-}
-
-@media (max-width: 390px) {
-  .kp-mobile-promo-copy {
-    width: 88%;
-    padding: 16px;
-  }
-
-  .kp-mobile-promo-copy h3 {
-    font-size: 19px;
   }
 }
