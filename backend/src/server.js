@@ -5,6 +5,7 @@ import helmet from "helmet";
 
 const app = express();
 const PORT = process.env.PORT || 5000;
+const FIREBASE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID;
 
 app.use(helmet());
 app.use(cors({ origin: process.env.FRONTEND_URL || "http://localhost:3000" }));
@@ -12,6 +13,58 @@ app.use(express.json({ limit: "1mb" }));
 
 app.get("/api/health", (_req, res) => {
   res.json({ status: "ok", service: "KizzPay API", timestamp: new Date().toISOString() });
+});
+
+function readFirestoreValue(value) {
+  if (!value) return null;
+  if ("stringValue" in value) return value.stringValue;
+  if ("integerValue" in value) return Number(value.integerValue);
+  if ("doubleValue" in value) return value.doubleValue;
+  if ("booleanValue" in value) return value.booleanValue;
+  if ("timestampValue" in value) return value.timestampValue;
+  return null;
+}
+
+app.get("/api/promotions", async (_req, res) => {
+  if (!FIREBASE_PROJECT_ID) {
+    return res.status(503).json({ error: "Promotions are not configured." });
+  }
+
+  try {
+    const endpoint = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/promotions`;
+    const response = await fetch(endpoint, { headers: { Accept: "application/json" } });
+    if (!response.ok) {
+      const detail = await response.text();
+      console.error("Firestore promotions request failed:", response.status, detail);
+      return res.status(502).json({ error: "Promotions are temporarily unavailable." });
+    }
+
+    const payload = await response.json();
+    const promotions = (payload.documents || [])
+      .map((document) => {
+        const fields = document.fields || {};
+        const value = (key) => readFirestoreValue(fields[key]);
+        return {
+          id: document.name.split("/").pop(),
+          label: value("label") || "KIZZPAY OFFER",
+          title: value("title") || "",
+          description: value("description") || "",
+          action: value("action") || "Explore offer",
+          imageUrl: value("imageUrl") || "",
+          linkUrl: value("linkUrl") || "",
+          order: Number(value("order") ?? 0),
+          active: value("active") !== false,
+        };
+      })
+      .filter((promotion) => promotion.active && promotion.title)
+      .sort((a, b) => a.order - b.order)
+      .map(({ active, ...promotion }) => promotion);
+
+    return res.set("Cache-Control", "no-store").json({ promotions });
+  } catch (error) {
+    console.error("Promotions endpoint error:", error);
+    return res.status(500).json({ error: "Unable to load promotions." });
+  }
 });
 
 app.use((req, res) => res.status(404).json({ error: "Route not found" }));
