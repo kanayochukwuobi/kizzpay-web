@@ -716,34 +716,49 @@ useEffect(() => {
           </section>
 
           {/* MOBILE PROMOTION */}
-          <section className="kp-mobile-promo" aria-label="KizzPay promotions">
-            <div className="kp-mobile-promo-art">
+          <section className="kp-mobile-promo" aria-label="KizzPay featured promotions">
+            <div className={`kp-mobile-promo-art kp-mobile-promo-slide-${currentPromotion.artwork}`}>
               {currentPromotion.image && (
                 <Image
                   src={currentPromotion.image}
-                  alt={currentPromotion.label}
+                  alt=""
                   fill
                   sizes="(max-width: 760px) 100vw, 0px"
                   className="kp-mobile-promo-image"
                   priority={activePromotion === 0}
                 />
               )}
-              <span>{currentPromotion.label}</span>
-              <h3>{currentPromotion.title}</h3>
-              <p>{currentPromotion.description}</p>
-              <Link href="#services">
-                {currentPromotion.action} <ArrowRight size={14} />
-              </Link>
+              <div className="kp-mobile-promo-topline">
+                <span className="kp-mobile-promo-kicker">KIZZPAY EXCLUSIVE</span>
+                <span className="kp-mobile-promo-featured"><Sparkles size={11} /> FEATURED</span>
+              </div>
+              <div className="kp-mobile-promo-copy">
+                <span className="kp-mobile-promo-category">{currentPromotion.label}</span>
+                <h3>{currentPromotion.title}</h3>
+                <p>{currentPromotion.description}</p>
+                <Link href="#services">
+                  {currentPromotion.action}
+                  <span><ArrowRight size={15} /></span>
+                </Link>
+              </div>
+              <span className="kp-mobile-promo-index">{String(activePromotion + 1).padStart(2, "0")}</span>
             </div>
 
             <div className="kp-mobile-promo-controls">
-              <button onClick={() => changePromotion(-1)} aria-label="Previous promotion">
-                <ChevronLeft size={18} />
-              </button>
-              <span>{activePromotion + 1} / {promotions.length}</span>
-              <button onClick={() => changePromotion(1)} aria-label="Next promotion">
-                <ChevronRight size={18} />
-              </button>
+              <div className="kp-mobile-promo-progress" aria-hidden="true">
+                <span style={{ width: `${((activePromotion + 1) / promotions.length) * 100}%` }} />
+              </div>
+              <span className="kp-mobile-promo-count">
+                <b>{String(activePromotion + 1).padStart(2, "0")}</b> / {String(promotions.length).padStart(2, "0")}
+              </span>
+              <div className="kp-mobile-promo-arrows">
+                <button onClick={() => changePromotion(-1)} aria-label="Previous promotion">
+                  <ChevronLeft size={17} />
+                </button>
+                <button onClick={() => changePromotion(1)} aria-label="Next promotion">
+                  <ChevronRight size={17} />
+                </button>
+              </div>
             </div>
           </section>
 
