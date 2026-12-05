@@ -72,6 +72,7 @@ const promotions = [
       "Explore international numbers and keep your digital world within reach.",
     action: "Explore numbers",
     artwork: "numbers",
+    image: "/images/bonus-rewards.png",
   },
   {
     label: "GIFT CARDS",
@@ -80,6 +81,7 @@ const promotions = [
       "Discover digital gift cards for the things you enjoy.",
     action: "Explore gift cards",
     artwork: "gifts",
+    image: "/images/gift-cards.png",
   },
   {
     label: "DATA-ONLY eSIM",
@@ -88,6 +90,7 @@ const promotions = [
       "Explore data-only eSIM options for your next journey.",
     action: "Explore eSIM",
     artwork: "esim",
+    image: "/images/wallet-card.png",
   },
 ];
 
@@ -100,7 +103,7 @@ export default function DashboardPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [message, setMessage] = useState("");
 
-  const [theme, setTheme] = useState<"light" | "dark">("dark");
+  const [theme, setTheme] = useState<"light" | "dark">("light");
   const [themeReady, setThemeReady] = useState(false);
   const [activePromotion, setActivePromotion] = useState(0);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -713,20 +716,40 @@ useEffect(() => {
           </section>
 
           {/* MOBILE PROMOTION */}
-          <section className="kp-mobile-promo">
+          <section className="kp-mobile-promo" aria-label="KizzPay promotions">
             <div className="kp-mobile-promo-art">
-              <span>{currentPromotion.label}</span>
-              <h3>{currentPromotion.title}</h3>
-              <p>{currentPromotion.description}</p>
-              <Link href="#services">
-                {currentPromotion.action} <ArrowRight size={14} />
-              </Link>
+              <Image
+                src={currentPromotion.image}
+                alt={currentPromotion.label}
+                fill
+                sizes="(max-width: 760px) 100vw, 0px"
+                className="kp-mobile-promo-image"
+                priority={activePromotion === 0}
+              />
+              <div className="kp-mobile-promo-copy">
+                <span>{currentPromotion.label}</span>
+                <h3>{currentPromotion.title}</h3>
+                <p>{currentPromotion.description}</p>
+                <Link href="#services">
+                  {currentPromotion.action} <ArrowRight size={14} />
+                </Link>
+              </div>
             </div>
 
             <div className="kp-mobile-promo-controls">
               <button onClick={() => changePromotion(-1)} aria-label="Previous promotion">
                 <ChevronLeft size={18} />
               </button>
+              <div className="kp-mobile-promo-indicators" aria-label={`Promotion ${activePromotion + 1} of ${promotions.length}`}>
+                {promotions.map((promotion, index) => (
+                  <button
+                    key={promotion.label}
+                    className={index === activePromotion ? "active" : ""}
+                    onClick={() => setActivePromotion(index)}
+                    aria-label={`Show ${promotion.label} promotion`}
+                  />
+                ))}
+              </div>
               <span>{activePromotion + 1} / {promotions.length}</span>
               <button onClick={() => changePromotion(1)} aria-label="Next promotion">
                 <ChevronRight size={18} />
