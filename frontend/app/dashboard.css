@@ -1979,3 +1979,56 @@
     transform: translateY(0);
   }
 }
+
+
+/* Backend-managed promotions carousel */
+.kp-mobile-promo-art {
+  height: 176px;
+  min-height: 176px;
+  max-height: 176px;
+  justify-content: center;
+  padding: 18px 20px;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  touch-action: pan-y;
+}
+.kp-mobile-promo-copy {
+  max-width: min(78%, 330px);
+  margin: 0;
+}
+.kp-mobile-promo-copy h3 {
+  margin: 8px 0 5px;
+  font-size: clamp(17px, 4.7vw, 21px);
+}
+.kp-mobile-promo-copy p {
+  font-size: 9px;
+  line-height: 1.4;
+}
+.kp-mobile-promo-copy a { margin-top: 9px; }
+.kp-mobile-promo-category { margin-bottom: 1px; }
+.kp-promo-empty {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  color: #fff;
+  font-size: 12px;
+}
+.kp-promo-art.kp-art-backend {
+  min-height: 190px;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  touch-action: pan-y;
+}
+.kp-promo-art.kp-art-backend .kp-promo-copy { position: relative; z-index: 1; }
+.kp-mobile-promo-controls,
+.kp-mobile-promo-index,
+.kp-mobile-promo-topline { display: none !important; }
+@media (max-width: 760px) {
+  .kp-mobile-promo-art {
+    height: 176px;
+    min-height: 176px;
+    max-height: 176px;
+  }
+}
