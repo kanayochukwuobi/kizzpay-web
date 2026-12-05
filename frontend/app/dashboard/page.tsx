@@ -725,22 +725,6 @@ useEffect(() => {
             </div>
           </section>
 
-            <div className="kp-mobile-promo-controls">
-              <div className="kp-mobile-promo-progress" aria-hidden="true">
-                <span style={{ width: `${((activePromotion + 1) / promotions.length) * 100}%` }} />
-              </div>
-              <span className="kp-mobile-promo-count">
-                <b>{String(activePromotion + 1).padStart(2, "0")}</b> / {String(promotions.length).padStart(2, "0")}
-              </span>
-              <div className="kp-mobile-promo-arrows">
-                <button onClick={() => changePromotion(-1)} aria-label="Previous promotion">
-                  <ChevronLeft size={17} />
-                </button>
-                <button onClick={() => changePromotion(1)} aria-label="Next promotion">
-                  <ChevronRight size={17} />
-                </button>
-              </div>
-            </div>
           </section>
 
           {/* RECENT ACTIVITY */}
