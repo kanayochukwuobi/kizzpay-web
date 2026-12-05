@@ -107,6 +107,7 @@ export default function DashboardPage() {
   const [activePromotion, setActivePromotion] = useState(0);
   const [profileOpen, setProfileOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [activeMobileTab, setActiveMobileTab] = useState("home");
   const [activitySearch, setActivitySearch] = useState("");
   const [pageSize, setPageSize] = useState("10");
 
@@ -921,33 +922,58 @@ useEffect(() => {
 )}
 
 {/* MOBILE BOTTOM NAVIGATION */}
-<nav className="kp-bottom-nav">
-  <Link href="#overview" className="active">
-    <LayoutDashboard size={22} />
+<nav className="kp-bottom-nav" aria-label="Main navigation">
+  <Link
+    href="#overview"
+    className={activeMobileTab === "home" ? "active" : ""}
+    onClick={() => setActiveMobileTab("home")}
+    aria-current={activeMobileTab === "home" ? "page" : undefined}
+  >
+    <LayoutDashboard size={21} strokeWidth={activeMobileTab === "home" ? 2.4 : 2} />
     <span>Home</span>
   </Link>
 
-  <Link href="#wallet">
-    <Wallet size={22} />
+  <Link
+    href="#wallet"
+    className={activeMobileTab === "wallet" ? "active" : ""}
+    onClick={() => setActiveMobileTab("wallet")}
+    aria-current={activeMobileTab === "wallet" ? "page" : undefined}
+  >
+    <Wallet size={21} strokeWidth={activeMobileTab === "wallet" ? 2.4 : 2} />
     <span>Wallet</span>
   </Link>
 
-  <Link href="#services" className="kp-bottom-services">
-    <span><Grid3X3 size={24} /></span>
+  <Link
+    href="#services"
+    className={`kp-bottom-services ${activeMobileTab === "services" ? "active" : ""}`}
+    onClick={() => setActiveMobileTab("services")}
+    aria-current={activeMobileTab === "services" ? "page" : undefined}
+  >
+    <span className="kp-bottom-services-icon"><Grid3X3 size={23} strokeWidth={2.2} /></span>
     <small>Services</small>
   </Link>
 
-  <Link href="#activity">
-    <History size={22} />
+  <Link
+    href="#activity"
+    className={activeMobileTab === "history" ? "active" : ""}
+    onClick={() => setActiveMobileTab("history")}
+    aria-current={activeMobileTab === "history" ? "page" : undefined}
+  >
+    <History size={21} strokeWidth={activeMobileTab === "history" ? 2.4 : 2} />
     <span>History</span>
   </Link>
 
   <button
     type="button"
-    className={settingsOpen ? "active" : ""}
-    onClick={() => setSettingsOpen(true)}
+    className={activeMobileTab === "settings" ? "active" : ""}
+    onClick={() => {
+      setActiveMobileTab("settings");
+      setSettingsOpen(true);
+    }}
+    aria-haspopup="dialog"
+    aria-expanded={settingsOpen}
   >
-    <Settings size={22} />
+    <Settings size={21} strokeWidth={activeMobileTab === "settings" ? 2.4 : 2} />
     <span>Settings</span>
   </button>
 </nav>
