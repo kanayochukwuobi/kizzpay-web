@@ -13,5 +13,12 @@ service cloud.firestore {
         && request.resource.data.role == resource.data.role;
       allow delete: if false;
     }
+
+    // Public read powers the backend-fed promotions carousel.
+    // Writes remain restricted to trusted Firebase Console/Admin SDK access.
+    match /promotions/{promotionId} {
+      allow read: if true;
+      allow write: if false;
+    }
   }
 }
