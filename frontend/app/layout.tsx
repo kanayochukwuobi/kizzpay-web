@@ -1,6 +1,8 @@
 
 import type { Metadata } from "next";
 import "./globals.css";
+import "./auth.css";
+import "./dashboard.css";
 import { AuthProvider } from "@/components/AuthProvider";
 
 export const metadata: Metadata = {
