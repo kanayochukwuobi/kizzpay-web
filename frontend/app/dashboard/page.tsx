@@ -90,7 +90,6 @@ const promotions = [
       "Explore data-only eSIM options for your next journey.",
     action: "Explore eSIM",
     artwork: "esim",
-    image: "/images/wallet-card.png",
   },
 ];
 
@@ -718,14 +717,16 @@ useEffect(() => {
           {/* MOBILE PROMOTION */}
           <section className="kp-mobile-promo" aria-label="KizzPay promotions">
             <div className="kp-mobile-promo-art">
-              <Image
-                src={currentPromotion.image}
-                alt={currentPromotion.label}
-                fill
-                sizes="(max-width: 760px) 100vw, 0px"
-                className="kp-mobile-promo-image"
-                priority={activePromotion === 0}
-              />
+              {currentPromotion.image && (
+                <Image
+                  src={currentPromotion.image}
+                  alt={currentPromotion.label}
+                  fill
+                  sizes="(max-width: 760px) 100vw, 0px"
+                  className="kp-mobile-promo-image"
+                  priority={activePromotion === 0}
+                />
+              )}
               <div className="kp-mobile-promo-copy">
                 <span>{currentPromotion.label}</span>
                 <h3>{currentPromotion.title}</h3>
