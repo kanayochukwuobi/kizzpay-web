@@ -923,10 +923,8 @@ useEffect(() => {
   </Link>
 
   <Link
-    href="#services"
-    className={`kp-bottom-services ${activeMobileTab === "services" ? "active" : ""}`}
-    onClick={() => setActiveMobileTab("services")}
-    aria-current={activeMobileTab === "services" ? "page" : undefined}
+    href="/dashboard/services"
+    className="kp-bottom-services"
   >
     <span className="kp-bottom-services-icon"><Grid3X3 size={23} strokeWidth={2.2} /></span>
     <small>Services</small>
