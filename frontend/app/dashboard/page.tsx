@@ -143,6 +143,7 @@ export default function DashboardPage() {
 useEffect(() => {
   if (themeReady) {
     localStorage.setItem("kizzpay-dashboard-theme", theme);
+    window.dispatchEvent(new Event("kizzpay-theme-change"));
   }
 }, [theme, themeReady]);
 
