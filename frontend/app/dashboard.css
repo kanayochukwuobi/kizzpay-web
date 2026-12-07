@@ -2690,3 +2690,26 @@
     box-shadow: none !important;
   }
 }
+
+
+/* Active mobile tab floats slightly above the bar; icon and label move together. */
+@media (max-width: 760px) {
+  .kp-bottom-nav > a,
+  .kp-bottom-nav > button,
+  .kp-catalogue-bottom-nav.kp-bottom-nav > a {
+    transition: transform 180ms ease, color 180ms ease !important;
+  }
+
+  .kp-bottom-nav > a.active,
+  .kp-bottom-nav > button.active,
+  .kp-catalogue-bottom-nav.kp-bottom-nav > a.active {
+    transform: translateY(-5px) !important;
+    color: #1554d1 !important;
+  }
+
+  .kp-bottom-nav > a:not(.active),
+  .kp-bottom-nav > button:not(.active),
+  .kp-catalogue-bottom-nav.kp-bottom-nav > a:not(.active) {
+    transform: translateY(0) !important;
+  }
+}
