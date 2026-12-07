@@ -124,7 +124,7 @@ export default function SearchServicesPage() {
           </div>
         )}
       </div>
-      <nav className="kp-bottom-nav" aria-label="Main navigation">
+      <nav className="kp-bottom-nav kp-catalogue-bottom-nav" aria-label="Main navigation">
         <Link href="/dashboard"><LayoutDashboard size={21} strokeWidth={2} /><span>Home</span></Link>
         <Link href="/dashboard#wallet"><Wallet size={21} strokeWidth={2} /><span>Wallet</span></Link>
         <Link href="/dashboard/services" className="kp-bottom-services active" aria-current="page">
