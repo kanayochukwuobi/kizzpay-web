@@ -109,5 +109,25 @@ app.get("/api/services", async (_req, res) => {
   }
 });
 
+
+app.get("/api/airtime-networks", async (_req, res) => {
+  if (!FIREBASE_PROJECT_ID) return res.status(503).json({ error: "Airtime networks are not configured." });
+  try {
+    const endpoint = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/airtimeNetworks`;
+    const response = await fetch(endpoint, { headers: { Accept: "application/json" } });
+    if (!response.ok) return res.status(502).json({ error: "Airtime networks are temporarily unavailable." });
+    const payload = await response.json();
+    const networks = (payload.documents || []).map((document) => {
+      const fields = document.fields || {};
+      const value = (key) => readFirestoreValue(fields[key]);
+      return { id: document.name.split("/").pop(), name: value("name") || "", code: value("code") || "", logoUrl: value("logoUrl") || "", active: value("active") === true, sortOrder: Number(value("sortOrder") ?? 0) };
+    }).filter((network) => network.name && network.active).sort((a,b) => a.sortOrder-b.sortOrder);
+    return res.set("Cache-Control", "no-store").json({ networks });
+  } catch (error) {
+    console.error("Airtime networks endpoint error:", error);
+    return res.status(500).json({ error: "Unable to load airtime networks." });
+  }
+});
+
 app.use((req, res) => res.status(404).json({ error: "Route not found" }));
 app.listen(PORT, () => console.log(`KizzPay API running at http://localhost:${PORT}`));
