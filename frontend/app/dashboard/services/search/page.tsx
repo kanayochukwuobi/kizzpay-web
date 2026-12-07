@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Search, X, Smartphone, Wifi, Zap, Tv, Globe, ShieldCheck, Gift, Users, Gamepad2, GraduationCap, MessageSquareText, Plane, Store, ArrowLeftRight, Phone, RadioTower, ReceiptText, Grid2X2, Layers3, ChevronRight } from "lucide-react";
+import { ArrowLeft, Search, X, Smartphone, Wifi, Zap, Tv, Globe, ShieldCheck, Gift, LayoutDashboard, Wallet, History, Settings, Users, Gamepad2, GraduationCap, MessageSquareText, Plane, Store, ArrowLeftRight, Phone, RadioTower, ReceiptText, Grid2X2, Layers3, ChevronRight } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 
 type CatalogueService = {
@@ -124,12 +124,15 @@ export default function SearchServicesPage() {
           </div>
         )}
       </div>
-      <nav className="kp-catalogue-bottom-nav" aria-label="Main navigation">
-        <Link href="/dashboard"><span>Home</span></Link>
-        <Link href="/dashboard#wallet"><span>Wallet</span></Link>
-        <Link href="/dashboard/services" className="active"><span>Services</span></Link>
-        <Link href="/dashboard#activity"><span>History</span></Link>
-        <Link href="/dashboard#settings"><span>Settings</span></Link>
+      <nav className="kp-bottom-nav" aria-label="Main navigation">
+        <Link href="/dashboard"><LayoutDashboard size={21} strokeWidth={2} /><span>Home</span></Link>
+        <Link href="/dashboard#wallet"><Wallet size={21} strokeWidth={2} /><span>Wallet</span></Link>
+        <Link href="/dashboard/services" className="kp-bottom-services active" aria-current="page">
+          <span className="kp-bottom-services-icon"><Grid2X2 size={25} strokeWidth={2.2} /></span>
+          <small>Services</small>
+        </Link>
+        <Link href="/dashboard#activity"><History size={21} strokeWidth={2} /><span>History</span></Link>
+        <Link href="/dashboard#settings"><Settings size={21} strokeWidth={2} /><span>Settings</span></Link>
       </nav>
     </main>
   );
