@@ -2546,3 +2546,54 @@
     font-size: 11px;
   }
 }
+
+
+/* Normalize native button and link tabs so Settings matches every other tab */
+@media (max-width: 760px) {
+  .kp-bottom-nav > a,
+  .kp-bottom-nav > button,
+  .kp-catalogue-bottom-nav.kp-bottom-nav > a {
+    box-sizing: border-box;
+    width: 100%;
+    align-self: end;
+    justify-content: flex-end;
+    align-items: center;
+    margin: 0;
+    padding: 5px 1px 0;
+    border: 0;
+    border-radius: 0;
+    appearance: none;
+    -webkit-appearance: none;
+    background: transparent !important;
+    color: var(--kp-text);
+    font-family: inherit;
+    font-size: 11px;
+    line-height: 1;
+    text-align: center;
+    box-shadow: none;
+  }
+
+  .kp-bottom-nav > a.active,
+  .kp-bottom-nav > button.active,
+  .kp-catalogue-bottom-nav.kp-bottom-nav > a.active {
+    color: #1554d1;
+    background: transparent !important;
+  }
+
+  .kp-bottom-nav > a.active::after,
+  .kp-bottom-nav > button.active::after,
+  .kp-catalogue-bottom-nav.kp-bottom-nav > a.active::after {
+    content: "";
+    display: block;
+    flex: 0 0 42px;
+    width: 42px;
+    height: 4px;
+    margin-top: 1px;
+    border-radius: 999px;
+    background: #1554d1;
+  }
+
+  .kp-bottom-nav > button {
+    cursor: pointer;
+  }
+}
