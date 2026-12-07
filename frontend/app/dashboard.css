@@ -2426,3 +2426,75 @@
   .kp-catalogue-hero.kp-catalogue-carousel .kp-catalogue-promo-action{margin-top:8px;padding:7px 10px;font-size:9px}
   .kp-catalogue-hero.kp-catalogue-carousel .kp-catalogue-promo-dots{right:14px;bottom:11px}
 }
+
+
+/* Unified raised mobile navigation on the catalogue and search screens */
+@media (max-width: 640px) {
+  .kp-catalogue-bottom-nav.kp-bottom-nav {
+    right: 0;
+    bottom: 0;
+    left: 0;
+    min-height: calc(88px + env(safe-area-inset-bottom));
+    align-items: end;
+    padding: 12px 10px calc(12px + env(safe-area-inset-bottom));
+    border: 0;
+    border-top: 1px solid rgba(20, 40, 90, .06);
+    border-radius: 30px 30px 0 0;
+    background: var(--kp-surface);
+    box-shadow: 0 -8px 30px rgba(16, 35, 75, .09);
+  }
+
+  .kp-catalogue-bottom-nav.kp-bottom-nav > a {
+    min-height: 62px;
+    justify-content: flex-end;
+    gap: 7px;
+    padding: 5px 1px 0;
+    border-radius: 0;
+    background: transparent !important;
+    color: var(--kp-text);
+  }
+
+  .kp-catalogue-bottom-nav.kp-bottom-nav > a > span {
+    font-size: 12px;
+    line-height: 1.1;
+    font-weight: 700;
+  }
+
+  .kp-catalogue-bottom-nav.kp-bottom-nav > a.active {
+    color: #1554d1;
+  }
+
+  .kp-catalogue-bottom-nav.kp-bottom-nav > a.active::after {
+    content: "";
+    width: 42px;
+    height: 4px;
+    margin-top: 1px;
+    border-radius: 999px;
+    background: #1554d1;
+  }
+
+  .kp-catalogue-bottom-nav.kp-bottom-nav > a.kp-bottom-services {
+    margin-top: -45px;
+    gap: 8px;
+    background: transparent !important;
+  }
+
+  .kp-catalogue-bottom-nav.kp-bottom-nav .kp-bottom-services-icon {
+    width: 88px;
+    height: 88px;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: 50%;
+    background: linear-gradient(145deg, #1764f5, #1045d5);
+    color: #fff;
+    box-shadow: 0 10px 26px rgba(20, 72, 210, .3);
+  }
+
+  .kp-catalogue-bottom-nav.kp-bottom-nav .kp-bottom-services small {
+    color: var(--kp-text);
+    font-size: 12px;
+    line-height: 1.1;
+    font-weight: 750;
+  }
+}
