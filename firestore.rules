@@ -21,11 +21,12 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
     }
 
-    // Public read powers the backend-fed promotions carousel.
-    // Writes remain restricted to trusted Firebase Console/Admin SDK access.
+    // Public read powers the customer carousel; only verified admins can manage banners.
     match /promotions/{promotionId} {
       allow read: if true;
-      allow write: if false;
+      allow create, update, delete: if request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
     }
   }
 }
