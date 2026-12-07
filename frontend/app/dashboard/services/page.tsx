@@ -11,73 +11,29 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 
-type Service = { name: string; icon: typeof Smartphone; note?: string; restricted?: boolean };
-type ServiceGroup = { title: string; description: string; icon: typeof Smartphone; services: Service[] };
+type Service = { id: string; name: string; icon: string; note?: string; status: "active" | "coming_soon" | "disabled"; category: string };
 type Promotion = {
-  id: string;
-  label: string;
-  title: string;
-  description: string;
-  action: string;
-  imageUrl: string;
-  linkUrl: string;
-  order: number;
+  id: string; label: string; title: string; description: string;
+  action: string; imageUrl: string; linkUrl: string; order: number;
 };
-
-const groups: ServiceGroup[] = [
-  {
-    title: "Airtime & Data",
-    description: "Stay connected, wherever life takes you.",
-    icon: RadioTower,
-    services: [
-      { name: "Airtime", icon: Smartphone },
-      { name: "Mobile Data", icon: Wifi },
-    ],
-  },
-  {
-    title: "Bills & Utilities",
-    description: "Take care of everyday bills in one place.",
-    icon: ReceiptText,
-    services: [
-      { name: "Electricity", icon: Zap },
-      { name: "Cable TV", icon: Tv },
-      { name: "Internet", icon: Globe },
-      { name: "Insurance", icon: ShieldCheck },
-    ],
-  },
-  {
-    title: "Digital & Fun",
-    description: "Discover digital products and experiences.",
-    icon: Grid2X2,
-    services: [
-      { name: "Foreign Numbers", icon: Phone },
-      { name: "Data-only eSIM", icon: Smartphone },
-      { name: "Proxies", icon: Globe },
-      { name: "Gift Cards", icon: Gift },
-      { name: "Social Media Accounts", icon: Users },
-      { name: "Games", icon: Gamepad2 },
-      { name: "Betting", icon: Layers3, note: "Unavailable", restricted: true },
-    ],
-  },
-  {
-    title: "More",
-    description: "More ways to get things done with KizzPay.",
-    icon: Layers3,
-    services: [
-      { name: "Exam PINs", icon: GraduationCap },
-      { name: "Bulk SMS", icon: MessageSquareText },
-      { name: "Flights", icon: Plane },
-      { name: "Reseller Services", icon: Store },
-      { name: "Crypto-to-Naira", icon: ArrowLeftRight },
-    ],
-  },
-];
-
+const iconMap: Record<string, typeof Smartphone> = {
+  Smartphone, Wifi, Zap, Tv, Globe, ShieldCheck, Gift, Users, Gamepad2,
+  GraduationCap, MessageSquareText, Plane, Store, ArrowLeftRight, Phone,
+  RadioTower, ReceiptText, Grid2X2, Layers3,
+};
+const categoryOrder = ["Airtime & Data", "Bills & Utilities", "Digital & Fun", "More"];
+const categoryDetails: Record<string, { description: string; icon: typeof Smartphone }> = {
+  "Airtime & Data": { description: "Stay connected, wherever life takes you.", icon: RadioTower },
+  "Bills & Utilities": { description: "Take care of everyday bills in one place.", icon: ReceiptText },
+  "Digital & Fun": { description: "Discover digital products and experiences.", icon: Grid2X2 },
+  "More": { description: "More ways to get things done with KizzPay.", icon: Layers3 },
+};
 export default function MoreServicesPage() {
   const { user, loading } = useAuth();
   const router = useRouter();
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [promotions, setPromotions] = useState<Promotion[]>([]);
+  const [groups, setGroups] = useState<{ title: string; description: string; icon: typeof Smartphone; services: Service[] }[]>([]);
   const [activePromotion, setActivePromotion] = useState(0);
   const touchStartX = useRef<number | null>(null);
 
@@ -93,6 +49,32 @@ export default function MoreServicesPage() {
       window.removeEventListener("storage", syncTheme);
       window.removeEventListener("kizzpay-theme-change", syncTheme);
     };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadServices() {
+      try {
+        const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+        const response = await fetch(`${apiBase}/api/services`, { cache: "no-store" });
+        if (!response.ok) throw new Error("Unable to load service catalogue");
+        const data = await response.json();
+        const available = (Array.isArray(data.services) ? data.services : [])
+          .filter((item: Service) => item.status === "active" || item.status === "coming_soon");
+        const nextGroups = categoryOrder.map((title) => ({
+          title,
+          description: categoryDetails[title].description,
+          icon: categoryDetails[title].icon,
+          services: available.filter((item: Service) => item.category === title),
+        })).filter((group) => group.services.length > 0);
+        if (!cancelled) setGroups(nextGroups);
+      } catch (error) {
+        console.error("KizzPay service catalogue could not be loaded:", error);
+        if (!cancelled) setGroups([]);
+      }
+    }
+    loadServices();
+    return () => { cancelled = true; };
   }, []);
 
   useEffect(() => {
@@ -215,10 +197,10 @@ export default function MoreServicesPage() {
                   {group.services.map((service) => {
                     const Icon = service.icon;
                     return (
-                      <article className={`kp-catalogue-card ${service.restricted ? "is-unavailable" : ""}`} key={service.name} aria-disabled={service.restricted || undefined}>
+                      <article className={`kp-catalogue-card ${service.status === "coming_soon" ? "is-unavailable" : ""}`} key={service.id}>
                         <span className="kp-catalogue-icon"><Icon size={21} strokeWidth={1.9} /></span>
                         <span className="kp-catalogue-service-name">{service.name}</span>
-                        {service.restricted ? <span className="kp-catalogue-status">{service.note}</span> : <ChevronRight className="kp-catalogue-chevron" size={16} />}
+                        {service.status === "coming_soon" ? <span className="kp-catalogue-status">Coming soon</span> : <ChevronRight className="kp-catalogue-chevron" size={16} />}
                       </article>
                     );
                   })}
