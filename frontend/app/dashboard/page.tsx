@@ -49,13 +49,13 @@ import { useAuth } from "@/components/AuthProvider";
 
 const quickServices = [
   { name: "TV", icon: Tv },
-  { name: "Airtime", icon: Smartphone, href: "/dashboard/services/airtime" },
+  { name: "Airtime", icon: Smartphone },
   { name: "Data", icon: Wifi },
   { name: "Electricity", icon: Zap },
 ];
 
 const mobileServices: { name: string; icon: typeof Smartphone; href?: string }[] = [
-  { name: "Airtime", icon: Smartphone, href: "/dashboard/services/airtime" },
+  { name: "Airtime", icon: Smartphone },
   { name: "Data", icon: Globe },
   { name: "Electricity", icon: Zap },
   { name: "Cable TV", icon: Tv },
