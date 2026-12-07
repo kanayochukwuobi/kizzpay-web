@@ -2659,3 +2659,34 @@
     display: none !important;
   }
 }
+
+
+/* Active tab indicator: flat underline only, no circular or pill decoration. */
+@media (max-width: 760px) {
+  .kp-bottom-nav > a,
+  .kp-bottom-nav > button,
+  .kp-catalogue-bottom-nav.kp-bottom-nav > a {
+    border-radius: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+
+  .kp-bottom-nav > a::before,
+  .kp-bottom-nav > a::after,
+  .kp-bottom-nav > button::before,
+  .kp-bottom-nav > button::after,
+  .kp-catalogue-bottom-nav.kp-bottom-nav > a::before,
+  .kp-catalogue-bottom-nav.kp-bottom-nav > a::after {
+    content: none !important;
+    display: none !important;
+  }
+
+  .kp-bottom-nav > a.active,
+  .kp-bottom-nav > button.active,
+  .kp-catalogue-bottom-nav.kp-bottom-nav > a.active {
+    color: #1554d1 !important;
+    background: linear-gradient(#1554d1, #1554d1) center bottom / 42px 4px no-repeat !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+}
