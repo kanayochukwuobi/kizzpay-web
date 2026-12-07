@@ -2418,3 +2418,7 @@
  .kp-catalogue-category-empty{min-height:58px;padding:10px}
  .kp-catalogue-category-empty p{font-size:10px}
 }
+
+
+.kp-admin-delete{width:34px;height:34px;display:grid;place-items:center;border:1px solid #f1d8de;border-radius:8px;background:#fff7f8;color:#c64d64;cursor:pointer}
+.kp-admin-delete:hover{background:#ffedf0;border-color:#e9aab6}
