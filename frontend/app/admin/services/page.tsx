@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { addDoc, collection, doc, getDoc, getDocs, serverTimestamp, updateDoc } from "firebase/firestore";
-import { ArrowLeft, Plus, Save, RefreshCw, ShieldCheck, Trash2, X } from "lucide-react";
+import { ArrowLeft, Plus, Save, RefreshCw, ShieldCheck, X } from "lucide-react";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/components/AuthProvider";
 
