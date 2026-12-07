@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { signInWithEmailAndPassword } from "firebase/auth";
+import { signInWithEmailAndPassword, signOut } from "firebase/auth";
 import { doc, getDoc } from "firebase/firestore";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff, LockKeyhole, ShieldCheck } from "lucide-react";
@@ -40,7 +40,7 @@ export default function AdminLoginPage() {
       const credential = await signInWithEmailAndPassword(auth, email.trim(), password);
       const profile = await getDoc(doc(db, "users", credential.user.uid));
       if (!profile.exists() || profile.data().role !== "admin") {
-        await auth.signOut();
+        await signOut(auth);
         setError("This account does not have administrator access.");
         return;
       }
