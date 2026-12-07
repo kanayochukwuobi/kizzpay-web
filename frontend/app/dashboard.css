@@ -2405,3 +2405,12 @@
   .kp-catalogue-card.is-unavailable .kp-catalogue-service-name{min-width:0;flex:1;overflow-wrap:anywhere;padding-bottom:2px}
   .kp-catalogue-card.is-unavailable .kp-catalogue-status{position:absolute;right:10px;bottom:8px;margin:0;padding:3px 7px;font-size:8px;line-height:1.25;white-space:nowrap}
 }
+
+
+/* Compact promotion carousel on the services catalogue */
+.kp-catalogue-hero.kp-catalogue-carousel{min-height:158px;padding:22px 25px}
+@media(max-width:640px){
+  .kp-catalogue-hero.kp-catalogue-carousel{min-height:126px;padding:17px 18px;border-radius:18px}
+  .kp-catalogue-hero.kp-catalogue-carousel .kp-catalogue-promo-action{margin-top:8px;padding:7px 10px;font-size:9px}
+  .kp-catalogue-hero.kp-catalogue-carousel .kp-catalogue-promo-dots{right:14px;bottom:11px}
+}
