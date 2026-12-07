@@ -21,7 +21,7 @@ On the admin page, choose **Add starter catalogue**. This creates the initial ca
 3. Digital & Fun
 4. More
 
-Starter entries are marked **Coming Soon**. Betting/gambling is intentionally not included.
+Starter entries are written to Firestore and marked **Coming Soon**. The admin starter list is only an initial seeding mechanism; the customer catalogue and search read the Firestore records through the API, not a hardcoded customer-facing list. Betting is not included.
 
 ## Add or edit a service
 
