@@ -216,7 +216,7 @@ export default function MoreServicesPage() {
                           <span className="kp-catalogue-service-name">{service.name}</span>
                           {service.status === "coming_soon" ? <span className="kp-catalogue-status">Coming soon</span> : <ChevronRight className="kp-catalogue-chevron" size={16} />}
                         </article>
-                      )}
+                      )
                     );
                   })}
                 </div>
