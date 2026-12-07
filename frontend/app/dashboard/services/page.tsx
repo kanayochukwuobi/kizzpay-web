@@ -33,7 +33,8 @@ export default function MoreServicesPage() {
   const router = useRouter();
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [promotions, setPromotions] = useState<Promotion[]>([]);
-  const [groups, setGroups] = useState<{ title: string; description: string; icon: typeof Smartphone; services: Service[] }[]>([]);\n  const [catalogueLoading, setCatalogueLoading] = useState(true);
+  const [groups, setGroups] = useState<{ title: string; description: string; icon: typeof Smartphone; services: Service[] }[]>([]);
+  const [catalogueLoading, setCatalogueLoading] = useState(true);
   const [activePromotion, setActivePromotion] = useState(0);
   const touchStartX = useRef<number | null>(null);
 
@@ -71,6 +72,8 @@ export default function MoreServicesPage() {
       } catch (error) {
         console.error("KizzPay service catalogue could not be loaded:", error);
         if (!cancelled) setGroups([]);
+      } finally {
+        if (!cancelled) setCatalogueLoading(false);
       }
     }
     loadServices();
@@ -184,7 +187,11 @@ export default function MoreServicesPage() {
           <div><span>EXPLORE</span><h2>All services</h2></div>
         </div>
 
-        <div className="kp-catalogue-groups">
+        {catalogueLoading ? (
+          <div className="kp-catalogue-promo-empty">Loading services...</div>
+        ) : groups.length === 0 ? (
+          <div className="kp-catalogue-promo-empty">The service catalogue is being prepared. Please check back soon.</div>
+        ) : <div className="kp-catalogue-groups">
           {groups.map((group) => {
             const GroupIcon = group.icon;
             return (
@@ -208,7 +215,7 @@ export default function MoreServicesPage() {
               </section>
             );
           })}
-        </div>
+        </div>}
         <p className="kp-catalogue-footnote">Service availability depends on provider connections and account eligibility. Some services are still being prepared.</p>
       </div>
 
