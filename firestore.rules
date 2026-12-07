@@ -14,6 +14,13 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Customer catalogue is public-read; only trusted admins may edit it.
+    match /serviceCatalog/{serviceId} {
+      allow read: if true;
+      allow create, update, delete: if request.auth != null
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
     // Public read powers the backend-fed promotions carousel.
     // Writes remain restricted to trusted Firebase Console/Admin SDK access.
     match /promotions/{promotionId} {
