@@ -18,6 +18,7 @@ service cloud.firestore {
     match /serviceCatalog/{serviceId} {
       allow read: if true;
       allow create, update, delete: if request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
     }
 
