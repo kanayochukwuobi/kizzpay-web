@@ -101,7 +101,7 @@ export default function AirtimeRechargePage() {
               <button
                 type="button"
                 key={item.id}
-                className={`kp-airtime-network ${item.className} ${network === item.id ? "selected" : ""}`}
+                className={`kp-airtime-network ${network === item.id ? "selected" : ""}`}
                 onClick={() => setNetwork(item.id)}
                 aria-pressed={network === item.id}
               >
