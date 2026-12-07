@@ -219,7 +219,7 @@ export default function MoreServicesPage() {
         <p className="kp-catalogue-footnote">Service availability depends on provider connections and account eligibility. Some services are still being prepared.</p>
       </div>
 
-      <nav className="kp-bottom-nav" aria-label="Main navigation">
+      <nav className="kp-bottom-nav kp-catalogue-bottom-nav" aria-label="Main navigation">
         <Link href="/dashboard" className=""><LayoutDashboard size={21} strokeWidth={2} /><span>Home</span></Link>
         <Link href="/dashboard#wallet"><Wallet size={21} strokeWidth={2} /><span>Wallet</span></Link>
         <Link href="/dashboard/services" className="kp-bottom-services active" aria-current="page">
