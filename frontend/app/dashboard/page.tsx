@@ -54,7 +54,7 @@ const quickServices = [
   { name: "Electricity", icon: Zap },
 ];
 
-const mobileServices = [
+const mobileServices: { name: string; icon: typeof Smartphone; href?: string }[] = [
   { name: "Airtime", icon: Smartphone },
   { name: "Data", icon: Globe },
   { name: "Electricity", icon: Zap },
