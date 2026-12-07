@@ -62,7 +62,7 @@ const mobileServices = [
   { name: "Foreign Numbers", icon: Phone },
   { name: "Gift Cards", icon: Gift },
   { name: "Games", icon: Gamepad2 },
-  { name: "More Services", icon: Grid3X3 },
+  { name: "More Services", icon: Grid3X3, href: "/dashboard/services" },
 ];
 
 type Promotion = {
