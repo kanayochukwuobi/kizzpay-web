@@ -2498,3 +2498,51 @@
     font-weight: 750;
   }
 }
+
+
+/* Refined compact raised Services navigation — shared across customer screens */
+@media (max-width: 760px) {
+  .kp-bottom-nav,
+  .kp-catalogue-bottom-nav.kp-bottom-nav {
+    min-height: calc(76px + env(safe-area-inset-bottom));
+    padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+  }
+
+  .kp-bottom-nav > a,
+  .kp-bottom-nav > button,
+  .kp-catalogue-bottom-nav.kp-bottom-nav > a {
+    min-height: 54px;
+    gap: 6px;
+  }
+
+  .kp-bottom-nav .kp-bottom-services,
+  .kp-catalogue-bottom-nav.kp-bottom-nav > a.kp-bottom-services {
+    margin-top: -34px;
+    gap: 5px;
+    justify-content: flex-end;
+  }
+
+  .kp-bottom-services .kp-bottom-services-icon,
+  .kp-catalogue-bottom-nav.kp-bottom-nav .kp-bottom-services-icon {
+    width: 68px;
+    height: 68px;
+    box-shadow: 0 8px 21px rgba(20, 72, 210, .27);
+  }
+
+  .kp-bottom-nav .kp-bottom-services.active .kp-bottom-services-icon {
+    box-shadow: 0 10px 24px rgba(20, 72, 210, .32);
+  }
+
+  .kp-bottom-services small,
+  .kp-catalogue-bottom-nav.kp-bottom-nav .kp-bottom-services small {
+    position: relative;
+    top: -4px;
+    font-size: 11px;
+  }
+
+  .kp-bottom-nav > a > span,
+  .kp-bottom-nav > button > span,
+  .kp-catalogue-bottom-nav.kp-bottom-nav > a > span {
+    font-size: 11px;
+  }
+}
