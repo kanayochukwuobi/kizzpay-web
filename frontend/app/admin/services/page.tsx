@@ -27,7 +27,7 @@ const starterServices = [
   ["Bulk SMS","More","MessageSquareText","Bulk text messaging services","text messaging sms"],
   ["Flights","More","Plane","Flight search and booking services","air travel booking"],
   ["Reseller Services","More","Store","Tools for approved resellers","resell business"],
-  ["Crypto-to-Naira","More","ArrowLeftRight","Crypto conversion information and services","cryptocurrency conversion naira"],
+  ["Crypto-to-Naira Conversion","More","ArrowLeftRight","Crypto conversion information and services","cryptocurrency conversion naira"],
 ] as const;
 
 type ServiceStatus = "active" | "coming_soon" | "disabled";
@@ -146,19 +146,24 @@ export default function AdminServicesPage() {
     setSeeding(true);
     setNotice("");
     try {
-      const existing = new Set(services.map((service) => service.name.toLowerCase()));
-      let orderByCategory: Record<string, number> = {};
+      const existingByName = new Map(services.map((service) => [service.name.toLowerCase(), service]));
+      const orderByCategory: Record<string, number> = {};
       for (const [name, category, icon, description, keywords] of starterServices) {
-        if (existing.has(name.toLowerCase())) continue;
         const sortOrder = orderByCategory[category] ?? 0;
         orderByCategory[category] = sortOrder + 1;
-        await addDoc(collection(db, "serviceCatalog"), {
-          name, category, icon, description, keywords, status: "coming_soon",
-          sortOrder, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
-        });
+        const existing = existingByName.get(name.toLowerCase());
+        const payload = {
+          name, category, icon, description, keywords, status: "coming_soon" as ServiceStatus,
+          sortOrder, updatedAt: serverTimestamp(),
+        };
+        if (existing) {
+          await updateDoc(doc(db, "serviceCatalog", existing.id), payload);
+        } else {
+          await addDoc(collection(db, "serviceCatalog"), { ...payload, createdAt: serverTimestamp() });
+        }
       }
       await loadServices();
-      setNotice("Starter catalogue added. Services are marked Coming Soon until their integrations are ready.");
+      setNotice("The starter catalogue is now saved in Firestore. All listed services are marked Coming Soon.");
     } catch (error) {
       console.error("Could not seed starter catalogue:", error);
       setNotice("Could not add starter services. Check admin access and Firestore rules.");
