@@ -67,7 +67,7 @@ export default function MoreServicesPage() {
           description: categoryDetails[title].description,
           icon: categoryDetails[title].icon,
           services: available.filter((item: Service) => item.category === title),
-        }));
+        })).filter((group) => group.services.length > 0);
         if (!cancelled) setGroups(nextGroups);
       } catch (error) {
         console.error("KizzPay service catalogue could not be loaded:", error);
@@ -165,14 +165,7 @@ export default function MoreServicesPage() {
               )}
             </div>
           ) : (
-            <div className="kp-catalogue-default-promo">
-              <span className="kp-catalogue-default-promo-icon"><Sparkles size={23} /></span>
-              <div>
-                <span className="kp-catalogue-default-promo-label">THE KIZZPAY EXPERIENCE</span>
-                <h2>More convenience. One place.</h2>
-                <p>Discover useful services and digital essentials, all in one place.</p>
-              </div>
-            </div>
+            <p className="kp-catalogue-promo-empty">New KizzPay offers will appear here.</p>
           )}
           {promotions.length > 1 && (
             <div className="kp-catalogue-promo-dots" aria-label={`Promotion ${activePromotion + 1} of ${promotions.length}`}>
@@ -207,12 +200,7 @@ export default function MoreServicesPage() {
                   <span className="kp-catalogue-group-icon"><GroupIcon size={20} strokeWidth={1.9} /></span>
                   <div><h3>{group.title}</h3><p>{group.description}</p></div>
                 </div>
-                {group.services.length === 0 ? (
-                  <div className="kp-catalogue-category-empty">
-                    <span><Sparkles size={15} /></span>
-                    <p>New {group.title.toLowerCase()} services will appear here.</p>
-                  </div>
-                ) : <div className={`kp-catalogue-grid ${group.services.length === 1 ? "has-single-service" : ""}`}>
+                <div className="kp-catalogue-grid">
                   {group.services.map((service) => {
                     const Icon = iconMap[service.icon] || Smartphone;
                     return (
@@ -223,7 +211,7 @@ export default function MoreServicesPage() {
                       </article>
                     );
                   })}
-                </div>}
+                </div>
               </section>
             );
           })}
