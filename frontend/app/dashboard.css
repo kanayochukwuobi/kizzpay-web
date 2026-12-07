@@ -2609,3 +2609,53 @@
     display: none !important;
   }
 }
+
+
+/* Flat mobile navbar: remove every circular tab treatment, including Services.
+   Keep the navigation bar itself and the active blue underline. */
+@media (max-width: 760px) {
+  .kp-bottom-nav .kp-bottom-services,
+  .kp-catalogue-bottom-nav.kp-bottom-nav > a.kp-bottom-services {
+    margin-top: 0 !important;
+    gap: 6px !important;
+    justify-content: flex-end;
+    color: var(--kp-text);
+    background: transparent !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+
+  .kp-bottom-nav .kp-bottom-services .kp-bottom-services-icon,
+  .kp-catalogue-bottom-nav.kp-bottom-nav .kp-bottom-services-icon {
+    width: 21px !important;
+    height: 21px !important;
+    display: grid;
+    place-items: center;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    color: inherit !important;
+    box-shadow: none !important;
+    transform: none !important;
+  }
+
+  .kp-bottom-nav .kp-bottom-services.active,
+  .kp-catalogue-bottom-nav.kp-bottom-nav > a.kp-bottom-services.active {
+    color: #1554d1 !important;
+  }
+
+  .kp-bottom-nav .kp-bottom-services small,
+  .kp-catalogue-bottom-nav.kp-bottom-nav .kp-bottom-services small {
+    position: static !important;
+    top: auto !important;
+    color: inherit;
+    font-size: 11px;
+  }
+
+  .kp-bottom-nav > a.active::before,
+  .kp-bottom-nav > button.active::before,
+  .kp-catalogue-bottom-nav.kp-bottom-nav > a.active::before {
+    content: none !important;
+    display: none !important;
+  }
+}
