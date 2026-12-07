@@ -31,13 +31,13 @@ export default function AdminAirtimeNetworksPage() {
     let alive = true;
     async function check() {
       if (loading) return;
-      if (!user) { router.replace("/login"); return; }
+      if (!user) { router.replace("/admin/login"); return; }
       try {
         const profile = await getDoc(doc(db, "users", user.uid));
         if (!alive) return;
         if (profile.exists() && profile.data().role === "admin") { setAuthorized(true); await load(); }
-        else router.replace("/dashboard");
-      } catch { if (alive) router.replace("/dashboard"); }
+        else router.replace("/admin/login");
+      } catch { if (alive) router.replace("/admin/login"); }
       finally { if (alive) setChecking(false); }
     }
     check();
