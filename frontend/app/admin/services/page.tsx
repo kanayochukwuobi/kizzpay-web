@@ -174,7 +174,7 @@ export default function AdminServicesPage() {
   return (
     <main className="kp-admin-page">
       <header className="kp-admin-topbar">
-        <Link href="/dashboard" className="kp-admin-back"><ArrowLeft size={18} /> Dashboard</Link>
+        <Link href="/admin" className="kp-admin-back"><ArrowLeft size={18} /> Admin overview</Link>
         <span><ShieldCheck size={18} /> KizzPay Admin</span>
       </header>
       <div className="kp-admin-content">
