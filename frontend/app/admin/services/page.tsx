@@ -64,7 +64,7 @@ export default function AdminServicesPage() {
     async function verifyAdmin() {
       if (loading) return;
       if (!user) {
-        router.replace("/login");
+        router.replace("/admin/login");
         return;
       }
       try {
@@ -74,11 +74,11 @@ export default function AdminServicesPage() {
           setAuthorized(true);
           await loadServices();
         } else {
-          router.replace("/dashboard");
+          router.replace("/admin/login");
         }
       } catch (error) {
         console.error("Admin access check failed:", error);
-        if (active) router.replace("/dashboard");
+        if (active) router.replace("/admin/login");
       } finally {
         if (active) setChecking(false);
       }
