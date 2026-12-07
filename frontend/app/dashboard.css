@@ -2220,7 +2220,7 @@
 .kp-service-search-content{max-width:850px;min-height:calc(100vh - 150px)}
 .kp-service-search-field{height:58px;display:flex;align-items:center;gap:13px;padding:0 17px;border:1px solid var(--cat-border);border-radius:17px;background:var(--cat-surface);color:var(--cat-muted);box-shadow:0 8px 24px rgba(25,49,89,.045)}
 .kp-service-search-field:focus-within{border-color:var(--cat-blue);box-shadow:0 0 0 4px color-mix(in srgb,var(--cat-blue) 12%,transparent)}
-.kp-service-search-field input{width:100%;min-width:0;border:0;outline:0;background:transparent;color:var(--cat-text);font:500 14px inherit}
+.kp-service-search-field input{width:100%;min-width:0;border:0;outline:0;background:transparent;color:var(--cat-text);font-family:inherit;font-size:14px;font-weight:500}
 .kp-service-search-field input::placeholder{color:var(--cat-muted)}
 .kp-service-search-field input::-webkit-search-cancel-button{display:none}
 .kp-service-search-field button{width:30px;height:30px;display:grid;place-items:center;border:0;border-radius:9px;background:var(--cat-soft);color:var(--cat-muted);cursor:pointer}
