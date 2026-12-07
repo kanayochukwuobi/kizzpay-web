@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  ArrowLeft, Search, Smartphone, Wifi, Zap, Tv, Globe, ShieldCheck, Gift,
+  ArrowLeft, Search, Smartphone, Wifi, Zap, Tv, Globe, ShieldCheck, Gift, LayoutDashboard,
   Users, Gamepad2, GraduationCap, MessageSquareText, Plane, Store,
   ArrowLeftRight, Phone, Grid2X2, Wallet, History, Settings,
   ChevronRight, RadioTower, ReceiptText, Sparkles, Layers3, ArrowRight
@@ -219,12 +219,15 @@ export default function MoreServicesPage() {
         <p className="kp-catalogue-footnote">Service availability depends on provider connections and account eligibility. Some services are still being prepared.</p>
       </div>
 
-      <nav className="kp-catalogue-bottom-nav" aria-label="Main navigation">
-        <Link href="/dashboard"><Wallet size={19} /><span>Home</span></Link>
-        <Link href="/dashboard#wallet"><Wallet size={19} /><span>Wallet</span></Link>
-        <Link href="/dashboard/services" className="active"><Grid2X2 size={20} /><span>Services</span></Link>
-        <Link href="/dashboard#activity"><History size={19} /><span>History</span></Link>
-        <Link href="/dashboard#settings"><Settings size={19} /><span>Settings</span></Link>
+      <nav className="kp-bottom-nav" aria-label="Main navigation">
+        <Link href="/dashboard" className=""><LayoutDashboard size={21} strokeWidth={2} /><span>Home</span></Link>
+        <Link href="/dashboard#wallet"><Wallet size={21} strokeWidth={2} /><span>Wallet</span></Link>
+        <Link href="/dashboard/services" className="kp-bottom-services active" aria-current="page">
+          <span className="kp-bottom-services-icon"><Grid2X2 size={25} strokeWidth={2.2} /></span>
+          <small>Services</small>
+        </Link>
+        <Link href="/dashboard#activity"><History size={21} strokeWidth={2} /><span>History</span></Link>
+        <Link href="/dashboard#settings"><Settings size={21} strokeWidth={2} /><span>Settings</span></Link>
       </nav>
     </main>
   );
