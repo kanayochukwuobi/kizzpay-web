@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  ArrowLeft, Smartphone, Wifi, Zap, Tv, Globe, ShieldCheck, Gift,
+  ArrowLeft, Search, Smartphone, Wifi, Zap, Tv, Globe, ShieldCheck, Gift,
   Users, Gamepad2, GraduationCap, MessageSquareText, Plane, Store,
   ArrowLeftRight, Phone, Grid2X2, Wallet, History, Settings,
   ChevronRight, RadioTower, ReceiptText, Sparkles, Layers3, ArrowRight
@@ -153,9 +153,11 @@ export default function MoreServicesPage() {
   return (
     <main className="kp-catalogue" data-theme={theme}>
       <header className="kp-catalogue-topbar">
-        <Link href="/dashboard" className="kp-catalogue-back" aria-label="Back to dashboard"><ArrowLeft size={19} /></Link>
-        <Link href="/dashboard" className="kp-catalogue-brand"><span className="kp-catalogue-logo">K</span><b>KizzPay</b></Link>
-        <span className="kp-catalogue-topbar-spacer" aria-hidden="true" />
+        <div className="kp-catalogue-nav-left">
+          <Link href="/dashboard" className="kp-catalogue-back" aria-label="Back to dashboard"><ArrowLeft size={19} /></Link>
+          <span className="kp-catalogue-nav-title">All services</span>
+        </div>
+        <Link href="/dashboard/services/search" className="kp-catalogue-search-button" aria-label="Search services"><Search size={19} /></Link>
       </header>
 
       <div className="kp-catalogue-content">
@@ -198,7 +200,6 @@ export default function MoreServicesPage() {
 
         <div className="kp-catalogue-intro">
           <div><span>EXPLORE</span><h2>All services</h2></div>
-          <p>{groups.reduce((sum, group) => sum + group.services.length, 0)} services across 4 categories</p>
         </div>
 
         <div className="kp-catalogue-groups">
@@ -209,7 +210,6 @@ export default function MoreServicesPage() {
                 <div className="kp-catalogue-group-heading">
                   <span className="kp-catalogue-group-icon"><GroupIcon size={20} strokeWidth={1.9} /></span>
                   <div><h3>{group.title}</h3><p>{group.description}</p></div>
-                  <span className="kp-catalogue-group-count">{group.services.length.toString().padStart(2, "0")}</span>
                 </div>
                 <div className="kp-catalogue-grid">
                   {group.services.map((service) => {
