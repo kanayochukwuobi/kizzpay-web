@@ -689,7 +689,7 @@ useEffect(() => {
 
                 return (
                   <Link
-                    href="#services"
+                    href={service.href || "#services"}
                     className="kp-mobile-service"
                     key={service.name}
                   >
