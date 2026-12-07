@@ -67,5 +67,47 @@ app.get("/api/promotions", async (_req, res) => {
   }
 });
 
+
+app.get("/api/services", async (_req, res) => {
+  if (!FIREBASE_PROJECT_ID) {
+    return res.status(503).json({ error: "Service catalogue is not configured." });
+  }
+  try {
+    const endpoint = "https://firestore.googleapis.com/v1/projects/" + FIREBASE_PROJECT_ID + "/databases/(default)/documents/serviceCatalog";
+    const response = await fetch(endpoint, { headers: { Accept: "application/json" } });
+    if (!response.ok) {
+      const detail = await response.text();
+      console.error("Firestore service catalogue request failed:", response.status, detail);
+      return res.status(502).json({ error: "Service catalogue is temporarily unavailable." });
+    }
+    const payload = await response.json();
+    const categoryOrder = ["Airtime & Data", "Bills & Utilities", "Digital & Fun", "More"];
+    const services = (payload.documents || []).map((document) => {
+      const fields = document.fields || {};
+      const value = (key) => readFirestoreValue(fields[key]);
+      return {
+        id: document.name.split("/").pop(),
+        name: value("name") || "",
+        category: value("category") || "",
+        description: value("description") || "",
+        icon: value("icon") || "Smartphone",
+        keywords: value("keywords") || "",
+        status: value("status") || "coming_soon",
+        sortOrder: Number(value("sortOrder") ?? 0),
+      };
+    }).filter((service) =>
+      service.name && categoryOrder.includes(service.category)
+      && ["active", "coming_soon"].includes(service.status)
+    ).sort((a, b) =>
+      categoryOrder.indexOf(a.category) - categoryOrder.indexOf(b.category)
+      || a.sortOrder - b.sortOrder || a.name.localeCompare(b.name)
+    );
+    return res.set("Cache-Control", "no-store").json({ services });
+  } catch (error) {
+    console.error("Service catalogue endpoint error:", error);
+    return res.status(500).json({ error: "Unable to load service catalogue." });
+  }
+});
+
 app.use((req, res) => res.status(404).json({ error: "Route not found" }));
 app.listen(PORT, () => console.log(`KizzPay API running at http://localhost:${PORT}`));
