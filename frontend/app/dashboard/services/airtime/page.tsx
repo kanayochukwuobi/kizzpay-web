@@ -1,30 +1,73 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useAuth } from "@/components/AuthProvider";
 import {
-  ArrowLeft, RadioTower, Smartphone, ReceiptText, Wallet,
-  LayoutDashboard, Grid2X2, History, Settings, LockKeyhole, Check
+  ArrowLeft, RadioTower, Smartphone, ReceiptText, Wallet, LockKeyhole, Check
 } from "lucide-react";
 import "./airtime.css";
 
-const networks = [
-  { id: "mtn", name: "MTN", mark: "MTN", className: "mtn" },
-  { id: "airtel", name: "Airtel", mark: "airtel", className: "airtel" },
-  { id: "glo", name: "Glo", mark: "glo", className: "glo" },
-  { id: "9mobile", name: "9mobile", mark: "9", className: "nine" },
-];
+type Network = { id: string; name: string; code: string; logoUrl?: string; active: boolean; sortOrder: number };
+type Promotion = { id: string; label: string; title: string; description: string; imageUrl: string; action: string; linkUrl: string; order: number };
 
 const quickAmounts = [100, 200, 500, 1000];
 
 export default function AirtimeRechargePage() {
-  const [network, setNetwork] = useState("mtn");
+  const { user, loading } = useAuth();
+  const router = useRouter();
+  const [serviceReady, setServiceReady] = useState<boolean | null>(null);
+  const [networks, setNetworks] = useState<Network[]>([]);
+  const [promotions, setPromotions] = useState<Promotion[]>([]);
+  const [network, setNetwork] = useState("");
   const [phone, setPhone] = useState("");
   const [amount, setAmount] = useState("");
+  useEffect(() => {
+    if (!loading && !user) router.replace("/login");
+  }, [loading, user, router]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const api = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+    async function loadPageData() {
+      try {
+        const [servicesRes, networksRes, promosRes] = await Promise.all([
+          fetch(`${api}/api/services`, { cache: "no-store" }),
+          fetch(`${api}/api/airtime-networks`, { cache: "no-store" }),
+          fetch(`${api}/api/promotions`, { cache: "no-store" }),
+        ]);
+        if (!servicesRes.ok) throw new Error("Could not verify service availability");
+        const servicesData = await servicesRes.json();
+        const airtime = (servicesData.services || []).find((item: { name: string; status: string }) => item.name.toLowerCase() === "airtime");
+        if (cancelled) return;
+        setServiceReady(airtime?.status === "active");
+        if (networksRes.ok) {
+          const data = await networksRes.json();
+          const list = Array.isArray(data.networks) ? data.networks : [];
+          setNetworks(list);
+          setNetwork(list[0]?.id || "");
+        }
+        if (promosRes.ok) {
+          const data = await promosRes.json();
+          setPromotions(Array.isArray(data.promotions) ? data.promotions : []);
+        }
+      } catch (error) {
+        console.error("Airtime setup could not be loaded:", error);
+        if (!cancelled) setServiceReady(false);
+      }
+    }
+    loadPageData();
+    return () => { cancelled = true; };
+  }, []);
+
   const formattedAmount = useMemo(() => {
     const value = Number(amount);
     return amount && Number.isFinite(value) ? `₦${value.toLocaleString("en-NG")}` : "";
   }, [amount]);
+
+  if (loading || !user || serviceReady === null) return <main className="kp-airtime-page kp-airtime-loading">Checking Airtime availability...</main>;
+  if (!serviceReady) return <main className="kp-airtime-page kp-airtime-unavailable"><section><h1>Airtime is coming soon</h1><p>This service has not been enabled by the KizzPay administrator yet.</p><Link href="/dashboard/services">Back to services</Link></section></main>;
 
   return (
     <main className="kp-airtime-page">
@@ -35,6 +78,7 @@ export default function AirtimeRechargePage() {
       </header>
 
       <div className="kp-airtime-content">
+        {promotions[0] && <section className="kp-airtime-promo" style={promotions[0].imageUrl ? { backgroundImage: `linear-gradient(90deg,rgba(5,20,60,.88),rgba(5,30,80,.32)),url("${promotions[0].imageUrl}")` } : undefined}><span>{promotions[0].label}</span><strong>{promotions[0].title}</strong><p>{promotions[0].description}</p></section>}
         <section className="kp-airtime-hero">
           <div className="kp-airtime-hero-copy">
             <span className="kp-airtime-eyebrow">STAY CONNECTED</span>
@@ -53,7 +97,7 @@ export default function AirtimeRechargePage() {
             <div><h2>Select Network</h2><p>Auto-detect works when you type number</p></div>
           </div>
           <div className="kp-airtime-networks" role="group" aria-label="Select mobile network">
-            {networks.map((item) => (
+            {networks.length === 0 ? <p className="kp-airtime-no-networks">No networks have been enabled by the administrator yet.</p> : networks.map((item) => (
               <button
                 type="button"
                 key={item.id}
@@ -61,12 +105,7 @@ export default function AirtimeRechargePage() {
                 onClick={() => setNetwork(item.id)}
                 aria-pressed={network === item.id}
               >
-                <span className="kp-airtime-network-logo">
-                  {item.id === "mtn" ? <span className="kp-mtn-mark">MTN</span>
-                    : item.id === "airtel" ? <span className="kp-airtel-mark">a<span>irtel</span></span>
-                    : item.id === "glo" ? <span className="kp-glo-mark">glo</span>
-                    : <span className="kp-nine-mark">9<small>mobile</small></span>}
-                </span>
+                <span className="kp-airtime-network-logo">{item.logoUrl ? <img src={item.logoUrl} alt="" /> : <span className="kp-airtime-network-fallback">{item.code || item.name.slice(0,3).toUpperCase()}</span>}</span>
                 <b>{item.name}</b>
                 {network === item.id && <span className="kp-airtime-check"><Check size={15} /></span>}
               </button>
@@ -126,13 +165,6 @@ export default function AirtimeRechargePage() {
         <p className="kp-airtime-coming-soon">Airtime purchases will be enabled when the payment provider is connected.</p>
       </div>
 
-      <nav className="kp-airtime-bottom-nav" aria-label="Main navigation">
-        <Link href="/dashboard"><LayoutDashboard size={20} /><span>Home</span></Link>
-        <Link href="/dashboard#wallet"><Wallet size={20} /><span>Wallet</span></Link>
-        <Link href="/dashboard/services" className="active" aria-current="page"><Grid2X2 size={20} /><span>Services</span></Link>
-        <Link href="/dashboard#activity"><History size={20} /><span>History</span></Link>
-        <Link href="/dashboard#settings"><Settings size={20} /><span>Settings</span></Link>
-      </nav>
     </main>
   );
 }
