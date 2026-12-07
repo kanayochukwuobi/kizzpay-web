@@ -33,7 +33,7 @@ export default function MoreServicesPage() {
   const router = useRouter();
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [promotions, setPromotions] = useState<Promotion[]>([]);
-  const [groups, setGroups] = useState<{ title: string; description: string; icon: typeof Smartphone; services: Service[] }[]>([]);
+  const [groups, setGroups] = useState<{ title: string; description: string; icon: typeof Smartphone; services: Service[] }[]>([]);\n  const [catalogueLoading, setCatalogueLoading] = useState(true);
   const [activePromotion, setActivePromotion] = useState(0);
   const touchStartX = useRef<number | null>(null);
 
@@ -195,7 +195,7 @@ export default function MoreServicesPage() {
                 </div>
                 <div className="kp-catalogue-grid">
                   {group.services.map((service) => {
-                    const Icon = service.icon;
+                    const Icon = iconMap[service.icon] || Smartphone;
                     return (
                       <article className={`kp-catalogue-card ${service.status === "coming_soon" ? "is-unavailable" : ""}`} key={service.id}>
                         <span className="kp-catalogue-icon"><Icon size={21} strokeWidth={1.9} /></span>
