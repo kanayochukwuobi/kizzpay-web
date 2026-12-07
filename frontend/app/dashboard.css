@@ -2597,3 +2597,15 @@
     cursor: pointer;
   }
 }
+
+
+/* Remove the stray circular active-state marker from ordinary mobile tabs.
+   The raised Services button is intentionally excluded. */
+@media (max-width: 760px) {
+  .kp-bottom-nav > a:not(.kp-bottom-services).active::before,
+  .kp-bottom-nav > button.active::before,
+  .kp-catalogue-bottom-nav.kp-bottom-nav > a:not(.kp-bottom-services).active::before {
+    content: none !important;
+    display: none !important;
+  }
+}
