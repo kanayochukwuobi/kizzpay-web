@@ -10,7 +10,7 @@ import { useAuth } from "@/components/AuthProvider";
 import {
   Activity, ArrowRight, BarChart3, Bell, ChevronRight, CircleHelp,
   Gift, LayoutDashboard, LogOut, Megaphone, Package, Settings,
-  ShieldCheck, Users, WalletCards
+  RadioTower, ShieldCheck, Users, WalletCards
 } from "lucide-react";
 
 type Overview = { services: number; activeServices: number; promotions: number; activePromotions: number };
