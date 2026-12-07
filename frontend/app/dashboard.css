@@ -2713,3 +2713,41 @@
     transform: translateY(0) !important;
   }
 }
+
+
+/* Keep the active underline fixed on the navbar; lift only the icon and label. */
+@media (max-width: 760px) {
+  .kp-bottom-nav > a.active,
+  .kp-bottom-nav > button.active,
+  .kp-catalogue-bottom-nav.kp-bottom-nav > a.active {
+    transform: none !important;
+    transition: color 180ms ease !important;
+  }
+
+  .kp-bottom-nav > a > svg,
+  .kp-bottom-nav > a > span,
+  .kp-bottom-nav > button > svg,
+  .kp-bottom-nav > button > span,
+  .kp-catalogue-bottom-nav.kp-bottom-nav > a > svg,
+  .kp-catalogue-bottom-nav.kp-bottom-nav > a > span {
+    transform: translateY(0);
+    transition: transform 180ms ease !important;
+  }
+
+  .kp-bottom-nav > a.active > svg,
+  .kp-bottom-nav > a.active > span,
+  .kp-bottom-nav > button.active > svg,
+  .kp-bottom-nav > button.active > span,
+  .kp-catalogue-bottom-nav.kp-bottom-nav > a.active > svg,
+  .kp-catalogue-bottom-nav.kp-bottom-nav > a.active > span {
+    transform: translateY(-4px) !important;
+  }
+
+  .kp-bottom-nav > a.kp-bottom-services.active .kp-bottom-services-icon,
+  .kp-bottom-nav > a.kp-bottom-services.active small,
+  .kp-catalogue-bottom-nav.kp-bottom-nav > a.kp-bottom-services.active .kp-bottom-services-icon,
+  .kp-catalogue-bottom-nav.kp-bottom-nav > a.kp-bottom-services.active small {
+    transform: translateY(-4px) !important;
+    transition: transform 180ms ease !important;
+  }
+}
