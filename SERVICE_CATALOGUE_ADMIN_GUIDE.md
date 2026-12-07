@@ -8,7 +8,7 @@ The customer catalogue and service search read from the Firestore `serviceCatalo
 2. In Firebase Console, open Firestore Database and locate `users/{your-auth-uid}`.
 3. Change the existing profile's `role` field from `customer` to `admin`. Do this only for trusted administrators, using the Firebase Console or another trusted Admin SDK process. Do not expose admin credentials in the frontend.
 4. Publish the repository's updated `firestore.rules` rules.
-5. Open `/admin/services` while signed in with that account.
+5. Open `/admin/login`, sign in with that account, and use the Admin Overview to open Service Management or Promotion Banners.
 
 The admin screen also checks the profile role before rendering. Firestore rules independently enforce the same role for catalogue writes. Customers can read the public catalogue but cannot create, edit, or delete catalogue entries.
 
@@ -58,3 +58,12 @@ Collection: `serviceCatalog`
 - `createdAt` and `updatedAt` (timestamps)
 
 The backend endpoint reads only valid categories and the two customer-visible statuses, then sorts by category order and `sortOrder`.
+
+## Admin portal
+
+- `/admin/login` is the dedicated administrator sign-in page. It uses the existing Firebase Authentication account and checks `users/{uid}.role === 'admin'` before granting portal access.
+- `/admin` is the central administration dashboard.
+- `/admin/services` manages the customer-facing service catalogue.
+- `/admin/promotions` creates and manages carousel banners. Each banner supports a label, headline, description, button text, image URL, destination URL, display order, and draft/active status.
+
+The updated Firestore rules allow public reads for customer-facing promotions but restrict promotion writes to signed-in users whose Firestore profile role is `admin`. Publish `firestore.rules` in Firebase Console before using promotion management. The admin portal currently shows user management, transactions, analytics, and settings as planned modules; those are not implemented or connected yet.
