@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { addDoc, collection, doc, getDoc, getDocs, serverTimestamp, updateDoc } from "firebase/firestore";
+import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, updateDoc } from "firebase/firestore";
 import { ArrowLeft, Plus, Save, RefreshCw, ShieldCheck, X } from "lucide-react";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/components/AuthProvider";
@@ -142,6 +142,19 @@ export default function AdminServicesPage() {
     }
   }
 
+  async function deleteService(service: ServiceRecord) {
+    if (!window.confirm(`Delete "${service.name}" from the service catalogue?`)) return;
+    try {
+      await deleteDoc(doc(db, "serviceCatalog", service.id));
+      if (editingId === service.id) resetForm();
+      await loadServices();
+      setNotice(`"${service.name}" was deleted from the catalogue.`);
+    } catch (error) {
+      console.error("Could not delete catalogue service:", error);
+      setNotice("Could not delete this service. Check administrator permissions.");
+    }
+  }
+
   async function seedStarterCatalogue() {
     setSeeding(true);
     setNotice("");
@@ -210,6 +223,7 @@ export default function AdminServicesPage() {
                   <div className="kp-admin-service-copy"><b>{service.name}</b><span>{service.category} · Order {service.sortOrder}</span></div>
                   <select aria-label={"Change status for " + service.name} value={service.status} onChange={(e) => changeStatus(service, e.target.value as ServiceStatus)}><option value="active">Available</option><option value="coming_soon">Coming Soon</option><option value="disabled">Disabled</option></select>
                   <button type="button" className="kp-admin-edit" onClick={() => editService(service)}>Edit</button>
+                  <button type="button" className="kp-admin-delete" onClick={() => deleteService(service)} aria-label={`Delete ${service.name}`}><Trash2 size={15} /></button>
                 </article>
               ))}
             </div>
