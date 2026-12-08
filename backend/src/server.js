@@ -157,5 +157,64 @@ app.get("/api/airtime-networks", async (_req, res) => {
   }
 });
 
+
+app.get("/api/data-plans", async (req, res) => {
+  if (!FIREBASE_PROJECT_ID) return res.status(503).json({ error: "Data plans are not configured." });
+  try {
+    const endpoint = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/dataPlans`;
+    const documents = [];
+    let pageToken = "";
+    do {
+      const url = new URL(endpoint);
+      url.searchParams.set("pageSize", "100");
+      if (pageToken) url.searchParams.set("pageToken", pageToken);
+      const response = await fetch(url, { headers: { Accept: "application/json" } });
+      if (!response.ok) {
+        const detail = await response.text();
+        console.error("Firestore data plans request failed:", response.status, detail);
+        return res.status(502).json({ error: "Data plans are temporarily unavailable." });
+      }
+      const payload = await response.json();
+      documents.push(...(payload.documents || []));
+      pageToken = payload.nextPageToken || "";
+    } while (pageToken);
+
+    const requestedNetworkId = String(req.query.networkId || "").trim();
+    const requestedNetworkCode = String(req.query.networkCode || "").trim().toUpperCase();
+    const requestedCategory = String(req.query.category || "").trim().toLowerCase();
+    const plans = documents.map((document) => {
+      const fields = document.fields || {};
+      const value = (key) => readFirestoreValue(fields[key]);
+      const networkCode = String(value("networkCode") || value("code") || "").toUpperCase();
+      return {
+        id: document.name.split("/").pop(),
+        networkId: String(value("networkId") || ""),
+        networkCode,
+        networkName: String(value("networkName") || ""),
+        name: String(value("name") || ""),
+        dataAmount: String(value("dataAmount") || value("volume") || ""),
+        validity: String(value("validity") || ""),
+        price: Number(value("price") || 0),
+        category: String(value("category") || "monthly").toLowerCase().replace(/[ -]+/g, "_"),
+        description: String(value("description") || ""),
+        featured: value("featured") === true,
+        sortOrder: Number(value("sortOrder") ?? 0),
+        status: String(value("status") || "disabled"),
+      };
+    }).filter((plan) => {
+      const networkMatches = (!requestedNetworkId && !requestedNetworkCode)
+        || (requestedNetworkId && plan.networkId === requestedNetworkId)
+        || (requestedNetworkCode && plan.networkCode === requestedNetworkCode);
+      return plan.name && plan.price > 0 && plan.dataAmount && plan.status === "active"
+        && networkMatches && (!requestedCategory || plan.category === requestedCategory);
+    }).sort((a, b) => Number(b.featured) - Number(a.featured) || a.sortOrder - b.sortOrder || a.price - b.price)
+      .map(({ status, ...plan }) => plan);
+    return res.set("Cache-Control", "no-store").json({ plans });
+  } catch (error) {
+    console.error("Data plans endpoint error:", error);
+    return res.status(500).json({ error: "Unable to load data plans." });
+  }
+});
+
 app.use((req, res) => res.status(404).json({ error: "Route not found" }));
 app.listen(PORT, () => console.log(`KizzPay API running at http://localhost:${PORT}`));
