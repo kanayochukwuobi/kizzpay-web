@@ -13,6 +13,8 @@ type Network = { id: string; name: string; code: string; logoUrl?: string; prefi
 type Promotion = { id: string; label: string; title: string; description: string; imageUrl: string; action: string; linkUrl: string; placement?: string; order: number };
 
 const quickAmounts = [100, 200, 500, 1000];
+const MIN_AIRTIME_AMOUNT = 50;
+const MAX_AIRTIME_AMOUNT = 100_000_000;
 
 function NetworkLogo({ network }: { network: Network }) {
   const key = (network.code + " " + network.name).toLowerCase();
@@ -94,6 +96,16 @@ export default function AirtimeRechargePage() {
     const delta = (event.changedTouches[0]?.clientX ?? promoTouchStart.current) - promoTouchStart.current;
     promoTouchStart.current = null;
     if (Math.abs(delta) > 40) changePromotion(delta < 0 ? 1 : -1);
+  }
+
+  function handleAmountChange(value: string) {
+    const digits = value.replace(/\\D/g, "").replace(/^0+(?=\\d)/, "");
+    if (!digits || Number(digits) === 0) {
+      setAmount("");
+      return;
+    }
+    const numericValue = Number(digits);
+    setAmount(String(Math.min(numericValue, MAX_AIRTIME_AMOUNT)));
   }
 
   function handlePhoneChange(value: string) {
@@ -222,17 +234,19 @@ export default function AirtimeRechargePage() {
           <label className="kp-airtime-field">
             <span className="kp-airtime-field-icon"><Wallet size={25} /></span>
             <input
-              type="number"
+              type="text"
               inputMode="numeric"
-              min="50"
-              placeholder="Amount"
-              value={amount}
-              onChange={(event) => setAmount(event.target.value)}
-              aria-label="Amount"
+              autoComplete="off"
+              maxLength={12}
+              placeholder="Enter amount"
+              value={amount ? Number(amount).toLocaleString("en-NG") : ""}
+              onChange={(event) => handleAmountChange(event.target.value)}
+              aria-label="Amount in naira"
+              aria-describedby="kp-airtime-amount-hint"
             />
           </label>
 
-          <div className="kp-airtime-amounts" aria-label="Suggested amounts">
+          <p className="kp-airtime-amount-hint" id="kp-airtime-amount-hint">Minimum ₦50 · Maximum ₦100,000,000</p>\n          {amountIsBelowMinimum && <p className="kp-airtime-phone-warning">Enter at least ₦50.</p>}\n          <div className="kp-airtime-amounts" aria-label="Suggested amounts">
             {quickAmounts.map((value) => (
               <button
                 type="button"
