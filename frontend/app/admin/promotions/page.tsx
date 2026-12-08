@@ -9,8 +9,15 @@ import { ArrowLeft, Megaphone, Plus, Save, ShieldCheck, X, RefreshCw } from "luc
 import { auth, db } from "@/lib/firebase";
 import { useAuth } from "@/components/AuthProvider";
 
-type Promotion = { id: string; label: string; title: string; description: string; action: string; imageUrl: string; linkUrl: string; placement: "dashboard" | "airtime" | "both"; order: number; active: boolean };
-const blank = { label: "KIZZPAY OFFER", title: "", description: "", action: "Explore offer", imageUrl: "", linkUrl: "", placement: "dashboard" as const, order: 0, active: false };
+type PromotionPlacement = "dashboard" | "more_services" | "airtime" | "both";
+type Promotion = { id: string; label: string; title: string; description: string; action: string; imageUrl: string; linkUrl: string; placement: PromotionPlacement; order: number; active: boolean };
+const blank = { label: "KIZZPAY OFFER", title: "", description: "", action: "Explore offer", imageUrl: "", linkUrl: "", placement: "dashboard" as PromotionPlacement, order: 0, active: false };
+const placementLabels: Record<PromotionPlacement, string> = {
+  dashboard: "Dashboard",
+  more_services: "More Services",
+  airtime: "Airtime",
+  both: "Multiple pages",
+};
 
 export default function AdminPromotionsPage() {
   const { user, loading } = useAuth();
@@ -21,6 +28,7 @@ export default function AdminPromotionsPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
+  const [placementFilter, setPlacementFilter] = useState<"all" | "dashboard" | "more_services" | "airtime">("all");
 
   const loadItems = useCallback(async () => {
     const snapshot = await getDocs(collection(db, "promotions"));
@@ -39,10 +47,17 @@ export default function AdminPromotionsPage() {
           router.replace("/admin/login");
           return;
         }
-        if (!cancelled) await loadItems();
+        // Keep authorization separate from campaign-list reads. A data error
+        // should be visible here, not misreported as an expired admin session.
+        try {
+          await loadItems();
+        } catch (error) {
+          console.error("Admin verified, but promotions could not be loaded:", error);
+          if (!cancelled) setNotice("Your admin access is valid, but promotions could not be loaded. Check the promotions Firestore read rules and select Refresh.");
+        }
       } catch (error) {
         console.error("Promotion admin access check failed:", error);
-        if (!cancelled) router.replace("/admin/login");
+        if (!cancelled) setNotice("KizzPay could not verify your admin profile. Your session has not been signed out. Check your connection and select Refresh.");
       } finally {
         if (!cancelled) setChecking(false);
       }
@@ -89,6 +104,16 @@ export default function AdminPromotionsPage() {
 
   if (loading || checking) return <main className="kp-portal-loading">Verifying secure admin access...</main>;
 
+  const visibleItems = items.filter((item) =>
+    placementFilter === "all" || item.placement === placementFilter || item.placement === "both"
+  );
+  const placementCounts = {
+    all: items.length,
+    dashboard: items.filter((item) => item.placement === "dashboard" || item.placement === "both").length,
+    more_services: items.filter((item) => item.placement === "more_services" || item.placement === "both").length,
+    airtime: items.filter((item) => item.placement === "airtime" || item.placement === "both").length,
+  };
+
   return (
     <main className="kp-portal-subpage">
       <header className="kp-portal-sub-topbar"><Link href="/admin"><ArrowLeft size={18} /> Admin overview</Link><span><ShieldCheck size={17} /> KizzPay Admin</span></header>
@@ -99,7 +124,7 @@ export default function AdminPromotionsPage() {
           <form className="kp-portal-promo-form" onSubmit={savePromotion}>
             <label>Eyebrow label<input maxLength={35} value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} /></label>
             <label>Display order<input type="number" min="0" step="1" value={form.order} onChange={(e) => setForm({ ...form, order: Number(e.target.value) })} /></label>
-            <label>Show promotion on<select value={form.placement} onChange={(e) => setForm({ ...form, placement: e.target.value as "dashboard" | "airtime" | "both" })}><option value="dashboard">Customer dashboard</option><option value="airtime">Airtime page</option><option value="both">Both dashboard and Airtime</option></select></label>
+            <label>Show promotion on<select value={form.placement} onChange={(e) => setForm({ ...form, placement: e.target.value as PromotionPlacement })}><option value="dashboard">Customer dashboard</option><option value="more_services">More Services page</option><option value="airtime">Airtime page</option><option value="both">All three pages</option></select></label>
             <label className="wide">Headline<input required maxLength={75} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="Your next offer starts here" /></label>
             <label className="wide">Description<textarea maxLength={180} rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></label>
             <label>Button text<input maxLength={28} value={form.action} onChange={(e) => setForm({ ...form, action: e.target.value })} /></label>
@@ -111,12 +136,24 @@ export default function AdminPromotionsPage() {
         </section>
 
         <section className="kp-portal-panel kp-portal-promo-list">
-          <div className="kp-portal-panel-heading"><div><h2>Saved banners <span>{items.length}</span></h2><p>Only active banners with a headline appear in the customer carousel.</p></div><Megaphone size={21} /></div>
+          <div className="kp-portal-panel-heading"><div><h2>Saved banners <span>{visibleItems.length}</span></h2><p>Review and control every promotion by the customer page where it appears.</p></div><Megaphone size={21} /></div>
+          <div className="kp-portal-promo-filters" role="group" aria-label="Filter promotions by page">
+            {([
+              ["all", "All pages"],
+              ["dashboard", "Dashboard"],
+              ["more_services", "More Services"],
+              ["airtime", "Airtime"],
+            ] as const).map(([key, label]) => (
+              <button key={key} type="button" className={placementFilter === key ? "active" : ""} onClick={() => setPlacementFilter(key)}>
+                {label}<span>{placementCounts[key]}</span>
+              </button>
+            ))}
+          </div>
           {notice && <p className="kp-portal-feedback" role="status">{notice}</p>}
-          {items.length === 0 ? <div className="kp-portal-empty">No promotion banners yet. Create your first banner above.</div> : items.map((item) => (
+          {visibleItems.length === 0 ? <div className="kp-portal-empty">No promotions assigned to this page yet. Create a banner above and choose this page as its placement.</div> : visibleItems.map((item) => (
             <article className="kp-portal-promo-row" key={item.id}>
               {item.imageUrl ? <img src={item.imageUrl} alt="" /> : <span className="kp-portal-promo-placeholder"><Megaphone size={20} /></span>}
-              <div className="kp-portal-promo-copy"><b>{item.title}</b><span>{item.label} · {item.placement || "dashboard"} · Order {item.order || 0}</span></div>
+              <div className="kp-portal-promo-copy"><b>{item.title}</b><span>{item.label} · {placementLabels[item.placement || "dashboard"]} · Order {item.order || 0}</span></div>
               <span className={item.active ? "kp-portal-status live" : "kp-portal-status"}>{item.active ? "Active" : "Draft"}</span>
               <button type="button" className="kp-portal-secondary" onClick={() => toggleActive(item)}>{item.active ? "Deactivate" : "Activate"}</button>
               <button type="button" className="kp-portal-edit" onClick={() => editItem(item)}>Edit</button>
