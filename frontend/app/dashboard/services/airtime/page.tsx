@@ -9,8 +9,8 @@ import {
 } from "lucide-react";
 import "./airtime.css";
 
-type Network = { id: string; name: string; code: string; logoUrl?: string; active: boolean; sortOrder: number };
-type Promotion = { id: string; label: string; title: string; description: string; imageUrl: string; action: string; linkUrl: string; order: number };
+type Network = { id: string; name: string; code: string; logoUrl?: string; prefixes: string[]; status: "active" | "coming_soon"; active: boolean; sortOrder: number };
+type Promotion = { id: string; label: string; title: string; description: string; imageUrl: string; action: string; linkUrl: string; placement?: string; order: number };
 
 const quickAmounts = [100, 200, 500, 1000];
 
@@ -35,7 +35,7 @@ export default function AirtimeRechargePage() {
         const [servicesRes, networksRes, promosRes] = await Promise.all([
           fetch(`${api}/api/services`, { cache: "no-store" }),
           fetch(`${api}/api/airtime-networks`, { cache: "no-store" }),
-          fetch(`${api}/api/promotions`, { cache: "no-store" }),
+          fetch(`${api}/api/promotions?placement=airtime`, { cache: "no-store" }),
         ]);
         if (!servicesRes.ok) throw new Error("Could not verify service availability");
         const servicesData = await servicesRes.json();
@@ -46,7 +46,7 @@ export default function AirtimeRechargePage() {
           const data = await networksRes.json();
           const list = Array.isArray(data.networks) ? data.networks : [];
           setNetworks(list);
-          setNetwork(list[0]?.id || "");
+          setNetwork(list.find((item: Network) => item.status === "active")?.id || "");
         }
         if (promosRes.ok) {
           const data = await promosRes.json();
@@ -61,6 +61,20 @@ export default function AirtimeRechargePage() {
     return () => { cancelled = true; };
   }, []);
 
+  function handlePhoneChange(value: string) {
+    const cleaned = value.replace(/[^0-9+]/g, "").slice(0, 14);
+    setPhone(cleaned);
+    let localNumber = cleaned.replace(/\\D/g, "");
+    if (localNumber.startsWith("234")) localNumber = "0" + localNumber.slice(3);
+    if (localNumber.length < 4) return;
+    const detected = networks.filter((item) => item.prefixes?.length)
+      .flatMap((item) => item.prefixes.map((prefix) => ({ item, prefix: prefix.replace(/\\D/g, "") })))
+      .filter(({ prefix }) => localNumber.startsWith(prefix))
+      .sort((a, b) => b.prefix.length - a.prefix.length)[0]?.item;
+    if (detected) setNetwork(detected.id);
+  }
+
+  const selectedNetwork = networks.find((item) => item.id === network);
   const formattedAmount = useMemo(() => {
     const value = Number(amount);
     return amount && Number.isFinite(value) ? `₦${value.toLocaleString("en-NG")}` : "";
@@ -94,19 +108,21 @@ export default function AirtimeRechargePage() {
         <section className="kp-airtime-card kp-airtime-network-card">
           <div className="kp-airtime-section-heading">
             <span className="kp-airtime-section-icon"><RadioTower size={27} /></span>
-            <div><h2>Select Network</h2><p>Auto-detect works when you type number</p></div>
+            <div><h2>Select Network</h2><p>We detect the network from the phone prefix</p></div>
           </div>
           <div className="kp-airtime-networks" role="group" aria-label="Select mobile network">
             {networks.length === 0 ? <p className="kp-airtime-no-networks">No networks have been enabled by the administrator yet.</p> : networks.map((item) => (
               <button
                 type="button"
                 key={item.id}
-                className={`kp-airtime-network ${network === item.id ? "selected" : ""}`}
-                onClick={() => setNetwork(item.id)}
+                className={`kp-airtime-network ${network === item.id ? "selected" : ""} ${item.status === "coming_soon" ? "coming-soon" : ""}`}
+                onClick={() => item.status === "active" && setNetwork(item.id)}
+                disabled={item.status !== "active"}
                 aria-pressed={network === item.id}
               >
                 <span className="kp-airtime-network-logo">{item.logoUrl ? <img src={item.logoUrl} alt="" /> : <span className="kp-airtime-network-fallback">{item.code || item.name.slice(0,3).toUpperCase()}</span>}</span>
                 <b>{item.name}</b>
+                {item.status === "coming_soon" && <small className="kp-airtime-network-status">Coming soon</small>}
                 {network === item.id && <span className="kp-airtime-check"><Check size={15} /></span>}
               </button>
             ))}
@@ -127,10 +143,12 @@ export default function AirtimeRechargePage() {
               autoComplete="tel"
               placeholder="Phone Number"
               value={phone}
-              onChange={(event) => setPhone(event.target.value.replace(/[^0-9+]/g, "").slice(0, 14))}
+              onChange={(event) => handlePhoneChange(event.target.value)}
               aria-label="Phone Number"
             />
           </label>
+
+          {selectedNetwork && <p className="kp-airtime-detected-network">{selectedNetwork.status === "coming_soon" ? `${selectedNetwork.name} is coming soon.` : `Detected network: ${selectedNetwork.name}. Confirm if this number has been moved to another network.`}</p>}
 
           <label className="kp-airtime-field">
             <span className="kp-airtime-field-icon"><Wallet size={25} /></span>
