@@ -29,6 +29,21 @@ export default function AirtimeRechargePage() {
   const { user, loading } = useAuth();
   const router = useRouter();
   const [serviceReady, setServiceReady] = useState<boolean | null>(null);
+  const [theme, setTheme] = useState<"light" | "dark">("light");
+
+  useEffect(() => {
+    const syncTheme = () => {
+      const saved = localStorage.getItem("kizzpay-dashboard-theme");
+      setTheme(saved === "dark" ? "dark" : "light");
+    };
+    syncTheme();
+    window.addEventListener("storage", syncTheme);
+    window.addEventListener("kizzpay-theme-change", syncTheme);
+    return () => {
+      window.removeEventListener("storage", syncTheme);
+      window.removeEventListener("kizzpay-theme-change", syncTheme);
+    };
+  }, []);
   const [networks, setNetworks] = useState<Network[]>([]);
   const [promotions, setPromotions] = useState<Promotion[]>([]);
   const [activePromotion, setActivePromotion] = useState(0);
@@ -135,11 +150,11 @@ export default function AirtimeRechargePage() {
   }, [amount]);
   const amountIsBelowMinimum = Boolean(amount) && Number(amount) < MIN_AIRTIME_AMOUNT;
 
-  if (loading || !user || serviceReady === null) return <main className="kp-airtime-page kp-airtime-loading">Checking Airtime availability...</main>;
-  if (!serviceReady) return <main className="kp-airtime-page kp-airtime-unavailable"><section><h1>Airtime is coming soon</h1><p>This service has not been enabled by the KizzPay administrator yet.</p><Link href="/dashboard/services">Back to services</Link></section></main>;
+  if (loading || !user || serviceReady === null) return <main data-theme={theme} className="kp-airtime-page kp-airtime-loading">Checking Airtime availability...</main>;
+  if (!serviceReady) return <main data-theme={theme} className="kp-airtime-page kp-airtime-unavailable"><section><h1>Service currently unavailable</h1><p>Airtime isn't available at the moment. Please try again later.</p><Link href="/dashboard">Back to dashboard</Link></section></main>;
 
   return (
-    <main className="kp-airtime-page">
+    <main data-theme={theme} className="kp-airtime-page">
       <header className="kp-airtime-header">
         <Link href="/dashboard" aria-label="Back to dashboard"><ArrowLeft size={21} /></Link>
         <strong>Airtime</strong>
