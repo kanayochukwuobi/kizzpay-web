@@ -179,7 +179,16 @@ export default function AdminAirtimeNetworksPage() {
     }
   }
 
-  if (loading || checking || !authorized) return <main className="kp-admin-loading">Checking administrator access...</main>;
+  if (loading || checking) return <main className="kp-admin-loading">Checking administrator access...</main>;
+  if (!authorized) {
+    return (
+      <main className="kp-admin-loading">
+        <p>{notice || "Unable to verify administrator access."}</p>
+        <button type="button" onClick={() => window.location.reload()}>Try again</button>
+        <p><Link href="/admin">Return to admin overview</Link></p>
+      </main>
+    );
+  }
 
   return (
     <main className="kp-admin-page">
