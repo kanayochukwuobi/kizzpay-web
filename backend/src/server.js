@@ -32,15 +32,24 @@ app.get("/api/promotions", async (_req, res) => {
 
   try {
     const endpoint = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/promotions`;
-    const response = await fetch(endpoint, { headers: { Accept: "application/json" } });
-    if (!response.ok) {
-      const detail = await response.text();
-      console.error("Firestore promotions request failed:", response.status, detail);
-      return res.status(502).json({ error: "Promotions are temporarily unavailable." });
-    }
+    const documents = [];
+    let pageToken = "";
+    do {
+      const url = new URL(endpoint);
+      url.searchParams.set("pageSize", "100");
+      if (pageToken) url.searchParams.set("pageToken", pageToken);
+      const response = await fetch(url, { headers: { Accept: "application/json" } });
+      if (!response.ok) {
+        const detail = await response.text();
+        console.error("Firestore promotions request failed:", response.status, detail);
+        return res.status(502).json({ error: "Promotions are temporarily unavailable." });
+      }
+      const payload = await response.json();
+      documents.push(...(payload.documents || []));
+      pageToken = payload.nextPageToken || "";
+    } while (pageToken);
 
-    const payload = await response.json();
-    const promotions = (payload.documents || [])
+    const promotions = documents
       .map((document) => {
         const fields = document.fields || {};
         const value = (key) => readFirestoreValue(fields[key]);
