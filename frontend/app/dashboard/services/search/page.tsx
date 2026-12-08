@@ -102,15 +102,20 @@ export default function SearchServicesPage() {
             {filtered.map((service) => {
               const Icon = iconMap[service.icon] || Smartphone;
               const CategoryIcon = categoryIcons[service.category as keyof typeof categoryIcons] || Layers3;
+              const target = service.name === "Airtime" && service.status === "active"
+                ? "/dashboard/services/airtime"
+                : service.name === "Mobile Data" && service.status === "active"
+                  ? "/dashboard/services/data"
+                  : `/dashboard/services/unavailable?name=${encodeURIComponent(service.name)}&status=${service.status}`;
               return (
-                <article className={"kp-service-search-result " + (service.status === "coming_soon" ? "is-unavailable" : "")} key={service.id}>
+                <Link href={target} className={"kp-service-search-result " + (service.status !== "active" ? "is-unavailable" : "")} key={service.id}>
                   <span className="kp-catalogue-icon"><Icon size={20} /></span>
                   <span className="kp-service-search-result-copy">
                     <b>{service.name}</b>
                     <small><CategoryIcon size={12} /> {service.category}</small>
                   </span>
-                  {service.status === "coming_soon" ? <span className="kp-catalogue-status">Coming soon</span> : <ChevronRight size={17} className="kp-catalogue-chevron" />}
-                </article>
+                  {service.status === "coming_soon" ? <span className="kp-catalogue-status">Coming soon</span> : service.status === "disabled" ? <span className="kp-catalogue-status">Unavailable</span> : <ChevronRight size={17} className="kp-catalogue-chevron" />}
+                </Link>
               );
             })}
           </div>
