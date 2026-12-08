@@ -10,9 +10,9 @@ import { useAuth } from "@/components/AuthProvider";
 
 type Network = { id: string; name: string; code: string };
 type PlanStatus = "active" | "disabled";
-type Plan = { id: string; name: string; networkId: string; networkCode: string; networkName: string; dataAmount: string; validity: string; price: number; category: string; description: string; featured: boolean; sortOrder: number; status: PlanStatus };
+type Plan = { id: string; name: string; networkId: string; networkCode: string; networkName: string; dataAmount: string; validity: string; price: number; category: string; categoryOrder: number; description: string; featured: boolean; sortOrder: number; status: PlanStatus };
 type PlanForm = Omit<Plan, "id"> & { categoryLabel: string };
-const blank: PlanForm = { name: "", networkId: "", networkCode: "", networkName: "", dataAmount: "", validity: "", price: 0, category: "", categoryLabel: "", description: "", featured: false, sortOrder: 0, status: "active" };
+const blank: PlanForm = { name: "", networkId: "", networkCode: "", networkName: "", dataAmount: "", validity: "", price: 0, category: "", categoryOrder: 0, categoryLabel: "", description: "", featured: false, sortOrder: 0, status: "active" };
 
 function categoryKey(value: string) {
   return value.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
@@ -113,7 +113,8 @@ export default function AdminDataPlansPage() {
           <label>Validity<input required value={form.validity} onChange={(e)=>setForm({...form,validity:e.target.value})} placeholder="e.g. 30 days, 1 night"/></label>
           <label>Price (₦)<input required type="number" min="1" step="1" value={form.price || ""} onChange={(e)=>setForm({...form,price:Number(e.target.value)})} placeholder="e.g. 500"/></label>
           <label>Plan category<input required value={form.categoryLabel} onChange={(e)=>setForm({...form,categoryLabel:e.target.value})} placeholder="e.g. Three Months, Social, Router, Wi-Fi"/></label>
-          <label>Display order<input type="number" min="0" value={form.sortOrder} onChange={(e)=>setForm({...form,sortOrder:Number(e.target.value)})}/></label>
+          <label>Category display order<input type="number" min="0" value={form.categoryOrder} onChange={(e)=>setForm({...form,categoryOrder:Number(e.target.value)})}/></label>
+          <label>Plan display order<input type="number" min="0" value={form.sortOrder} onChange={(e)=>setForm({...form,sortOrder:Number(e.target.value)})}/></label>
           <label>Status<select value={form.status} onChange={(e)=>setForm({...form,status:e.target.value as PlanStatus})}><option value="active">Active</option><option value="disabled">Disabled</option></select></label>
           <label className="wide">Description<input value={form.description} onChange={(e)=>setForm({...form,description:e.target.value})} placeholder="Optional plan details"/></label>
           <label className="wide" style={{display:"flex",alignItems:"center",gap:9}}><input type="checkbox" checked={form.featured} onChange={(e)=>setForm({...form,featured:e.target.checked})}/> Feature as a Hot Deal</label>
