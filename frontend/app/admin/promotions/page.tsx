@@ -77,6 +77,16 @@ export default function AdminPromotionsPage() {
     return () => { cancelled = true; };
   }, [user, loading, router, loadItems]);
 
+  async function refreshPromotions() {
+    try {
+      await loadItems();
+      setNotice("Promotion list refreshed.");
+    } catch (error) {
+      console.error("Could not refresh promotions:", error);
+      setNotice("Could not load promotion records. Check promotions Firestore read permissions and try again.");
+    }
+  }
+
   function resetForm() { setForm(blank); setEditingId(null); }
 
   async function savePromotion(event: FormEvent<HTMLFormElement>) {
@@ -143,7 +153,7 @@ export default function AdminPromotionsPage() {
     <main className="kp-portal-subpage">
       <header className="kp-portal-sub-topbar"><Link href="/admin"><ArrowLeft size={18} /> Admin overview</Link><span><ShieldCheck size={17} /> KizzPay Admin</span></header>
       <div className="kp-portal-sub-content">
-        <div className="kp-portal-sub-heading"><div><span className="kp-portal-kicker">CONTENT MANAGEMENT</span><h1>Promotion banners</h1><p>Manage the promotional carousel shown on customer pages.</p></div><button type="button" className="kp-portal-secondary" onClick={loadItems}><RefreshCw size={16} /> Refresh</button></div>
+        <div className="kp-portal-sub-heading"><div><span className="kp-portal-kicker">CONTENT MANAGEMENT</span><h1>Promotion banners</h1><p>Manage the promotional carousel shown on customer pages.</p></div><button type="button" className="kp-portal-secondary" onClick={refreshPromotions}><RefreshCw size={16} /> Refresh</button></div>
         <section className="kp-portal-panel">
           <div className="kp-portal-panel-heading"><div><h2>{editingId ? "Edit promotion" : "Create a promotion"}</h2><p>Use a publicly accessible image URL. Keep the offer text concise.</p></div>{editingId && <button type="button" className="kp-portal-icon-button" onClick={resetForm} aria-label="Cancel edit"><X size={18} /></button>}</div>
           <form className="kp-portal-promo-form" onSubmit={savePromotion}>
