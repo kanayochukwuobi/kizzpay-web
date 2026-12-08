@@ -115,7 +115,8 @@ export default function AirtimeRechargePage() {
 
   const selectedNetwork = networks.find((item) => item.id === network);
   const currentPromotion = promotions[activePromotion] ?? null;
-  const phoneIsComplete = /^0\d{10}$/.test(phone);
+  const phoneHas11Digits = /^\d{11}$/.test(phone);
+  const phoneIsValid = /^0(?:70|80|81|90|91)\d{8}$/.test(phone);
   const formattedAmount = useMemo(() => {
     const value = Number(amount);
     return amount && Number.isFinite(value) ? `₦${value.toLocaleString("en-NG")}` : "";
@@ -211,8 +212,9 @@ export default function AirtimeRechargePage() {
           </label>
 
           <p className="kp-airtime-phone-hint" id="kp-airtime-phone-hint">11 digits, starting with 0.</p>
-          {phone.length > 0 && phone.length < 11 && <p className="kp-airtime-phone-warning">Enter the complete 11-digit number.</p>}
-          {phoneIsComplete && <p className="kp-airtime-phone-warning">Please double-check that the number is correct.</p>}
+          {phone.length > 0 && !phoneHas11Digits && <p className="kp-airtime-phone-warning">Enter the complete 11-digit number.</p>}
+          {phoneHas11Digits && !phoneIsValid && <p className="kp-airtime-phone-warning">Enter a valid Nigerian mobile number.</p>}
+          {phoneIsValid && <p className="kp-airtime-phone-warning">Please double-check that the number is correct.</p>}
           {selectedNetwork && <p className="kp-airtime-detected-network">{selectedNetwork.name} selected</p>}
 
           <label className="kp-airtime-field">
