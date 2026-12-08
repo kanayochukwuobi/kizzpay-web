@@ -2,15 +2,21 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ArrowLeft, Clock3, Headphones } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import "./unavailable.css";
 
 export default function UnavailableServicePage() {
   const { user, loading } = useAuth();
+  const router = useRouter();
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [serviceName, setServiceName] = useState("This service");
   const [status, setStatus] = useState("coming_soon");
+
+  useEffect(() => {
+    if (!loading && !user) router.replace("/login");
+  }, [loading, user, router]);
 
   useEffect(() => {
     const syncTheme = () => setTheme(localStorage.getItem("kizzpay-dashboard-theme") === "dark" ? "dark" : "light");
