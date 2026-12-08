@@ -85,7 +85,7 @@ export default function MoreServicesPage() {
     async function loadPromotions() {
       try {
         const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
-        const response = await fetch(`${apiBase}/api/promotions`, { cache: "no-store" });
+        const response = await fetch(`${apiBase}/api/promotions?placement=more_services`, { cache: "no-store" });
         if (!response.ok) throw new Error("Unable to load promotions");
         const data = await response.json();
         if (!cancelled) {
