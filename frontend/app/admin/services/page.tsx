@@ -70,15 +70,20 @@ export default function AdminServicesPage() {
       try {
         const profile = await getDoc(doc(db, "users", user.uid));
         if (!active) return;
-        if (profile.exists() && profile.data().role === "admin") {
-          setAuthorized(true);
-          await loadServices();
-        } else {
+        if (!profile.exists() || profile.data().role !== "admin") {
           router.replace("/admin/login");
+          return;
+        }
+        setAuthorized(true);
+        try {
+          await loadServices();
+        } catch (error) {
+          console.error("Admin verified, but the service catalogue could not be loaded:", error);
+          if (active) setNotice("Your admin access is valid, but the service catalogue could not be loaded. Check serviceCatalog Firestore read rules and select Refresh.");
         }
       } catch (error) {
-        console.error("Admin access check failed:", error);
-        if (active) router.replace("/admin/login");
+        console.error("Could not verify administrator profile:", error);
+        if (active) setNotice("KizzPay could not verify your admin profile. Your session has not been signed out. Check your connection and try again.");
       } finally {
         if (active) setChecking(false);
       }
@@ -172,8 +177,11 @@ export default function AdminServicesPage() {
     }
   }
 
-  if (loading || checking || !authorized) {
+  if (loading || checking) {
     return <main className="kp-admin-loading"><span className="kp-services-loader" />Checking administrator access...</main>;
+  }
+  if (!authorized) {
+    return <main className="kp-admin-loading"><p>{notice || "Unable to verify administrator access."}</p><button type="button" onClick={() => window.location.reload()}>Try again</button><p><Link href="/admin">Return to admin overview</Link></p></main>;
   }
 
   return (
@@ -185,7 +193,10 @@ export default function AdminServicesPage() {
       <div className="kp-admin-content">
         <div className="kp-admin-heading">
           <div><span>CATALOGUE CONTROL</span><h1>Service management</h1><p>Add services once. They’ll appear in All Services and Search automatically.</p></div>
-          <button type="button" className="kp-admin-secondary" onClick={() => loadServices()}><RefreshCw size={16} /> Refresh</button>
+          <button type="button" className="kp-admin-secondary" onClick={async () => {
+            try { await loadServices(); setNotice("Service catalogue refreshed."); }
+            catch (error) { console.error("Could not refresh service catalogue:", error); setNotice("Could not load services. Check serviceCatalog Firestore read permissions."); }
+          }}><RefreshCw size={16} /> Refresh</button>
         </div>
 
         <section className="kp-admin-panel">
