@@ -299,3 +299,9 @@
   .kp-airtime-promo { min-height: 91px; padding: 11px 12px 27px; }
   .kp-airtime-promo-copy > strong { font-size: 14px; }
 }
+
+
+/* Disabled providers remain visible for prefix detection, but cannot be selected manually. */
+.kp-airtime-network.disabled { opacity: .62; cursor: not-allowed; }
+.kp-airtime-network.disabled .kp-airtime-network-status { color: #b45309; }
+.kp-airtime-detected-network.is-unavailable { color: #a45a12; font-weight: 700; }
