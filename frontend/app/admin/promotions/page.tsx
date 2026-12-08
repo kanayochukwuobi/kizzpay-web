@@ -33,7 +33,16 @@ export default function AdminPromotionsPage() {
 
   const loadItems = useCallback(async () => {
     const snapshot = await getDocs(collection(db, "promotions"));
-    setItems(snapshot.docs.map((item) => ({ id: item.id, ...item.data() } as Promotion)).sort((a, b) => Number(a.order || 0) - Number(b.order || 0)));
+    setItems(snapshot.docs.map((item) => {
+      const data = item.data();
+      return {
+        id: item.id,
+        ...data,
+        placement: data.placement || "dashboard",
+        order: Number(data.order || 0),
+        active: Boolean(data.active),
+      } as Promotion;
+    }).sort((a, b) => a.order - b.order));
   }, []);
 
   useEffect(() => {
