@@ -2751,3 +2751,26 @@
     transition: transform 180ms ease !important;
   }
 }
+
+/* Dashboard service tiles are real navigation targets on every screen size. */
+.kp-quick-item,
+.kp-mobile-service {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.kp-quick-item:focus-visible,
+.kp-mobile-service:focus-visible {
+  outline: 3px solid var(--kp-accent);
+  outline-offset: 3px;
+}
+
+.kp-quick-item:active,
+.kp-mobile-service:active {
+  transform: scale(.98);
+}
+
+.kp-mobile-service {
+  transition: transform .18s ease, background .18s ease, border-color .18s ease;
+}
+
