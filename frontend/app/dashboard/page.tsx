@@ -401,38 +401,38 @@ useEffect(() => {
 
           <div className="kp-nav-heading">CONNECTIVITY</div>
 
-          <Link href="#services" className="kp-side-link">
+          <Link href="/dashboard/services" className="kp-side-link">
             <Phone size={19} />
             <span>Virtual Numbers</span>
           </Link>
-          <Link href="#services" className="kp-side-link">
+          <Link href="/dashboard/services" className="kp-side-link">
             <Globe size={19} />
             <span>Proxies</span>
             <small className="kp-new-tag">NEW</small>
           </Link>
-          <Link href="#services" className="kp-side-link">
+          <Link href="/dashboard/services" className="kp-side-link">
             <Smartphone size={19} />
             <span>Data-only eSIM</span>
           </Link>
 
           <div className="kp-nav-heading">MARKETPLACE</div>
 
-          <Link href="#services" className="kp-side-link">
+          <Link href="/dashboard/services" className="kp-side-link">
             <Gift size={19} />
             <span>Gift Cards</span>
           </Link>
-          <Link href="#services" className="kp-side-link">
+          <Link href="/dashboard/services" className="kp-side-link">
             <Users size={19} />
             <span>Accounts</span>
           </Link>
 
           <div className="kp-nav-heading">EARN</div>
 
-          <Link href="#services" className="kp-side-link">
+          <Link href="/dashboard/services" className="kp-side-link">
             <Code2 size={19} />
             <span>Reseller</span>
           </Link>
-          <Link href="#services" className="kp-side-link">
+          <Link href="/dashboard/services" className="kp-side-link">
             <Megaphone size={19} />
             <span>Bounties</span>
             <small className="kp-new-tag">NEW</small>
