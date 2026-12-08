@@ -137,12 +137,16 @@ export default function DashboardPage() {
     setTheme(savedTheme);
   }
 
+  document.documentElement.dataset.theme = savedTheme === "dark" ? "dark" : "light";
+  document.body.dataset.theme = savedTheme === "dark" ? "dark" : "light";
   setThemeReady(true);
 }, []);
 
 useEffect(() => {
   if (themeReady) {
     localStorage.setItem("kizzpay-dashboard-theme", theme);
+    document.documentElement.dataset.theme = theme;
+    document.body.dataset.theme = theme;
     window.dispatchEvent(new Event("kizzpay-theme-change"));
   }
 }, [theme, themeReady]);
