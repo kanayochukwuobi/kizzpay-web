@@ -79,11 +79,11 @@ export default function MobileDataPage() {
   }, [api]);
 
   const selectedNetwork = networks.find((item) => item.id === networkId);
-  const phoneHas11Digits = /^\\d{11}$/.test(phone);
-  const phoneIsValid = /^0(?:70|80|81|90|91)\\d{8}$/.test(phone);
+  const phoneHas11Digits = /^\d{11}$/.test(phone);
+  const phoneIsValid = /^0(?:70|80|81|90|91)\d{8}$/.test(phone);
 
   function handlePhoneChange(value: string) {
-    const cleaned = value.replace(/\\D/g, "").slice(0, 11);
+    const cleaned = value.replace(/\D/g, "").slice(0, 11);
     if (cleaned && !cleaned.startsWith("0")) {
       setPhone("");
       setNetworkId("");
