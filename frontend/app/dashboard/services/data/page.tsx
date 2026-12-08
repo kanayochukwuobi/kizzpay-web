@@ -95,6 +95,8 @@ export default function MobileDataPage() {
     let cancelled = false;
     async function loadPlans() {
       setPlans([]);
+      setCategories([]);
+      setCategory("");
       setSelectedPlan("");
       setPlanError("");
       if (!selectedNetwork || selectedNetwork.status !== "active") return;
