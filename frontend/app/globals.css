@@ -1053,3 +1053,15 @@ html{scroll-snap-type:none}
   font-size: 11px;
   font-weight: 700;
 }
+
+/* Admin controls: polished, consistent native-select replacement styling. */
+.kp-promo-placement-field { display:flex; flex-direction:column; gap:8px; }
+.kp-promo-select-wrap { position:relative; display:block; width:100%; }
+.kp-promo-select-wrap::after { content:""; position:absolute; top:50%; right:16px; width:8px; height:8px; border-right:2px solid #60708c; border-bottom:2px solid #60708c; transform:translateY(-70%) rotate(45deg); pointer-events:none; }
+.kp-portal-promo-form .kp-promo-placement-select { width:100%; min-height:47px; appearance:none; -webkit-appearance:none; padding:0 43px 0 14px; border:1px solid #dce4f0; border-radius:12px; outline:none; background:linear-gradient(180deg,#fff,#f9fbff); color:#24324b; font:600 13px "DM Sans",sans-serif; cursor:pointer; box-shadow:0 1px 2px rgba(20,40,80,.03); transition:border-color .2s,box-shadow .2s; }
+.kp-portal-promo-form .kp-promo-placement-select:hover { border-color:#a9bee7; }
+.kp-portal-promo-form .kp-promo-placement-select:focus { border-color:#2863d8; box-shadow:0 0 0 3px rgba(40,99,216,.12); }
+.kp-portal-promo-form .kp-promo-placement-select option { padding:10px; background:#fff; color:#24324b; }
+.kp-admin-load-defaults { min-height:42px; padding:0 17px; border:1px solid #174fc4 !important; border-radius:11px !important; background:linear-gradient(135deg,#1760df,#1244b4) !important; color:#fff !important; box-shadow:0 6px 16px rgba(23,80,190,.18); font-size:12px; font-weight:800; transition:transform .18s,box-shadow .18s,filter .18s; }
+.kp-admin-load-defaults:hover:not(:disabled) { transform:translateY(-1px); box-shadow:0 9px 20px rgba(23,80,190,.23); filter:brightness(1.04); }
+.kp-admin-load-defaults:disabled { opacity:.65; cursor:wait; }
