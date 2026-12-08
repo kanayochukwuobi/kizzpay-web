@@ -115,7 +115,7 @@ export default function AirtimeRechargePage() {
 
   const selectedNetwork = networks.find((item) => item.id === network);
   const currentPromotion = promotions[activePromotion] ?? null;
-  const phoneIsComplete = /^0\\d{10}$/.test(phone);
+  const phoneIsComplete = /^0\d{10}$/.test(phone);
   const formattedAmount = useMemo(() => {
     const value = Number(amount);
     return amount && Number.isFinite(value) ? `₦${value.toLocaleString("en-NG")}` : "";
