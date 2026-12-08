@@ -211,11 +211,11 @@ export default function MoreServicesPage() {
                           <ChevronRight className="kp-catalogue-chevron" size={16} />
                         </Link>
                       ) : (
-                        <article className={`kp-catalogue-card ${service.status === "coming_soon" ? "is-unavailable" : ""}`} key={service.id}>
+                        <Link href={`/dashboard/services/unavailable?name=${encodeURIComponent(service.name)}&status=${service.status}`} className={`kp-catalogue-card ${service.status !== "active" ? "is-unavailable" : ""}`} key={service.id}>
                           <span className="kp-catalogue-icon"><Icon size={21} strokeWidth={1.9} /></span>
                           <span className="kp-catalogue-service-name">{service.name}</span>
-                          {service.status === "coming_soon" ? <span className="kp-catalogue-status">Coming soon</span> : <ChevronRight className="kp-catalogue-chevron" size={16} />}
-                        </article>
+                          {service.status === "coming_soon" ? <span className="kp-catalogue-status">Coming soon</span> : service.status === "disabled" ? <span className="kp-catalogue-status">Unavailable</span> : <ChevronRight className="kp-catalogue-chevron" size={16} />}
+                        </Link>
                       )
                     );
                   })}
