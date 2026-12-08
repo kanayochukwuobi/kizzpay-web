@@ -305,3 +305,9 @@
 .kp-airtime-network.disabled { opacity: .62; cursor: not-allowed; }
 .kp-airtime-network.disabled .kp-airtime-network-status { color: #b45309; }
 .kp-airtime-detected-network.is-unavailable { color: #a45a12; font-weight: 700; }
+
+
+/* Amount entry: formatted naira grouping with a clear supported range. */
+.kp-airtime-amount-hint { margin: 7px 3px 0; color: #8993aa; font-size: 10px; line-height: 1.4; }
+.kp-airtime-details-card .kp-airtime-field input { font-variant-numeric: tabular-nums; letter-spacing: .1px; }
+.kp-airtime-details-card .kp-airtime-field input:focus-visible { outline: 2px solid #8aa9f5; outline-offset: 3px; border-radius: 5px; }
