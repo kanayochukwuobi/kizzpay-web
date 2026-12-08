@@ -64,11 +64,11 @@ export default function AirtimeRechargePage() {
   function handlePhoneChange(value: string) {
     const cleaned = value.replace(/[^0-9+]/g, "").slice(0, 14);
     setPhone(cleaned);
-    let localNumber = cleaned.replace(/\\D/g, "");
+    let localNumber = cleaned.replace(/[^0-9]/g, "");
     if (localNumber.startsWith("234")) localNumber = "0" + localNumber.slice(3);
     if (localNumber.length < 4) return;
     const detected = networks.filter((item) => item.prefixes?.length)
-      .flatMap((item) => item.prefixes.map((prefix) => ({ item, prefix: prefix.replace(/\\D/g, "") })))
+      .flatMap((item) => item.prefixes.map((prefix) => ({ item, prefix: prefix.replace(/[^0-9]/g, "") })))
       .filter(({ prefix }) => localNumber.startsWith(prefix))
       .sort((a, b) => b.prefix.length - a.prefix.length)[0]?.item;
     if (detected) setNetwork(detected.id);
