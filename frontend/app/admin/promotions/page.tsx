@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, updateDoc } from "firebase/firestore";
 import { signOut } from "firebase/auth";
-import { ArrowLeft, Megaphone, Save, ShieldCheck, X, RefreshCw, Trash2 } from "lucide-react";
+import { ArrowLeft, Megaphone, Save, ShieldCheck, X, RefreshCw, Trash2, ChevronDown, Check } from "lucide-react";
 import { auth, db } from "@/lib/firebase";
 import { useAuth } from "@/components/AuthProvider";
 
@@ -30,6 +30,7 @@ export default function AdminPromotionsPage() {
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
   const [placementFilter, setPlacementFilter] = useState<"all" | "dashboard" | "more_services" | "airtime">("all");
+  const [placementOpen, setPlacementOpen] = useState(false);
 
   const loadItems = useCallback(async () => {
     const snapshot = await getDocs(collection(db, "promotions"));
@@ -159,7 +160,23 @@ export default function AdminPromotionsPage() {
           <form className="kp-portal-promo-form" onSubmit={savePromotion}>
             <label>Eyebrow label<input maxLength={35} value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} /></label>
             <label>Display order<input type="number" min="0" step="1" value={form.order} onChange={(e) => setForm({ ...form, order: Number(e.target.value) })} /></label>
-            <label className="kp-promo-placement-field">Show promotion on<span className="kp-promo-select-wrap"><select className="kp-promo-placement-select" value={form.placement} onChange={(e) => setForm({ ...form, placement: e.target.value as PromotionPlacement })}><option value="dashboard">Customer dashboard</option><option value="more_services">More Services page</option><option value="airtime">Airtime page</option><option value="both">All three pages</option></select></span></label>
+            <div className="kp-promo-placement-field">
+              <span className="kp-promo-field-label">Show promotion on</span>
+              <div className="kp-promo-custom-select">
+                <button type="button" className={`kp-promo-select-trigger ${placementOpen ? "open" : ""}`} aria-haspopup="listbox" aria-expanded={placementOpen} onClick={() => setPlacementOpen((open) => !open)}>
+                  <span>{form.placement === "both" ? "All three pages" : form.placement === "dashboard" ? "Customer dashboard" : form.placement === "more_services" ? "More Services page" : "Airtime page"}</span>
+                  <ChevronDown size={17} />
+                </button>
+                {placementOpen && <div className="kp-promo-select-menu" role="listbox" aria-label="Promotion placement">
+                  {([{ value: "dashboard", label: "Customer dashboard", detail: "Show on the main customer dashboard" }, { value: "more_services", label: "More Services page", detail: "Show in the services catalogue" }, { value: "airtime", label: "Airtime page", detail: "Show during Airtime recharge" }, { value: "both", label: "All three pages", detail: "Show across dashboard, services and Airtime" }] as const).map((option) => (
+                    <button key={option.value} type="button" role="option" aria-selected={form.placement === option.value} className={form.placement === option.value ? "selected" : ""} onClick={() => { setForm({ ...form, placement: option.value }); setPlacementOpen(false); }}>
+                      <span><b>{option.label}</b><small>{option.detail}</small></span>
+                      {form.placement === option.value && <Check size={16} />}
+                    </button>
+                  ))}
+                </div>}
+              </div>
+            </div>
             <label className="wide">Headline<input required maxLength={75} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="Your next offer starts here" /></label>
             <label className="wide">Description<textarea maxLength={180} rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></label>
             <label>Button text<input maxLength={28} value={form.action} onChange={(e) => setForm({ ...form, action: e.target.value })} /></label>
