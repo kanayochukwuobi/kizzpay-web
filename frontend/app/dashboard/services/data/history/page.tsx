@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, Clock3, Wifi } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import "../data.css";
+import "./history.css";
 
 export default function MobileDataHistoryPage() {
   const { user, loading } = useAuth();
