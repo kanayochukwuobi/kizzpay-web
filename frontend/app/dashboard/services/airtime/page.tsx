@@ -246,7 +246,9 @@ export default function AirtimeRechargePage() {
             />
           </label>
 
-          <p className="kp-airtime-amount-hint" id="kp-airtime-amount-hint">Minimum ₦50 · Maximum ₦100,000,000</p>\n          {amountIsBelowMinimum && <p className="kp-airtime-phone-warning">Enter at least ₦50.</p>}\n          <div className="kp-airtime-amounts" aria-label="Suggested amounts">
+          <p className="kp-airtime-amount-hint" id="kp-airtime-amount-hint">Minimum ₦50 · Maximum ₦100,000,000</p>
+          {amountIsBelowMinimum && <p className="kp-airtime-phone-warning">Enter at least ₦50.</p>}
+          <div className="kp-airtime-amounts" aria-label="Suggested amounts">
             {quickAmounts.map((value) => (
               <button
                 type="button"
