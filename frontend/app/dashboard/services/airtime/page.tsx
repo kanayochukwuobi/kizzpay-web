@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/AuthProvider";
 import {
-  ArrowLeft, ArrowRight, RadioTower, Smartphone, ReceiptText, Wallet, LockKeyhole, Check
+  ArrowLeft, ArrowRight, RadioTower, Smartphone, ReceiptText, Wallet, LockKeyhole, Check, Clock3
 } from "lucide-react";
 import "./airtime.css";
 
@@ -13,6 +13,15 @@ type Network = { id: string; name: string; code: string; logoUrl?: string; prefi
 type Promotion = { id: string; label: string; title: string; description: string; imageUrl: string; action: string; linkUrl: string; placement?: string; order: number };
 
 const quickAmounts = [100, 200, 500, 1000];
+
+function NetworkLogo({ network }: { network: Network }) {
+  const key = (network.code + " " + network.name).toLowerCase();
+  const brand = key.includes("mtn") ? "mtn" : key.includes("airtel") ? "airtel" : key.includes("glo") ? "glo" : key.includes("9mobile") || key.includes("nine") ? "nine" : "generic";
+  const labels: Record<string, string> = { mtn: "MTN", airtel: "airtel", glo: "Glo", nine: "9mobile" };
+  return <span className={`kp-airtime-network-logo kp-airtime-brand-${brand}`} aria-label={network.name}>
+    {network.logoUrl ? <img src={network.logoUrl} alt="" /> : <span className="kp-airtime-brand-wordmark">{labels[brand] || network.code || network.name.slice(0, 3).toUpperCase()}</span>}
+  </span>;
+}
 
 export default function AirtimeRechargePage() {
   const { user, loading } = useAuth();
@@ -62,11 +71,10 @@ export default function AirtimeRechargePage() {
   }, []);
 
   function handlePhoneChange(value: string) {
-    const cleaned = value.replace(/[^0-9+]/g, "").slice(0, 14);
+    const cleaned = value.replace(/\D/g, "").slice(0, 11);
     setPhone(cleaned);
-    let localNumber = cleaned.replace(/[^0-9]/g, "");
-    if (localNumber.startsWith("234")) localNumber = "0" + localNumber.slice(3);
-    if (localNumber.length < 4) { setNetwork(""); return; }
+    const localNumber = cleaned;
+    if (!localNumber.startsWith("0") || localNumber.length < 4) { setNetwork(""); return; }
     const detected = networks.filter((item) => item.prefixes?.length)
       .flatMap((item) => item.prefixes.map((prefix) => ({ item, prefix: prefix.replace(/[^0-9]/g, "") })))
       .filter(({ prefix }) => localNumber.startsWith(prefix))
@@ -88,7 +96,7 @@ export default function AirtimeRechargePage() {
       <header className="kp-airtime-header">
         <Link href="/dashboard" aria-label="Back to dashboard"><ArrowLeft size={21} /></Link>
         <strong>Airtime</strong>
-        <span />
+        <Link className="kp-airtime-history-link" href="/dashboard/services/airtime/history"><Clock3 size={15} /> History</Link>
       </header>
 
       <div className="kp-airtime-content">
@@ -120,7 +128,7 @@ export default function AirtimeRechargePage() {
                 disabled={item.status !== "active"}
                 aria-pressed={network === item.id}
               >
-                <span className="kp-airtime-network-logo">{item.logoUrl ? <img src={item.logoUrl} alt="" /> : <span className="kp-airtime-network-fallback">{item.code || item.name.slice(0,3).toUpperCase()}</span>}</span>
+                <NetworkLogo network={item} />
                 <b>{item.name}</b>
                 {item.status === "coming_soon" && <small className="kp-airtime-network-status">Coming soon</small>}
                 {network === item.id && <span className="kp-airtime-check"><Check size={15} /></span>}
@@ -140,14 +148,18 @@ export default function AirtimeRechargePage() {
             <input
               type="tel"
               inputMode="numeric"
-              autoComplete="tel"
-              placeholder="Phone Number"
+              autoComplete="tel-national"
+              maxLength={11}
+              pattern="0[0-9]{10}"
+              placeholder="08012345678"
               value={phone}
               onChange={(event) => handlePhoneChange(event.target.value)}
               aria-label="Phone Number"
+              aria-describedby="kp-airtime-phone-hint"
             />
           </label>
 
+          <p className="kp-airtime-phone-hint" id="kp-airtime-phone-hint">Enter an 11-digit Nigerian number starting with 0.</p>
           {selectedNetwork && <p className="kp-airtime-detected-network">{selectedNetwork.status === "coming_soon" ? `${selectedNetwork.name} is coming soon.` : `Detected network: ${selectedNetwork.name}. Confirm if this number has been moved to another network.`}</p>}
 
           <label className="kp-airtime-field">
