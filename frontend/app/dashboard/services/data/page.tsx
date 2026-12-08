@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/AuthProvider";
-import { ArrowLeft, Check, ChevronRight, Clock3, Database, MoonStar, RadioTower, Smartphone, Wifi } from "lucide-react";
+import { ArrowLeft, Check, ChevronRight, Database, RadioTower, Smartphone, Wifi } from "lucide-react";
 import "./data.css";
 
 type Network = { id: string; name: string; code: string; logoUrl?: string; prefixes: string[]; status: "active" | "coming_soon" | "disabled"; sortOrder: number };
