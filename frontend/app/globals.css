@@ -986,3 +986,33 @@ html{scroll-snap-type:none}
     padding: 9px 6px;
   }
 }
+
+
+/* Admin airtime network management actions. */
+.kp-admin-heading-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.kp-admin-heading-actions > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.kp-admin-service-row > select {
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid #e1e7f0;
+  border-radius: 9px;
+  background: #fff;
+  color: #24324b;
+  font: inherit;
+  font-size: 12px;
+}
+@media (max-width: 640px) {
+  .kp-admin-heading-actions { width: 100%; }
+  .kp-admin-heading-actions > button { flex: 1; }
+  .kp-admin-service-row > select { max-width: 135px; }
+}
