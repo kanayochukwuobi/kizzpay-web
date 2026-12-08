@@ -28,6 +28,9 @@ export default function AdminDashboardPage() {
   const { user, loading } = useAuth();
   const router = useRouter();
   const [checking, setChecking] = useState(true);
+  const [authorized, setAuthorized] = useState(false);
+  const [accessError, setAccessError] = useState("");
+  const [overviewError, setOverviewError] = useState("");
   const [overview, setOverview] = useState<Overview>({ services: 0, activeServices: 0, promotions: 0, activePromotions: 0 });
   const [dateLabel, setDateLabel] = useState("");
 
@@ -62,10 +65,17 @@ export default function AdminDashboardPage() {
           router.replace("/admin/login");
           return;
         }
-        if (!cancelled) await loadOverview();
+        if (cancelled) return;
+        setAuthorized(true);
+        try {
+          await loadOverview();
+        } catch (error) {
+          console.error("Admin is verified, but overview data could not be loaded:", error);
+          if (!cancelled) setOverviewError("Your admin session is valid, but overview data could not be loaded. Check Firestore read permissions and refresh.");
+        }
       } catch (error) {
-        console.error("Admin dashboard access check failed:", error);
-        if (!cancelled) router.replace("/admin/login");
+        console.error("Could not verify administrator profile:", error);
+        if (!cancelled) setAccessError("KizzPay could not verify your administrator profile. Your session has not been signed out. Check your connection and try again.");
       } finally {
         if (!cancelled) setChecking(false);
       }
@@ -80,6 +90,7 @@ export default function AdminDashboardPage() {
   }
 
   if (loading || checking) return <main className="kp-portal-loading">Verifying secure admin access...</main>;
+  if (!authorized) return <main className="kp-portal-loading"><p>{accessError || "Unable to verify administrator access."}</p><button type="button" onClick={() => window.location.reload()}>Try again</button></main>;
 
   return (
     <main className="kp-portal">
@@ -106,6 +117,7 @@ export default function AdminDashboardPage() {
           <div className="kp-portal-top-actions"><span className="kp-portal-secure"><ShieldCheck size={15} /> Admin session</span><span className="kp-portal-avatar">{(user?.displayName || user?.email || "A").slice(0, 1).toUpperCase()}</span></div>
         </header>
         <div className="kp-portal-content">
+          {overviewError && <section className="kp-portal-notice"><span><CircleHelp size={19} /></span><div><b>Overview data unavailable</b><p>{overviewError}</p></div></section>}
           <div className="kp-portal-welcome">
             <div><span className="kp-portal-kicker">KIZZPAY CONTROL CENTRE</span><h1>Good day, {user?.displayName?.split(" ")[0] || "Administrator"}.</h1><p>Manage the platform, keep services organised and oversee your content.</p></div>
             <span className="kp-portal-date">{dateLabel}</span>
