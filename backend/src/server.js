@@ -149,7 +149,7 @@ app.get("/api/airtime-networks", async (_req, res) => {
         active: status === "active",
         sortOrder: Number(value("sortOrder") ?? 0),
       };
-    }).filter((network) => network.name && ["active", "coming_soon"].includes(network.status)).sort((a,b) => a.sortOrder-b.sortOrder);
+    }).filter((network) => network.name && ["active", "coming_soon", "disabled"].includes(network.status)).sort((a,b) => a.sortOrder-b.sortOrder);
     return res.set("Cache-Control", "no-store").json({ networks });
   } catch (error) {
     console.error("Airtime networks endpoint error:", error);
