@@ -59,7 +59,7 @@ app.get("/api/promotions", async (_req, res) => {
       })
       .filter((promotion) => {
         const placements = promotion.placement === "both"
-          ? ["dashboard", "airtime"]
+          ? ["dashboard", "more_services", "airtime"]
           : [promotion.placement];
         return promotion.active && promotion.title
           && placements.includes(String(_req.query.placement || "dashboard"));
