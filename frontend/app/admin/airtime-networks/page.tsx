@@ -88,6 +88,16 @@ export default function AdminAirtimeNetworksPage() {
     return () => { alive = false; };
   }, [user, loading, router, load]);
 
+  async function refreshNetworks() {
+    try {
+      await load();
+      setNotice("Network list refreshed.");
+    } catch (error) {
+      console.error("Could not refresh airtime networks:", error);
+      setNotice("Could not load network records. Check airtimeNetworks Firestore read permissions and try again.");
+    }
+  }
+
   async function loadDefaults() {
     setSeeding(true);
     setNotice("");
@@ -197,7 +207,7 @@ export default function AdminAirtimeNetworksPage() {
         <div className="kp-admin-heading">
           <div><span>AIRTIME CONFIGURATION</span><h1>Network management</h1><p>Manage provider logos, number prefixes, display order and customer availability.</p></div>
           <div className="kp-admin-heading-actions">
-            <button className="kp-admin-secondary" type="button" onClick={load} disabled={seeding}><RefreshCw size={16}/> Refresh</button>
+            <button className="kp-admin-secondary" type="button" onClick={refreshNetworks} disabled={seeding}><RefreshCw size={16}/> Refresh</button>
             <button type="button" onClick={loadDefaults} disabled={seeding}><DownloadCloud size={16}/>{seeding ? "Adding defaults..." : "Load default networks"}</button>
           </div>
         </div>
