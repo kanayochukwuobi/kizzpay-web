@@ -28,6 +28,7 @@ export default function MobileDataPage() {
   const { user, loading } = useAuth();
   const router = useRouter();
   const [serviceReady, setServiceReady] = useState<boolean | null>(null);
+  const [theme, setTheme] = useState<"light" | "dark">("light");
   const [networks, setNetworks] = useState<Network[]>([]);
   const [plans, setPlans] = useState<DataPlan[]>([]);
   const [networkId, setNetworkId] = useState("");
@@ -39,6 +40,17 @@ export default function MobileDataPage() {
   const [planError, setPlanError] = useState("");
 
   const api = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+
+  useEffect(() => {
+    const syncTheme = () => setTheme(localStorage.getItem("kizzpay-dashboard-theme") === "dark" ? "dark" : "light");
+    syncTheme();
+    window.addEventListener("storage", syncTheme);
+    window.addEventListener("kizzpay-theme-change", syncTheme);
+    return () => {
+      window.removeEventListener("storage", syncTheme);
+      window.removeEventListener("kizzpay-theme-change", syncTheme);
+    };
+  }, []);
 
   useEffect(() => {
     if (!loading && !user) router.replace("/login");
@@ -126,11 +138,11 @@ export default function MobileDataPage() {
   const visiblePlans = useMemo(() => plans.filter((plan) => plan.category === category), [plans, category]);
   const activePlan = plans.find((plan) => plan.id === selectedPlan);
 
-  if (loading || !user || serviceReady === null) return <main className="kp-data-page kp-data-loading">Checking Mobile Data availability...</main>;
-  if (!serviceReady) return <main className="kp-data-page kp-data-loading"><section><h1>Mobile Data is coming soon</h1><p>This service has not been enabled by the KizzPay administrator yet.</p><Link href="/dashboard/services">Back to services</Link></section></main>;
+  if (loading || !user || serviceReady === null) return <main data-theme={theme} className="kp-data-page kp-data-loading">Checking Mobile Data availability...</main>;
+  if (!serviceReady) return <main data-theme={theme} className="kp-data-page kp-data-loading kp-data-unavailable"><section><h1>Service currently unavailable</h1><p>Mobile Data isn't available at the moment. Please try again later.</p><Link href="/dashboard">Back to dashboard</Link></section></main>;
 
   return (
-    <main className="kp-data-page">
+    <main data-theme={theme} className="kp-data-page">
       <header className="kp-data-header">
         <Link href="/dashboard" aria-label="Back to dashboard"><ArrowLeft size={20} /></Link>
         <strong>Mobile Data</strong>
