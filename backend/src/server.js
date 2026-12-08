@@ -195,7 +195,9 @@ app.get("/api/data-plans", async (req, res) => {
         dataAmount: String(value("dataAmount") || value("volume") || ""),
         validity: String(value("validity") || ""),
         price: Number(value("price") || 0),
-        category: String(value("category") || "monthly").toLowerCase().replace(/[ -]+/g, "_"),
+        category: String(value("category") || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, ""),
+        categoryLabel: String(value("categoryLabel") || value("category") || "").replace(/[_-]+/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase()),
+        categoryOrder: Number(value("categoryOrder") ?? 0),
         description: String(value("description") || ""),
         featured: value("featured") === true,
         sortOrder: Number(value("sortOrder") ?? 0),
@@ -205,11 +207,25 @@ app.get("/api/data-plans", async (req, res) => {
       const networkMatches = (!requestedNetworkId && !requestedNetworkCode)
         || (requestedNetworkId && plan.networkId === requestedNetworkId)
         || (requestedNetworkCode && plan.networkCode === requestedNetworkCode);
-      return plan.name && plan.price > 0 && plan.dataAmount && plan.status === "active"
+      return plan.name && plan.category && plan.categoryLabel && plan.price > 0 && plan.dataAmount && plan.status === "active"
         && networkMatches && (!requestedCategory || plan.category === requestedCategory);
-    }).sort((a, b) => Number(b.featured) - Number(a.featured) || a.sortOrder - b.sortOrder || a.price - b.price)
-      .map(({ status, ...plan }) => plan);
-    return res.set("Cache-Control", "no-store").json({ plans });
+    }).sort((a, b) => Number(b.featured) - Number(a.featured) || a.sortOrder - b.sortOrder || a.price - b.price);
+
+    const categoryMap = new Map();
+    for (const plan of plans) {
+      if (!categoryMap.has(plan.category)) {
+        categoryMap.set(plan.category, {
+          id: plan.category,
+          label: plan.categoryLabel,
+          sortOrder: plan.categoryOrder,
+        });
+      }
+    }
+    const categories = [...categoryMap.values()].sort((a, b) =>
+      a.sortOrder - b.sortOrder || a.label.localeCompare(b.label)
+    );
+    const customerPlans = plans.map(({ status, categoryOrder, ...plan }) => plan);
+    return res.set("Cache-Control", "no-store").json({ plans: customerPlans, categories });
   } catch (error) {
     console.error("Data plans endpoint error:", error);
     return res.status(500).json({ error: "Unable to load data plans." });
