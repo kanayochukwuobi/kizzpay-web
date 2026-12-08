@@ -9,8 +9,8 @@ import { ArrowLeft, Megaphone, Plus, Save, ShieldCheck, X, RefreshCw } from "luc
 import { auth, db } from "@/lib/firebase";
 import { useAuth } from "@/components/AuthProvider";
 
-type Promotion = { id: string; label: string; title: string; description: string; action: string; imageUrl: string; linkUrl: string; order: number; active: boolean };
-const blank = { label: "KIZZPAY OFFER", title: "", description: "", action: "Explore offer", imageUrl: "", linkUrl: "", order: 0, active: false };
+type Promotion = { id: string; label: string; title: string; description: string; action: string; imageUrl: string; linkUrl: string; placement: "dashboard" | "airtime" | "both"; order: number; active: boolean };
+const blank = { label: "KIZZPAY OFFER", title: "", description: "", action: "Explore offer", imageUrl: "", linkUrl: "", placement: "dashboard" as const, order: 0, active: false };
 
 export default function AdminPromotionsPage() {
   const { user, loading } = useAuth();
@@ -57,7 +57,7 @@ export default function AdminPromotionsPage() {
     event.preventDefault();
     setSaving(true);
     setNotice("");
-    const payload = { ...form, label: form.label.trim(), title: form.title.trim(), description: form.description.trim(), action: form.action.trim(), imageUrl: form.imageUrl.trim(), linkUrl: form.linkUrl.trim(), updatedAt: serverTimestamp() };
+    const payload = { ...form, label: form.label.trim(), title: form.title.trim(), description: form.description.trim(), action: form.action.trim(), imageUrl: form.imageUrl.trim(), linkUrl: form.linkUrl.trim(), placement: form.placement, updatedAt: serverTimestamp() };
     try {
       if (editingId) await updateDoc(doc(db, "promotions", editingId), payload);
       else await addDoc(collection(db, "promotions"), { ...payload, createdAt: serverTimestamp() });
@@ -72,7 +72,7 @@ export default function AdminPromotionsPage() {
 
   function editItem(item: Promotion) {
     setEditingId(item.id);
-    setForm({ label: item.label || "KIZZPAY OFFER", title: item.title || "", description: item.description || "", action: item.action || "Explore offer", imageUrl: item.imageUrl || "", linkUrl: item.linkUrl || "", order: Number(item.order || 0), active: Boolean(item.active) });
+    setForm({ label: item.label || "KIZZPAY OFFER", title: item.title || "", description: item.description || "", action: item.action || "Explore offer", imageUrl: item.imageUrl || "", linkUrl: item.linkUrl || "", placement: item.placement || "dashboard", order: Number(item.order || 0), active: Boolean(item.active) });
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -99,6 +99,7 @@ export default function AdminPromotionsPage() {
           <form className="kp-portal-promo-form" onSubmit={savePromotion}>
             <label>Eyebrow label<input maxLength={35} value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} /></label>
             <label>Display order<input type="number" min="0" step="1" value={form.order} onChange={(e) => setForm({ ...form, order: Number(e.target.value) })} /></label>
+            <label>Show promotion on<select value={form.placement} onChange={(e) => setForm({ ...form, placement: e.target.value as "dashboard" | "airtime" | "both" })}><option value="dashboard">Customer dashboard</option><option value="airtime">Airtime page</option><option value="both">Both dashboard and Airtime</option></select></label>
             <label className="wide">Headline<input required maxLength={75} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="Your next offer starts here" /></label>
             <label className="wide">Description<textarea maxLength={180} rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></label>
             <label>Button text<input maxLength={28} value={form.action} onChange={(e) => setForm({ ...form, action: e.target.value })} /></label>
@@ -115,7 +116,7 @@ export default function AdminPromotionsPage() {
           {items.length === 0 ? <div className="kp-portal-empty">No promotion banners yet. Create your first banner above.</div> : items.map((item) => (
             <article className="kp-portal-promo-row" key={item.id}>
               {item.imageUrl ? <img src={item.imageUrl} alt="" /> : <span className="kp-portal-promo-placeholder"><Megaphone size={20} /></span>}
-              <div className="kp-portal-promo-copy"><b>{item.title}</b><span>{item.label} · Order {item.order || 0}</span></div>
+              <div className="kp-portal-promo-copy"><b>{item.title}</b><span>{item.label} · {item.placement || "dashboard"} · Order {item.order || 0}</span></div>
               <span className={item.active ? "kp-portal-status live" : "kp-portal-status"}>{item.active ? "Active" : "Draft"}</span>
               <button type="button" className="kp-portal-secondary" onClick={() => toggleActive(item)}>{item.active ? "Deactivate" : "Activate"}</button>
               <button type="button" className="kp-portal-edit" onClick={() => editItem(item)}>Edit</button>
