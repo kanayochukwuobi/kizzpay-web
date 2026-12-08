@@ -11,9 +11,16 @@ import { useAuth } from "@/components/AuthProvider";
 type Network = { id: string; name: string; code: string };
 type PlanStatus = "active" | "disabled";
 type Plan = { id: string; name: string; networkId: string; networkCode: string; networkName: string; dataAmount: string; validity: string; price: number; category: string; description: string; featured: boolean; sortOrder: number; status: PlanStatus };
-type PlanForm = Omit<Plan, "id">;
-const categories = ["hot_deals", "daily", "weekly", "monthly", "night", "extra_night"];
-const blank: PlanForm = { name: "", networkId: "", networkCode: "", networkName: "", dataAmount: "", validity: "", price: 0, category: "monthly", description: "", featured: false, sortOrder: 0, status: "active" };
+type PlanForm = Omit<Plan, "id"> & { categoryLabel: string };
+const blank: PlanForm = { name: "", networkId: "", networkCode: "", networkName: "", dataAmount: "", validity: "", price: 0, category: "", categoryLabel: "", description: "", featured: false, sortOrder: 0, status: "active" };
+
+function categoryKey(value: string) {
+  return value.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+}
+
+function categoryName(value: string) {
+  return value.replace(/[_-]+/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
 
 export default function AdminDataPlansPage() {
   const { user, loading } = useAuth();
@@ -58,12 +65,12 @@ export default function AdminDataPlansPage() {
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!form.name.trim() || !form.networkId || !form.dataAmount.trim() || !form.validity.trim() || form.price <= 0) {
-      setNotice("Complete the plan name, network, data size, validity and a price greater than zero.");
+    if (!form.name.trim() || !form.networkId || !form.dataAmount.trim() || !form.validity.trim() || !form.categoryLabel.trim() || !categoryKey(form.categoryLabel) || form.price <= 0) {
+      setNotice("Complete the plan name, network, data size, validity, category and a price greater than zero.");
       return;
     }
     setSaving(true); setNotice("");
-    const payload = { ...form, name: form.name.trim(), dataAmount: form.dataAmount.trim(), validity: form.validity.trim(), description: form.description.trim(), updatedAt: serverTimestamp() };
+    const payload = { ...form, name: form.name.trim(), dataAmount: form.dataAmount.trim(), validity: form.validity.trim(), category: categoryKey(form.categoryLabel), categoryLabel: form.categoryLabel.trim(), description: form.description.trim(), updatedAt: serverTimestamp() };
     try {
       if (editing) await updateDoc(doc(db, "dataPlans", editing), payload);
       else await addDoc(collection(db, "dataPlans"), { ...payload, createdAt: serverTimestamp() });
@@ -75,7 +82,7 @@ export default function AdminDataPlansPage() {
   function edit(plan: Plan) {
     setEditing(plan.id);
     const { id: _id, ...values } = plan;
-    setForm({ ...blank, ...values });
+    setForm({ ...blank, ...values, categoryLabel: values.categoryLabel || categoryName(values.category || "") });
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -105,7 +112,7 @@ export default function AdminDataPlansPage() {
           <label>Data size<input required value={form.dataAmount} onChange={(e)=>setForm({...form,dataAmount:e.target.value})} placeholder="e.g. 1GB, 5GB"/></label>
           <label>Validity<input required value={form.validity} onChange={(e)=>setForm({...form,validity:e.target.value})} placeholder="e.g. 30 days, 1 night"/></label>
           <label>Price (₦)<input required type="number" min="1" step="1" value={form.price || ""} onChange={(e)=>setForm({...form,price:Number(e.target.value)})} placeholder="e.g. 500"/></label>
-          <label>Plan category<select value={form.category} onChange={(e)=>setForm({...form,category:e.target.value})}>{categories.map((category)=><option key={category} value={category}>{category.replace("_"," ").replace(/\b\w/g,(letter)=>letter.toUpperCase())}</option>)}</select></label>
+          <label>Plan category<input required value={form.categoryLabel} onChange={(e)=>setForm({...form,categoryLabel:e.target.value})} placeholder="e.g. Three Months, Social, Router, Wi-Fi"/></label>
           <label>Display order<input type="number" min="0" value={form.sortOrder} onChange={(e)=>setForm({...form,sortOrder:Number(e.target.value)})}/></label>
           <label>Status<select value={form.status} onChange={(e)=>setForm({...form,status:e.target.value as PlanStatus})}><option value="active">Active</option><option value="disabled">Disabled</option></select></label>
           <label className="wide">Description<input value={form.description} onChange={(e)=>setForm({...form,description:e.target.value})} placeholder="Optional plan details"/></label>
@@ -118,7 +125,7 @@ export default function AdminDataPlansPage() {
         {notice && <p className="kp-admin-notice" role="status">{notice}</p>}
         {plans.length===0 ? <div className="kp-admin-empty">No data plans have been added yet. Add network plans above to populate the customer page.</div> :
           <div className="kp-admin-service-list">{plans.map((plan)=><article className="kp-admin-service-row" key={plan.id}>
-            <div className="kp-admin-service-copy"><b>{plan.networkName} · {plan.dataAmount}</b><span>{plan.name} · ₦{Number(plan.price).toLocaleString("en-NG")} · {plan.validity} · {plan.category.replace("_"," ")}</span></div>
+            <div className="kp-admin-service-copy"><b>{plan.networkName} · {plan.dataAmount}</b><span>{plan.name} · ₦{Number(plan.price).toLocaleString("en-NG")} · {plan.validity} · {plan.categoryLabel || categoryName(plan.category)}</span></div>
             <select aria-label={plan.name+" status"} value={plan.status} onChange={(e)=>changeStatus(plan,e.target.value as PlanStatus)}><option value="active">Active</option><option value="disabled">Disabled</option></select>
             <button type="button" className="kp-admin-edit" onClick={()=>edit(plan)}>Edit</button>
             <button type="button" className="kp-admin-edit" onClick={()=>remove(plan)} aria-label={"Delete "+plan.name}><Trash2 size={16}/></button>
