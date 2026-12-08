@@ -204,8 +204,8 @@ export default function MoreServicesPage() {
                   {group.services.map((service) => {
                     const Icon = iconMap[service.icon] || Smartphone;
                     return (
-                      service.name === "Airtime" && service.status === "active" ? (
-                        <Link href="/dashboard/services/airtime" className="kp-catalogue-card" key={service.id}>
+                      (service.name === "Airtime" || service.name === "Mobile Data") && service.status === "active" ? (
+                        <Link href={service.name === "Airtime" ? "/dashboard/services/airtime" : "/dashboard/services/data"} className="kp-catalogue-card" key={service.id}>
                           <span className="kp-catalogue-icon"><Icon size={21} strokeWidth={1.9} /></span>
                           <span className="kp-catalogue-service-name">{service.name}</span>
                           <ChevronRight className="kp-catalogue-chevron" size={16} />
