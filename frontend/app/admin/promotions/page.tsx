@@ -23,6 +23,7 @@ export default function AdminPromotionsPage() {
   const { user, loading } = useAuth();
   const router = useRouter();
   const [checking, setChecking] = useState(true);
+  const [authorized, setAuthorized] = useState(false);
   const [items, setItems] = useState<Promotion[]>([]);
   const [form, setForm] = useState(blank);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -47,6 +48,7 @@ export default function AdminPromotionsPage() {
           router.replace("/admin/login");
           return;
         }
+        if (!cancelled) setAuthorized(true);
         // Keep authorization separate from campaign-list reads. A data error
         // should be visible here, not misreported as an expired admin session.
         try {
@@ -103,6 +105,7 @@ export default function AdminPromotionsPage() {
   }
 
   if (loading || checking) return <main className="kp-portal-loading">Verifying secure admin access...</main>;
+  if (!authorized) return <main className="kp-portal-loading"><p>{notice || "Unable to verify administrator access."}</p><button type="button" onClick={() => window.location.reload()}>Try again</button><p><Link href="/admin">Return to admin overview</Link></p></main>;
 
   const visibleItems = items.filter((item) =>
     placementFilter === "all" || item.placement === placementFilter || item.placement === "both"
