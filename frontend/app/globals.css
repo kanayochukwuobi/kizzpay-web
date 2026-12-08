@@ -1016,3 +1016,40 @@ html{scroll-snap-type:none}
   .kp-admin-heading-actions > button { flex: 1; }
   .kp-admin-service-row > select { max-width: 135px; }
 }
+
+
+/* Page-specific promotion filters in the admin campaign manager */
+.kp-portal-promo-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 18px;
+}
+.kp-portal-promo-filters button {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  border: 1px solid var(--kp-border, #e5eaf2);
+  border-radius: 999px;
+  padding: 9px 13px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.kp-portal-promo-filters button.active {
+  border-color: #2563eb;
+  background: rgba(37, 99, 235, .09);
+  color: #2563eb;
+}
+.kp-portal-promo-filters button span {
+  display: inline-grid;
+  min-width: 20px;
+  height: 20px;
+  place-items: center;
+  border-radius: 999px;
+  background: rgba(120, 130, 150, .14);
+  font-size: 11px;
+  font-weight: 700;
+}
