@@ -1,0 +1,18 @@
+.kp-unavailable-page{--un-bg:#f4f7fc;--un-card:#fff;--un-text:#17243d;--un-muted:#71809a;--un-line:#e5ebf5;min-height:100vh;padding:0 20px 28px;background:var(--un-bg);color:var(--un-text);font-family:"DM Sans",sans-serif}
+.kp-unavailable-header{height:72px;width:min(100%,1120px);margin:auto;display:flex;align-items:center;gap:13px;border-bottom:1px solid var(--un-line)}
+.kp-unavailable-header>a{width:38px;height:38px;display:grid;place-items:center;border:1px solid var(--un-line);border-radius:11px;background:var(--un-card);color:var(--un-text)}
+.kp-unavailable-header>span{font:800 14px Manrope,sans-serif}
+.kp-unavailable-card{width:min(100%,470px);margin:clamp(55px,12vh,120px) auto 0;padding:42px 34px;border:1px solid var(--un-line);border-radius:24px;background:var(--un-card);box-shadow:0 18px 55px rgba(25,48,90,.07);text-align:center}
+.kp-unavailable-icon{width:68px;height:68px;margin:0 auto 20px;display:grid;place-items:center;border-radius:21px;background:#eaf2ff;color:#246de5}
+.kp-unavailable-eyebrow{color:#246de5;font-size:9px;font-weight:900;letter-spacing:1.5px}
+.kp-unavailable-card h1{margin:12px 0 10px;font:850 25px/1.2 Manrope,sans-serif;letter-spacing:-.6px}
+.kp-unavailable-card p{max-width:350px;margin:0 auto;color:var(--un-muted);font-size:13px;line-height:1.7}
+.kp-unavailable-primary,.kp-unavailable-secondary{min-height:45px;display:flex;align-items:center;justify-content:center;margin:24px auto 0;border-radius:11px;text-decoration:none;font-size:11px;font-weight:850}
+.kp-unavailable-primary{background:#246de5;color:#fff}
+.kp-unavailable-secondary{min-height:36px;margin-top:8px;color:var(--un-muted)}
+.kp-unavailable-page footer{margin:35px auto 0;color:var(--un-muted);text-align:center;font-size:10px}
+.kp-unavailable-page footer span{color:#246de5;font-weight:800}
+.kp-unavailable-page[data-theme="dark"]{--un-bg:#080f20;--un-card:#101d34;--un-text:#f1f5ff;--un-muted:#a4b0c7;--un-line:#263958}
+.kp-unavailable-page[data-theme="dark"] .kp-unavailable-icon{background:#1a3155;color:#9fc0ff}
+.kp-unavailable-page[data-theme="dark"] .kp-unavailable-eyebrow,.kp-unavailable-page[data-theme="dark"] footer span{color:#9fc0ff}
+@media(max-width:600px){.kp-unavailable-card{margin-top:55px;padding:34px 23px}.kp-unavailable-card h1{font-size:22px}}
