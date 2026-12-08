@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/AuthProvider";
 import {
-  ArrowLeft, ArrowRight, RadioTower, Smartphone, ReceiptText, Wallet, LockKeyhole, Check, Clock3
+  ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, RadioTower, Smartphone, ReceiptText, Wallet, LockKeyhole, Check
 } from "lucide-react";
 import "./airtime.css";
 
@@ -29,6 +29,8 @@ export default function AirtimeRechargePage() {
   const [serviceReady, setServiceReady] = useState<boolean | null>(null);
   const [networks, setNetworks] = useState<Network[]>([]);
   const [promotions, setPromotions] = useState<Promotion[]>([]);
+  const [activePromotion, setActivePromotion] = useState(0);
+  const promoTouchStart = useRef<number | null>(null);
   const [network, setNetwork] = useState("");
   const [phone, setPhone] = useState("");
   const [amount, setAmount] = useState("");
@@ -59,7 +61,9 @@ export default function AirtimeRechargePage() {
         }
         if (promosRes.ok) {
           const data = await promosRes.json();
-          setPromotions(Array.isArray(data.promotions) ? data.promotions : []);
+          const items = Array.isArray(data.promotions) ? data.promotions : [];
+          setPromotions(items.sort((a: Promotion, b: Promotion) => Number(a.order || 0) - Number(b.order || 0)));
+          setActivePromotion(0);
         }
       } catch (error) {
         console.error("Airtime setup could not be loaded:", error);
@@ -69,6 +73,28 @@ export default function AirtimeRechargePage() {
     loadPageData();
     return () => { cancelled = true; };
   }, []);
+
+  useEffect(() => {
+    if (promotions.length < 2) return;
+    const timer = window.setInterval(() => setActivePromotion((current) => (current + 1) % promotions.length), 5000);
+    return () => window.clearInterval(timer);
+  }, [promotions.length]);
+
+  function changePromotion(direction: number) {
+    if (promotions.length < 2) return;
+    setActivePromotion((current) => (current + direction + promotions.length) % promotions.length);
+  }
+
+  function handlePromoTouchStart(event: React.TouchEvent<HTMLElement>) {
+    promoTouchStart.current = event.touches[0]?.clientX ?? null;
+  }
+
+  function handlePromoTouchEnd(event: React.TouchEvent<HTMLElement>) {
+    if (promoTouchStart.current === null) return;
+    const delta = (event.changedTouches[0]?.clientX ?? promoTouchStart.current) - promoTouchStart.current;
+    promoTouchStart.current = null;
+    if (Math.abs(delta) > 40) changePromotion(delta < 0 ? 1 : -1);
+  }
 
   function handlePhoneChange(value: string) {
     const cleaned = value.replace(/\D/g, "").slice(0, 11);
@@ -88,6 +114,8 @@ export default function AirtimeRechargePage() {
   }
 
   const selectedNetwork = networks.find((item) => item.id === network);
+  const currentPromotion = promotions[activePromotion] ?? null;
+  const phoneIsComplete = /^0\\d{10}$/.test(phone);
   const formattedAmount = useMemo(() => {
     const value = Number(amount);
     return amount && Number.isFinite(value) ? `₦${value.toLocaleString("en-NG")}` : "";
@@ -101,11 +129,29 @@ export default function AirtimeRechargePage() {
       <header className="kp-airtime-header">
         <Link href="/dashboard" aria-label="Back to dashboard"><ArrowLeft size={21} /></Link>
         <strong>Airtime</strong>
-        <Link className="kp-airtime-history-link" href="/dashboard/services/airtime/history"><Clock3 size={15} /> History</Link>
+        <Link className="kp-airtime-history-link" href="/dashboard/services/airtime/history">History</Link>
       </header>
 
       <div className="kp-airtime-content">
-        {promotions[0] && <section className="kp-airtime-promo" style={promotions[0].imageUrl ? { backgroundImage: `linear-gradient(90deg,rgba(5,20,60,.88),rgba(5,30,80,.32)),url("${promotions[0].imageUrl}")` } : undefined}><span>{promotions[0].label}</span><strong>{promotions[0].title}</strong><p>{promotions[0].description}</p>{promotions[0].linkUrl && <a className="kp-airtime-promo-action" href={promotions[0].linkUrl}>{promotions[0].action || "Explore offer"} <ArrowRight size={13} /></a>}</section>}
+        {currentPromotion && <section
+          className="kp-airtime-promo"
+          aria-label="Airtime promotions"
+          onTouchStart={handlePromoTouchStart}
+          onTouchEnd={handlePromoTouchEnd}
+          style={currentPromotion.imageUrl ? { backgroundImage: `linear-gradient(90deg,rgba(5,20,60,.88),rgba(5,30,80,.32)),url("${currentPromotion.imageUrl}")` } : undefined}
+        >
+          <div className="kp-airtime-promo-copy">
+            <span>{currentPromotion.label}</span>
+            <strong>{currentPromotion.title}</strong>
+            {currentPromotion.description && <p>{currentPromotion.description}</p>}
+            {currentPromotion.linkUrl && <a className="kp-airtime-promo-action" href={currentPromotion.linkUrl}>{currentPromotion.action || "Explore offer"} <ArrowRight size={13} /></a>}
+          </div>
+          {promotions.length > 1 && <div className="kp-airtime-promo-controls">
+            <button type="button" aria-label="Previous promotion" onClick={() => changePromotion(-1)}><ChevronLeft size={15} /></button>
+            <div className="kp-airtime-promo-dots">{promotions.map((item, index) => <button key={item.id || index} type="button" className={index === activePromotion ? "active" : ""} aria-label={`Show promotion ${index + 1}`} aria-current={index === activePromotion ? "true" : undefined} onClick={() => setActivePromotion(index)} />)}</div>
+            <button type="button" aria-label="Next promotion" onClick={() => changePromotion(1)}><ChevronRight size={15} /></button>
+          </div>}
+        </section>}
         <section className="kp-airtime-hero">
           <div className="kp-airtime-hero-copy">
             <span className="kp-airtime-eyebrow">STAY CONNECTED</span>
@@ -164,8 +210,10 @@ export default function AirtimeRechargePage() {
             />
           </label>
 
-          <p className="kp-airtime-phone-hint" id="kp-airtime-phone-hint">Enter an 11-digit Nigerian number starting with 0.</p>
-          {selectedNetwork && <p className="kp-airtime-detected-network">{selectedNetwork.status === "coming_soon" ? `${selectedNetwork.name} is coming soon.` : `Network identified from this number’s original prefix. If you have switched providers and kept this number, choose your current network above.`}</p>}
+          <p className="kp-airtime-phone-hint" id="kp-airtime-phone-hint">11 digits, starting with 0.</p>
+          {phone.length > 0 && phone.length < 11 && <p className="kp-airtime-phone-warning">Enter the complete 11-digit number.</p>}
+          {phoneIsComplete && <p className="kp-airtime-phone-warning">Please double-check that the number is correct.</p>}
+          {selectedNetwork && <p className="kp-airtime-detected-network">{selectedNetwork.name} selected</p>}
 
           <label className="kp-airtime-field">
             <span className="kp-airtime-field-icon"><Wallet size={25} /></span>
