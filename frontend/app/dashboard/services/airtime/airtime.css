@@ -202,7 +202,7 @@
   font-weight: 800;
   text-decoration: none;
 }
-.kp-airtime-promo-action svg { transform: rotate(180deg); }
+
 .kp-airtime-network:disabled { cursor: not-allowed; opacity: .58; }
 .kp-airtime-network-status { color: #8a93a7; font-size: 8px; font-weight: 750; }
 .kp-airtime-detected-network { margin: 9px 2px 0; color: #68748d; font-size: 10px; line-height: 1.45; }
