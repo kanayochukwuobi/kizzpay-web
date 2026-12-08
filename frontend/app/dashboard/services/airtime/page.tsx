@@ -29,6 +29,7 @@ export default function AirtimeRechargePage() {
   const { user, loading } = useAuth();
   const router = useRouter();
   const [serviceReady, setServiceReady] = useState<boolean | null>(null);
+  const [serviceStatus, setServiceStatus] = useState("coming_soon");
   const [theme, setTheme] = useState<"light" | "dark">("light");
 
   useEffect(() => {
@@ -69,6 +70,7 @@ export default function AirtimeRechargePage() {
         const servicesData = await servicesRes.json();
         const airtime = (servicesData.services || []).find((item: { name: string; status: string }) => item.name.toLowerCase() === "airtime");
         if (cancelled) return;
+        setServiceStatus(airtime?.status || "disabled");
         setServiceReady(airtime?.status === "active");
         if (networksRes.ok) {
           const data = await networksRes.json();
@@ -151,7 +153,7 @@ export default function AirtimeRechargePage() {
   const amountIsBelowMinimum = Boolean(amount) && Number(amount) < MIN_AIRTIME_AMOUNT;
 
   if (loading || !user || serviceReady === null) return <main data-theme={theme} className="kp-airtime-page kp-airtime-loading">Checking Airtime availability...</main>;
-  if (!serviceReady) return <main data-theme={theme} className="kp-airtime-page kp-airtime-unavailable"><section><h1>Service currently unavailable</h1><p>Airtime isn't available at the moment. Please try again later.</p><Link href="/dashboard">Back to dashboard</Link></section></main>;
+  if (!serviceReady) return <main data-theme={theme} className="kp-airtime-page kp-airtime-unavailable"><section><h1>{serviceStatus === "coming_soon" ? "Airtime is coming soon" : "Service currently unavailable"}</h1><p>{serviceStatus === "coming_soon" ? "We're working to make Airtime available on KizzPay. Please check back soon." : "Airtime isn't available at the moment. Please try again later."}</p><Link href="/dashboard">Back to dashboard</Link></section></main>;
 
   return (
     <main data-theme={theme} className="kp-airtime-page">
