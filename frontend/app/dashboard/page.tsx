@@ -641,7 +641,7 @@ useEffect(() => {
 
                   return (
                     <Link
-                      href={service.href || "#services"}
+                      href="#services"
                       className="kp-quick-item"
                       key={service.name}
                     >
