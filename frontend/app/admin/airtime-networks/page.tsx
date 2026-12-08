@@ -14,8 +14,8 @@ type NetworkForm = { name: string; code: string; logoUrl: string; prefixes: stri
 const empty: NetworkForm = { name: "", code: "", logoUrl: "", prefixes: "", status: "active", sortOrder: 0 };
 
 const defaultNetworks: Omit<Network, "id">[] = [
-  { name: "MTN", code: "MTN", logoUrl: "", prefixes: ["0803","0806","0703","0706","0810","0813","0814","0816","0903","0906","0913","0916","07025","07026"], status: "active", sortOrder: 1 },
-  { name: "Airtel", code: "AIRTEL", logoUrl: "", prefixes: ["0802","0808","0708","0812","0701","0901","0902","0907","0912"], status: "active", sortOrder: 2 },
+  { name: "MTN", code: "MTN", logoUrl: "", prefixes: ["0803","0806","0703","0704","0706","0707","0810","0813","0814","0816","0903","0906","0913","0916","07025","07026"], status: "active", sortOrder: 1 },
+  { name: "Airtel", code: "AIRTEL", logoUrl: "", prefixes: ["0802","0808","0708","0812","0701","0901","0902","0904","0907","0911","0912"], status: "active", sortOrder: 2 },
   { name: "Glo", code: "GLO", logoUrl: "", prefixes: ["0805","0807","0705","0811","0815","0905","0915"], status: "active", sortOrder: 3 },
   { name: "9mobile", code: "9MOBILE", logoUrl: "", prefixes: ["0809","0817","0818","0908","0909"], status: "active", sortOrder: 4 },
 ];
