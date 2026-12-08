@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Clock3, Wifi } from "lucide-react";
@@ -11,14 +11,22 @@ import "./history.css";
 export default function MobileDataHistoryPage() {
   const { user, loading } = useAuth();
   const router = useRouter();
+  const [theme, setTheme] = useState<"light" | "dark">("light");
+  useEffect(() => {
+    const syncTheme = () => setTheme(localStorage.getItem("kizzpay-dashboard-theme") === "dark" ? "dark" : "light");
+    syncTheme();
+    window.addEventListener("storage", syncTheme);
+    window.addEventListener("kizzpay-theme-change", syncTheme);
+    return () => { window.removeEventListener("storage", syncTheme); window.removeEventListener("kizzpay-theme-change", syncTheme); };
+  }, []);
   useEffect(() => {
     if (!loading && !user) router.replace("/login");
   }, [loading, user, router]);
 
-  if (loading || !user) return <main className="kp-data-page kp-data-loading">Loading Mobile Data history...</main>;
+  if (loading || !user) return <main data-theme={theme} className="kp-data-page kp-data-loading">Loading Mobile Data history...</main>;
 
   return (
-    <main className="kp-data-page">
+    <main data-theme={theme} className="kp-data-page">
       <header className="kp-data-header">
         <Link href="/dashboard/services/data" aria-label="Back to Mobile Data"><ArrowLeft size={20} /></Link>
         <strong>Mobile Data</strong>
