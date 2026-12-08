@@ -48,20 +48,20 @@ import { auth, db } from "@/lib/firebase";
 import { useAuth } from "@/components/AuthProvider";
 
 const quickServices = [
-  { name: "TV", icon: Tv },
-  { name: "Airtime", icon: Smartphone },
-  { name: "Data", icon: Wifi },
-  { name: "Electricity", icon: Zap },
+  { name: "TV", icon: Tv, href: "/dashboard/services" },
+  { name: "Airtime", icon: Smartphone, href: "/dashboard/services/airtime" },
+  { name: "Data", icon: Wifi, href: "/dashboard/services/data" },
+  { name: "Electricity", icon: Zap, href: "/dashboard/services" },
 ];
 
-const mobileServices: { name: string; icon: typeof Smartphone; href?: string }[] = [
-  { name: "Airtime", icon: Smartphone },
-  { name: "Data", icon: Globe },
-  { name: "Electricity", icon: Zap },
-  { name: "Cable TV", icon: Tv },
-  { name: "Foreign Numbers", icon: Phone },
-  { name: "Gift Cards", icon: Gift },
-  { name: "Games", icon: Gamepad2 },
+const mobileServices: { name: string; icon: typeof Smartphone; href: string }[] = [
+  { name: "Airtime", icon: Smartphone, href: "/dashboard/services/airtime" },
+  { name: "Data", icon: Globe, href: "/dashboard/services/data" },
+  { name: "Electricity", icon: Zap, href: "/dashboard/services" },
+  { name: "Cable TV", icon: Tv, href: "/dashboard/services" },
+  { name: "Foreign Numbers", icon: Phone, href: "/dashboard/services" },
+  { name: "Gift Cards", icon: Gift, href: "/dashboard/services" },
+  { name: "Games", icon: Gamepad2, href: "/dashboard/services" },
   { name: "More Services", icon: Grid3X3, href: "/dashboard/services" },
 ];
 
@@ -641,7 +641,7 @@ useEffect(() => {
 
                   return (
                     <Link
-                      href="#services"
+                      href={service.href}
                       className="kp-quick-item"
                       key={service.name}
                     >
@@ -690,7 +690,7 @@ useEffect(() => {
 
                 return (
                   <Link
-                    href={service.href || "#services"}
+                    href={service.href}
                     className="kp-mobile-service"
                     key={service.name}
                   >
