@@ -311,3 +311,58 @@
 .kp-airtime-amount-hint { margin: 7px 3px 0; color: #8993aa; font-size: 10px; line-height: 1.4; }
 .kp-airtime-details-card .kp-airtime-field input { font-variant-numeric: tabular-nums; letter-spacing: .1px; }
 .kp-airtime-details-card .kp-airtime-field input:focus-visible { outline: 2px solid #8aa9f5; outline-offset: 3px; border-radius: 5px; }
+
+
+/* Shared customer theme: follow the dashboard preference on Airtime. */
+.kp-airtime-page[data-theme="dark"] {
+  --air-bg: #080f20;
+  --air-card: #101d34;
+  --air-ink: #f1f5ff;
+  --air-muted: #a4b0c7;
+}
+.kp-airtime-page[data-theme="dark"] .kp-airtime-card,
+.kp-airtime-page[data-theme="dark"] .kp-airtime-unavailable section {
+  background: var(--air-card);
+  border: 1px solid #263958;
+  color: var(--air-ink);
+  box-shadow: 0 12px 32px rgba(0,0,0,.22);
+}
+.kp-airtime-page[data-theme="dark"] .kp-airtime-section-heading h2,
+.kp-airtime-page[data-theme="dark"] .kp-airtime-network b,
+.kp-airtime-page[data-theme="dark"] .kp-airtime-unavailable h1 {
+  color: var(--air-ink);
+}
+.kp-airtime-page[data-theme="dark"] .kp-airtime-section-heading p,
+.kp-airtime-page[data-theme="dark"] .kp-airtime-unavailable p,
+.kp-airtime-page[data-theme="dark"] .kp-airtime-coming-soon,
+.kp-airtime-page[data-theme="dark"] .kp-airtime-loading {
+  color: var(--air-muted);
+}
+.kp-airtime-page[data-theme="dark"] .kp-airtime-network {
+  border-color: #30415f;
+  background: #14233d;
+  color: var(--air-ink);
+}
+.kp-airtime-page[data-theme="dark"] .kp-airtime-network.selected {
+  border-color: #5792ff;
+  background: #1a3155;
+}
+.kp-airtime-page[data-theme="dark"] .kp-airtime-field,
+.kp-airtime-page[data-theme="dark"] .kp-airtime-amounts button {
+  background: #1a2c49;
+  color: #dce8ff;
+}
+.kp-airtime-page[data-theme="dark"] .kp-airtime-field-icon {
+  background: #263d63;
+  color: #9fc0ff;
+}
+.kp-airtime-page[data-theme="dark"] .kp-airtime-field input {
+  color: #f1f5ff;
+}
+.kp-airtime-page[data-theme="dark"] .kp-airtime-field input::placeholder {
+  color: #8494ae;
+}
+.kp-airtime-page[data-theme="dark"] .kp-airtime-amount-preview strong,
+.kp-airtime-page[data-theme="dark"] .kp-airtime-unavailable a {
+  color: #8db7ff;
+}
