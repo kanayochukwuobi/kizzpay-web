@@ -130,3 +130,11 @@
 .kp-data-page[data-theme="dark"] .kp-data-unavailable a {
   color: #9fc0ff;
 }
+
+.kp-data-unavailable section{width:min(100%,390px);padding:30px 25px;border:1px solid #e5ebf5;border-radius:20px;background:#fff;text-align:center;box-shadow:0 12px 32px rgba(35,56,111,.07)}
+.kp-data-unavailable h1{margin:0 0 9px;font:850 22px Manrope,sans-serif}
+.kp-data-unavailable p{margin:0;color:#7c8497;font-size:12px;line-height:1.65}
+.kp-data-unavailable a{display:inline-flex;margin-top:18px;color:#1749c9;font-size:11px;font-weight:850;text-decoration:none}
+.kp-data-page[data-theme="dark"].kp-data-unavailable section{border-color:#263958;background:#101d34;color:#f1f5ff}
+.kp-data-page[data-theme="dark"].kp-data-unavailable p{color:#a4b0c7}
+.kp-data-page[data-theme="dark"].kp-data-unavailable a{color:#9fc0ff}
