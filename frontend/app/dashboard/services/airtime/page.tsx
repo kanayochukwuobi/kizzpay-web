@@ -72,6 +72,11 @@ export default function AirtimeRechargePage() {
 
   function handlePhoneChange(value: string) {
     const cleaned = value.replace(/\D/g, "").slice(0, 11);
+    if (cleaned.length && !cleaned.startsWith("0")) {
+      setPhone("");
+      setNetwork("");
+      return;
+    }
     setPhone(cleaned);
     const localNumber = cleaned;
     if (!localNumber.startsWith("0") || localNumber.length < 4) { setNetwork(""); return; }
