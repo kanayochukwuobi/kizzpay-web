@@ -8,15 +8,8 @@ import { ArrowLeft, Check, ChevronRight, Database, RadioTower, Smartphone, Wifi 
 import "./data.css";
 
 type Network = { id: string; name: string; code: string; logoUrl?: string; prefixes: string[]; status: "active" | "coming_soon" | "disabled"; sortOrder: number };
-type DataPlan = { id: string; networkId: string; networkCode: string; networkName: string; name: string; dataAmount: string; validity: string; price: number; category: string; description: string; featured: boolean; sortOrder: number };
-const categories = [
-  { id: "hot_deals", label: "Hot Deals" },
-  { id: "daily", label: "Daily" },
-  { id: "weekly", label: "Weekly" },
-  { id: "monthly", label: "Monthly" },
-  { id: "night", label: "Night" },
-  { id: "extra_night", label: "Extra Night" },
-];
+type DataPlan = { id: string; networkId: string; networkCode: string; networkName: string; name: string; dataAmount: string; validity: string; price: number; category: string; categoryLabel: string; description: string; featured: boolean; sortOrder: number };
+type PlanCategory = { id: string; label: string; sortOrder: number };
 
 function formatNaira(value: number) {
   return `₦${Number(value || 0).toLocaleString("en-NG")}`;
@@ -39,7 +32,8 @@ export default function MobileDataPage() {
   const [plans, setPlans] = useState<DataPlan[]>([]);
   const [networkId, setNetworkId] = useState("");
   const [phone, setPhone] = useState("");
-  const [category, setCategory] = useState("hot_deals");
+  const [category, setCategory] = useState("");
+  const [categories, setCategories] = useState<PlanCategory[]>([]);
   const [selectedPlan, setSelectedPlan] = useState("");
   const [loadingPlans, setLoadingPlans] = useState(false);
   const [planError, setPlanError] = useState("");
@@ -110,7 +104,13 @@ export default function MobileDataPage() {
         const response = await fetch(`${api}/api/data-plans?${query.toString()}`, { cache: "no-store" });
         if (!response.ok) throw new Error("We couldn't load plans for this network. Please try again.");
         const data = await response.json();
-        if (!cancelled) setPlans(Array.isArray(data.plans) ? data.plans : []);
+        if (!cancelled) {
+          const nextPlans: DataPlan[] = Array.isArray(data.plans) ? data.plans : [];
+          const nextCategories: PlanCategory[] = Array.isArray(data.categories) ? data.categories : [];
+          setPlans(nextPlans);
+          setCategories(nextCategories);
+          setCategory((current) => nextCategories.some((item) => item.id === current) ? current : nextCategories[0]?.id || "");
+        }
       } catch (error) {
         if (!cancelled) setPlanError(error instanceof Error ? error.message : "Unable to load data plans.");
       } finally {
@@ -165,7 +165,7 @@ export default function MobileDataPage() {
         </section>
 
         <section className="kp-data-card kp-data-plans-card">
-          <div className="kp-data-section-title"><span><Database size={20} /></span><div><h2>Choose Data Plan</h2><p>Plans and prices are supplied by KizzPay</p></div></div>
+          <div className="kp-data-section-title"><span><Database size={20} /></span><div><h2>Choose Data Plan</h2><p>Available plans and categories are supplied by KizzPay</p></div></div>
           <div className="kp-data-category-tabs" role="tablist" aria-label="Data plan categories">
             {categories.map((item) => <button key={item.id} type="button" role="tab" aria-selected={category === item.id} className={category === item.id ? "active" : ""} onClick={() => { setCategory(item.id); setSelectedPlan(""); }}>{item.label}</button>)}
           </div>
@@ -173,9 +173,9 @@ export default function MobileDataPage() {
             : selectedNetwork.status !== "active" ? <div className="kp-data-plan-message">Data plans are unavailable for this network right now.</div>
             : loadingPlans ? <div className="kp-data-plan-message">Loading available plans...</div>
             : planError ? <div className="kp-data-plan-message error">{planError}</div>
-            : visiblePlans.length === 0 ? <div className="kp-data-plan-message"><span>No {categories.find((item) => item.id === category)?.label.toLowerCase()} plans are available for {selectedNetwork.name} yet.</span><small>Plans are managed from the KizzPay admin portal.</small></div>
+            : visiblePlans.length === 0 ? <div className="kp-data-plan-message"><span>No {categories.find((item) => item.id === category)?.label.toLowerCase() || "data"} plans are available for {selectedNetwork.name} yet.</span><small>Plans are managed from the KizzPay admin portal.</small></div>
             : <div className="kp-data-plan-grid">{visiblePlans.map((plan) => <button key={plan.id} type="button" className={`kp-data-plan ${selectedPlan === plan.id ? "selected" : ""}`} onClick={() => setSelectedPlan(plan.id)} aria-pressed={selectedPlan === plan.id}>
-                {plan.featured && <span className="kp-data-featured">HOT DEAL</span>}
+                {plan.featured && <span className="kp-data-featured">FEATURED</span>}
                 <b>{plan.dataAmount}</b><span>{plan.name}</span><small>{plan.validity}</small><strong>{formatNaira(plan.price)}</strong>
                 {selectedPlan === plan.id && <i><Check size={13} /></i>}
               </button>)}</div>}
