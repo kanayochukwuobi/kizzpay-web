@@ -99,7 +99,7 @@ export default function AirtimeRechargePage() {
   }
 
   function handleAmountChange(value: string) {
-    const digits = value.replace(/\\D/g, "").replace(/^0+(?=\\d)/, "");
+    const digits = value.replace(/\D/g, "").replace(/^0+(?=\d)/, "");
     if (!digits || Number(digits) === 0) {
       setAmount("");
       return;
