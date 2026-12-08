@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import "./airtime.css";
 
-type Network = { id: string; name: string; code: string; logoUrl?: string; prefixes: string[]; status: "active" | "coming_soon"; active: boolean; sortOrder: number };
+type Network = { id: string; name: string; code: string; logoUrl?: string; prefixes: string[]; status: "active" | "coming_soon" | "disabled"; active: boolean; sortOrder: number };
 type Promotion = { id: string; label: string; title: string; description: string; imageUrl: string; action: string; linkUrl: string; placement?: string; order: number };
 
 const quickAmounts = [100, 200, 500, 1000];
@@ -175,14 +175,16 @@ export default function AirtimeRechargePage() {
               <button
                 type="button"
                 key={item.id}
-                className={`kp-airtime-network ${network === item.id ? "selected" : ""} ${item.status === "coming_soon" ? "coming-soon" : ""}`}
+                className={`kp-airtime-network ${network === item.id ? "selected" : ""} ${item.status === "coming_soon" ? "coming-soon" : ""} ${item.status === "disabled" ? "disabled" : ""}`}
                 onClick={() => item.status === "active" && setNetwork(item.id)}
                 disabled={item.status !== "active"}
                 aria-pressed={network === item.id}
+                disabled={item.status !== "active"}
               >
                 <NetworkLogo network={item} />
                 <b>{item.name}</b>
                 {item.status === "coming_soon" && <small className="kp-airtime-network-status">Coming soon</small>}
+                {item.status === "disabled" && <small className="kp-airtime-network-status">Unavailable</small>}
                 {network === item.id && <span className="kp-airtime-check"><Check size={15} /></span>}
               </button>
             ))}
@@ -215,7 +217,7 @@ export default function AirtimeRechargePage() {
           {phone.length > 0 && !phoneHas11Digits && <p className="kp-airtime-phone-warning">Enter the complete 11-digit number.</p>}
           {phoneHas11Digits && !phoneIsValid && <p className="kp-airtime-phone-warning">Enter a valid Nigerian mobile number.</p>}
           {phoneIsValid && <p className="kp-airtime-phone-warning">Please double-check that the number is correct.</p>}
-          {selectedNetwork && <p className="kp-airtime-detected-network">{selectedNetwork.name} selected</p>}
+          {selectedNetwork && <p className={selectedNetwork.status === "disabled" ? "kp-airtime-detected-network is-unavailable" : "kp-airtime-detected-network"}>{selectedNetwork.name} selected{selectedNetwork.status === "disabled" ? " — this network is currently disabled. Please select another available network." : selectedNetwork.status === "coming_soon" ? " — this network is coming soon." : ""}</p>}
 
           <label className="kp-airtime-field">
             <span className="kp-airtime-field-icon"><Wallet size={25} /></span>
