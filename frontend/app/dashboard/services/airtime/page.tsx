@@ -133,6 +133,7 @@ export default function AirtimeRechargePage() {
     const value = Number(amount);
     return amount && Number.isFinite(value) ? `₦${value.toLocaleString("en-NG")}` : "";
   }, [amount]);
+  const amountIsBelowMinimum = Boolean(amount) && Number(amount) < MIN_AIRTIME_AMOUNT;
 
   if (loading || !user || serviceReady === null) return <main className="kp-airtime-page kp-airtime-loading">Checking Airtime availability...</main>;
   if (!serviceReady) return <main className="kp-airtime-page kp-airtime-unavailable"><section><h1>Airtime is coming soon</h1><p>This service has not been enabled by the KizzPay administrator yet.</p><Link href="/dashboard/services">Back to services</Link></section></main>;
@@ -191,7 +192,6 @@ export default function AirtimeRechargePage() {
                 onClick={() => item.status === "active" && setNetwork(item.id)}
                 disabled={item.status !== "active"}
                 aria-pressed={network === item.id}
-                disabled={item.status !== "active"}
               >
                 <NetworkLogo network={item} />
                 <b>{item.name}</b>
