@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/AuthProvider";
 import {
-  ArrowLeft, RadioTower, Smartphone, ReceiptText, Wallet, LockKeyhole, Check
+  ArrowLeft, ArrowRight, RadioTower, Smartphone, ReceiptText, Wallet, LockKeyhole, Check
 } from "lucide-react";
 import "./airtime.css";
 
@@ -92,7 +92,7 @@ export default function AirtimeRechargePage() {
       </header>
 
       <div className="kp-airtime-content">
-        {promotions[0] && <section className="kp-airtime-promo" style={promotions[0].imageUrl ? { backgroundImage: `linear-gradient(90deg,rgba(5,20,60,.88),rgba(5,30,80,.32)),url("${promotions[0].imageUrl}")` } : undefined}><span>{promotions[0].label}</span><strong>{promotions[0].title}</strong><p>{promotions[0].description}</p>{promotions[0].linkUrl && <a className="kp-airtime-promo-action" href={promotions[0].linkUrl}>{promotions[0].action || "Explore offer"} <ArrowLeft size={13} /></a>}</section>}
+        {promotions[0] && <section className="kp-airtime-promo" style={promotions[0].imageUrl ? { backgroundImage: `linear-gradient(90deg,rgba(5,20,60,.88),rgba(5,30,80,.32)),url("${promotions[0].imageUrl}")` } : undefined}><span>{promotions[0].label}</span><strong>{promotions[0].title}</strong><p>{promotions[0].description}</p>{promotions[0].linkUrl && <a className="kp-airtime-promo-action" href={promotions[0].linkUrl}>{promotions[0].action || "Explore offer"} <ArrowRight size={13} /></a>}</section>}
         <section className="kp-airtime-hero">
           <div className="kp-airtime-hero-copy">
             <span className="kp-airtime-eyebrow">STAY CONNECTED</span>
