@@ -53,14 +53,36 @@ export default function AdminAirtimeNetworksPage() {
     let alive = true;
     async function check() {
       if (loading) return;
-      if (!user) { router.replace("/admin/login"); return; }
+      if (!user) {
+        router.replace("/admin/login");
+        return;
+      }
+
+      // Verify identity and role separately from loading the network catalogue.
+      // A Firestore catalogue read failure must never be treated as a failed login.
       try {
         const profile = await getDoc(doc(db, "users", user.uid));
         if (!alive) return;
-        if (profile.exists() && profile.data().role === "admin") { setAuthorized(true); await load(); }
-        else router.replace("/admin/login");
-      } catch { if (alive) router.replace("/admin/login"); }
-      finally { if (alive) setChecking(false); }
+
+        if (!profile.exists() || profile.data().role !== "admin") {
+          router.replace("/admin/login");
+          return;
+        }
+
+        setAuthorized(true);
+        try {
+          await load();
+          if (alive) setNotice("");
+        } catch (error) {
+          console.error("Admin is verified, but airtime networks could not be loaded:", error);
+          if (alive) setNotice("Your admin access is valid, but the network list could not be loaded. Check the airtimeNetworks Firestore read rules, then select Refresh.");
+        }
+      } catch (error) {
+        console.error("Could not verify administrator access:", error);
+        if (alive) setNotice("KizzPay could not verify your admin profile. Your session has not been signed out. Select Refresh after checking your connection and Firestore permissions.");
+      } finally {
+        if (alive) setChecking(false);
+      }
     }
     check();
     return () => { alive = false; };
