@@ -52,11 +52,18 @@ app.get("/api/promotions", async (_req, res) => {
           action: value("action") || "Explore offer",
           imageUrl: value("imageUrl") || "",
           linkUrl: value("linkUrl") || "",
+          placement: value("placement") || "dashboard",
           order: Number(value("order") ?? 0),
-          active: value("active") !== false,
+          active: value("active") === true,
         };
       })
-      .filter((promotion) => promotion.active && promotion.title)
+      .filter((promotion) => {
+        const placements = promotion.placement === "both"
+          ? ["dashboard", "airtime"]
+          : [promotion.placement];
+        return promotion.active && promotion.title
+          && placements.includes(String(_req.query.placement || "dashboard"));
+      })
       .sort((a, b) => a.order - b.order)
       .map(({ active, ...promotion }) => promotion);
 
@@ -120,8 +127,20 @@ app.get("/api/airtime-networks", async (_req, res) => {
     const networks = (payload.documents || []).map((document) => {
       const fields = document.fields || {};
       const value = (key) => readFirestoreValue(fields[key]);
-      return { id: document.name.split("/").pop(), name: value("name") || "", code: value("code") || "", logoUrl: value("logoUrl") || "", active: value("active") === true, sortOrder: Number(value("sortOrder") ?? 0) };
-    }).filter((network) => network.name && network.active).sort((a,b) => a.sortOrder-b.sortOrder);
+      const status = value("status") || (value("active") === true ? "active" : "disabled");
+      return {
+        id: document.name.split("/").pop(),
+        name: value("name") || "",
+        code: value("code") || "",
+        logoUrl: value("logoUrl") || "",
+        prefixes: Array.isArray(fields.prefixes?.arrayValue?.values)
+          ? fields.prefixes.arrayValue.values.map((item) => readFirestoreValue(item))
+          : [],
+        status,
+        active: status === "active",
+        sortOrder: Number(value("sortOrder") ?? 0),
+      };
+    }).filter((network) => network.name && ["active", "coming_soon"].includes(network.status)).sort((a,b) => a.sortOrder-b.sortOrder);
     return res.set("Cache-Control", "no-store").json({ networks });
   } catch (error) {
     console.error("Airtime networks endpoint error:", error);
