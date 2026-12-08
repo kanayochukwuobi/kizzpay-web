@@ -165,7 +165,7 @@ export default function AirtimeRechargePage() {
           </label>
 
           <p className="kp-airtime-phone-hint" id="kp-airtime-phone-hint">Enter an 11-digit Nigerian number starting with 0.</p>
-          {selectedNetwork && <p className="kp-airtime-detected-network">{selectedNetwork.status === "coming_soon" ? `${selectedNetwork.name} is coming soon.` : `Detected network: ${selectedNetwork.name}. Confirm if this number has been moved to another network.`}</p>}
+          {selectedNetwork && <p className="kp-airtime-detected-network">{selectedNetwork.status === "coming_soon" ? `${selectedNetwork.name} is coming soon.` : `Network identified from this number’s original prefix. If you have switched providers and kept this number, choose your current network above.`}</p>}
 
           <label className="kp-airtime-field">
             <span className="kp-airtime-field-icon"><Wallet size={25} /></span>
