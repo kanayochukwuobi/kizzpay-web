@@ -48,20 +48,20 @@ import { auth, db } from "@/lib/firebase";
 import { useAuth } from "@/components/AuthProvider";
 
 const quickServices = [
-  { name: "TV", icon: Tv, href: "/dashboard/services" },
+  { name: "TV", icon: Tv, href: "/dashboard/services/unavailable?name=Cable%20TV&status=coming_soon" },
   { name: "Airtime", icon: Smartphone, href: "/dashboard/services/airtime" },
   { name: "Data", icon: Wifi, href: "/dashboard/services/data" },
-  { name: "Electricity", icon: Zap, href: "/dashboard/services" },
+  { name: "Electricity", icon: Zap, href: "/dashboard/services/unavailable?name=Electricity&status=coming_soon" },
 ];
 
 const mobileServices: { name: string; icon: typeof Smartphone; href: string }[] = [
   { name: "Airtime", icon: Smartphone, href: "/dashboard/services/airtime" },
   { name: "Data", icon: Globe, href: "/dashboard/services/data" },
   { name: "Electricity", icon: Zap, href: "/dashboard/services" },
-  { name: "Cable TV", icon: Tv, href: "/dashboard/services" },
-  { name: "Foreign Numbers", icon: Phone, href: "/dashboard/services" },
-  { name: "Gift Cards", icon: Gift, href: "/dashboard/services" },
-  { name: "Games", icon: Gamepad2, href: "/dashboard/services" },
+  { name: "Cable TV", icon: Tv, href: "/dashboard/services/unavailable?name=Cable%20TV&status=coming_soon" },
+  { name: "Foreign Numbers", icon: Phone, href: "/dashboard/services/unavailable?name=Foreign%20Numbers&status=coming_soon" },
+  { name: "Gift Cards", icon: Gift, href: "/dashboard/services/unavailable?name=Gift%20Cards&status=coming_soon" },
+  { name: "Games", icon: Gamepad2, href: "/dashboard/services/unavailable?name=Games&status=coming_soon" },
   { name: "More Services", icon: Grid3X3, href: "/dashboard/services" },
 ];
 
@@ -405,38 +405,38 @@ useEffect(() => {
 
           <div className="kp-nav-heading">CONNECTIVITY</div>
 
-          <Link href="/dashboard/services" className="kp-side-link">
+          <Link href="/dashboard/services/unavailable?name=Virtual%20Numbers&status=coming_soon" className="kp-side-link">
             <Phone size={19} />
             <span>Virtual Numbers</span>
           </Link>
-          <Link href="/dashboard/services" className="kp-side-link">
+          <Link href="/dashboard/services/unavailable?name=Proxies&status=coming_soon" className="kp-side-link">
             <Globe size={19} />
             <span>Proxies</span>
             <small className="kp-new-tag">NEW</small>
           </Link>
-          <Link href="/dashboard/services" className="kp-side-link">
+          <Link href="/dashboard/services/unavailable?name=Data-only%20eSIM&status=coming_soon" className="kp-side-link">
             <Smartphone size={19} />
             <span>Data-only eSIM</span>
           </Link>
 
           <div className="kp-nav-heading">MARKETPLACE</div>
 
-          <Link href="/dashboard/services" className="kp-side-link">
+          <Link href="/dashboard/services/unavailable?name=Gift%20Cards&status=coming_soon" className="kp-side-link">
             <Gift size={19} />
             <span>Gift Cards</span>
           </Link>
-          <Link href="/dashboard/services" className="kp-side-link">
+          <Link href="/dashboard/services/unavailable?name=Social%20Media%20Accounts&status=coming_soon" className="kp-side-link">
             <Users size={19} />
             <span>Accounts</span>
           </Link>
 
           <div className="kp-nav-heading">EARN</div>
 
-          <Link href="/dashboard/services" className="kp-side-link">
+          <Link href="/dashboard/services/unavailable?name=Reseller%20Services&status=coming_soon" className="kp-side-link">
             <Code2 size={19} />
             <span>Reseller</span>
           </Link>
-          <Link href="/dashboard/services" className="kp-side-link">
+          <Link href="/dashboard/services/unavailable?name=Bounties&status=coming_soon" className="kp-side-link">
             <Megaphone size={19} />
             <span>Bounties</span>
             <small className="kp-new-tag">NEW</small>
