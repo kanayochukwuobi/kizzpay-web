@@ -3,9 +3,9 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { addDoc, collection, doc, getDoc, getDocs, serverTimestamp, updateDoc } from "firebase/firestore";
+import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, updateDoc } from "firebase/firestore";
 import { signOut } from "firebase/auth";
-import { ArrowLeft, Megaphone, Plus, Save, ShieldCheck, X, RefreshCw } from "lucide-react";
+import { ArrowLeft, Megaphone, Save, ShieldCheck, X, RefreshCw, Trash2 } from "lucide-react";
 import { auth, db } from "@/lib/firebase";
 import { useAuth } from "@/components/AuthProvider";
 
@@ -104,6 +104,19 @@ export default function AdminPromotionsPage() {
     }
   }
 
+  async function deletePromotion(item: Promotion) {
+    if (!window.confirm(`Permanently delete the promotion “${item.title}”?`)) return;
+    try {
+      await deleteDoc(doc(db, "promotions", item.id));
+      if (editingId === item.id) resetForm();
+      await loadItems();
+      setNotice("Promotion deleted.");
+    } catch (error) {
+      console.error("Could not delete promotion:", error);
+      setNotice("Could not delete promotion. Check administrator permissions.");
+    }
+  }
+
   if (loading || checking) return <main className="kp-portal-loading">Verifying secure admin access...</main>;
   if (!authorized) return <main className="kp-portal-loading"><p>{notice || "Unable to verify administrator access."}</p><button type="button" onClick={() => window.location.reload()}>Try again</button><p><Link href="/admin">Return to admin overview</Link></p></main>;
 
@@ -160,6 +173,7 @@ export default function AdminPromotionsPage() {
               <span className={item.active ? "kp-portal-status live" : "kp-portal-status"}>{item.active ? "Active" : "Draft"}</span>
               <button type="button" className="kp-portal-secondary" onClick={() => toggleActive(item)}>{item.active ? "Deactivate" : "Activate"}</button>
               <button type="button" className="kp-portal-edit" onClick={() => editItem(item)}>Edit</button>
+              <button type="button" className="kp-portal-edit" onClick={() => deletePromotion(item)} aria-label={`Delete ${item.title}`} title="Delete promotion"><Trash2 size={16} /></button>
             </article>
           ))}
         </section>
