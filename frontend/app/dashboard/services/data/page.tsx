@@ -28,6 +28,7 @@ export default function MobileDataPage() {
   const { user, loading } = useAuth();
   const router = useRouter();
   const [serviceReady, setServiceReady] = useState<boolean | null>(null);
+  const [serviceStatus, setServiceStatus] = useState("coming_soon");
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [networks, setNetworks] = useState<Network[]>([]);
   const [plans, setPlans] = useState<DataPlan[]>([]);
@@ -68,6 +69,7 @@ export default function MobileDataPage() {
         const servicesData = await servicesRes.json();
         const service = (servicesData.services || []).find((item: { name: string }) => item.name.toLowerCase() === "mobile data");
         if (cancelled) return;
+        setServiceStatus(service?.status || "disabled");
         setServiceReady(service?.status === "active");
         if (networksRes.ok) {
           const data = await networksRes.json();
@@ -139,7 +141,7 @@ export default function MobileDataPage() {
   const activePlan = plans.find((plan) => plan.id === selectedPlan);
 
   if (loading || !user || serviceReady === null) return <main data-theme={theme} className="kp-data-page kp-data-loading">Checking Mobile Data availability...</main>;
-  if (!serviceReady) return <main data-theme={theme} className="kp-data-page kp-data-loading kp-data-unavailable"><section><h1>Service currently unavailable</h1><p>Mobile Data isn't available at the moment. Please try again later.</p><Link href="/dashboard">Back to dashboard</Link></section></main>;
+  if (!serviceReady) return <main data-theme={theme} className="kp-data-page kp-data-loading kp-data-unavailable"><section><h1>{serviceStatus === "coming_soon" ? "Mobile Data is coming soon" : "Service currently unavailable"}</h1><p>{serviceStatus === "coming_soon" ? "We're working to make Mobile Data available on KizzPay. Please check back soon." : "Mobile Data isn't available at the moment. Please try again later."}</p><Link href="/dashboard">Back to dashboard</Link></section></main>;
 
   return (
     <main data-theme={theme} className="kp-data-page">
