@@ -66,12 +66,12 @@ export default function AirtimeRechargePage() {
     setPhone(cleaned);
     let localNumber = cleaned.replace(/[^0-9]/g, "");
     if (localNumber.startsWith("234")) localNumber = "0" + localNumber.slice(3);
-    if (localNumber.length < 4) return;
+    if (localNumber.length < 4) { setNetwork(""); return; }
     const detected = networks.filter((item) => item.prefixes?.length)
       .flatMap((item) => item.prefixes.map((prefix) => ({ item, prefix: prefix.replace(/[^0-9]/g, "") })))
       .filter(({ prefix }) => localNumber.startsWith(prefix))
       .sort((a, b) => b.prefix.length - a.prefix.length)[0]?.item;
-    if (detected) setNetwork(detected.id);
+    setNetwork(detected?.id || "");
   }
 
   const selectedNetwork = networks.find((item) => item.id === network);
@@ -92,7 +92,7 @@ export default function AirtimeRechargePage() {
       </header>
 
       <div className="kp-airtime-content">
-        {promotions[0] && <section className="kp-airtime-promo" style={promotions[0].imageUrl ? { backgroundImage: `linear-gradient(90deg,rgba(5,20,60,.88),rgba(5,30,80,.32)),url("${promotions[0].imageUrl}")` } : undefined}><span>{promotions[0].label}</span><strong>{promotions[0].title}</strong><p>{promotions[0].description}</p></section>}
+        {promotions[0] && <section className="kp-airtime-promo" style={promotions[0].imageUrl ? { backgroundImage: `linear-gradient(90deg,rgba(5,20,60,.88),rgba(5,30,80,.32)),url("${promotions[0].imageUrl}")` } : undefined}><span>{promotions[0].label}</span><strong>{promotions[0].title}</strong><p>{promotions[0].description}</p>{promotions[0].linkUrl && <a className="kp-airtime-promo-action" href={promotions[0].linkUrl}>{promotions[0].action || "Explore offer"} <ArrowLeft size={13} /></a>}</section>}
         <section className="kp-airtime-hero">
           <div className="kp-airtime-hero-copy">
             <span className="kp-airtime-eyebrow">STAY CONNECTED</span>
