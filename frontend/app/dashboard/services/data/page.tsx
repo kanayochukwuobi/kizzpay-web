@@ -4,9 +4,9 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/AuthProvider";
-import { ArrowLeft, Check, ChevronRight, Clock3, Database, Headphones, RadioTower, Smartphone, Wifi } from "lucide-react";
+import { ArrowLeft, Check, ChevronRight, Database, RadioTower, Smartphone, Wifi } from "lucide-react";
 import "./data.css";
-import "../unavailable/unavailable.css";
+import ServiceUnavailable from "@/components/ServiceUnavailable";
 
 type Network = { id: string; name: string; code: string; logoUrl?: string; prefixes: string[]; status: "active" | "coming_soon" | "disabled"; sortOrder: number };
 type DataPlan = { id: string; networkId: string; networkCode: string; networkName: string; name: string; dataAmount: string; validity: string; price: number; category: string; categoryLabel: string; description: string; featured: boolean; sortOrder: number };
@@ -142,26 +142,7 @@ export default function MobileDataPage() {
   const activePlan = plans.find((plan) => plan.id === selectedPlan);
 
   if (loading || !user || serviceReady === null) return <main data-theme={theme} className="kp-data-page kp-data-loading">Checking Mobile Data availability...</main>;
-  if (!serviceReady) {
-    const comingSoon = serviceStatus === "coming_soon";
-    return (
-      <main data-theme={theme} className="kp-unavailable-page">
-        <header className="kp-unavailable-header">
-          <Link href="/dashboard/services" aria-label="Back to services"><ArrowLeft size={20} /></Link>
-          <span>KizzPay Services</span>
-        </header>
-        <section className="kp-unavailable-card">
-          <span className="kp-unavailable-icon">{comingSoon ? <Clock3 size={30} /> : <Headphones size={30} />}</span>
-          <span className="kp-unavailable-eyebrow">{comingSoon ? "COMING SOON" : "SERVICE UPDATE"}</span>
-          <h1>{comingSoon ? "Mobile Data is coming soon" : "Mobile Data is currently unavailable"}</h1>
-          <p>{comingSoon ? "We're working to make this service available on KizzPay. Please check back soon." : "Mobile Data isn't available at the moment. Please try again later."}</p>
-          <Link href="/dashboard/services" className="kp-unavailable-primary">Explore other services</Link>
-          <Link href="/dashboard" className="kp-unavailable-secondary">Return to dashboard</Link>
-        </section>
-        <footer>Need assistance? <span>KizzPay Support</span></footer>
-      </main>
-    );
-  }
+  if (!serviceReady) return <ServiceUnavailable serviceName="Mobile Data" status={serviceStatus} theme={theme} />;
 
   return (
     <main data-theme={theme} className="kp-data-page">
