@@ -8,7 +8,7 @@ import {
   ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, RadioTower, Smartphone, ReceiptText, Wallet, LockKeyhole, Check
 } from "lucide-react";
 import "./airtime.css";
-import ServiceUnavailable from "@/components/ServiceUnavailable";
+import ServiceUnavailable from "../_components/ServiceUnavailable";
 
 type Network = { id: string; name: string; code: string; logoUrl?: string; prefixes: string[]; status: "active" | "coming_soon" | "disabled"; active: boolean; sortOrder: number };
 type Promotion = { id: string; label: string; title: string; description: string; imageUrl: string; action: string; linkUrl: string; placement?: string; order: number };
