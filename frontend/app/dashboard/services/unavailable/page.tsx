@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/AuthProvider";
-import ServiceUnavailable from "@/components/ServiceUnavailable";
+import ServiceUnavailable from "../_components/ServiceUnavailable";
 
 export default function UnavailableServicePage() {
   const { user, loading } = useAuth();
