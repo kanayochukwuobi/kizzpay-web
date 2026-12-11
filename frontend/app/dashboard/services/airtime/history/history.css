@@ -1,0 +1,20 @@
+.kp-airtime-history-page{min-height:100vh;padding:0 18px 40px;background:#f3f6ff;color:#101b3b;font-family:"DM Sans",sans-serif}
+.kp-airtime-history-header{width:min(100%,560px);min-height:76px;margin:0 auto;display:flex;align-items:center;gap:14px}
+.kp-airtime-history-header>a{width:38px;height:38px;display:grid;place-items:center;border-radius:12px;background:#fff;color:#14234a}
+.kp-airtime-history-header span{font-size:9px;font-weight:850;letter-spacing:1.4px;color:#7c8ba9}
+.kp-airtime-history-header h1{margin:2px 0 0;font:800 19px Manrope,sans-serif}
+.kp-airtime-history-empty{width:min(100%,440px);margin:90px auto 0;padding:34px 25px;border:1px solid #e8edf8;border-radius:24px;background:#fff;text-align:center;box-shadow:0 12px 35px rgba(24,48,105,.06)}
+.kp-airtime-history-empty-icon{width:62px;height:62px;margin:0 auto 18px;display:grid;place-items:center;border-radius:20px;background:#edf2ff;color:#1749c9}
+.kp-airtime-history-empty h2{margin:0 0 9px;font:800 18px Manrope,sans-serif}
+.kp-airtime-history-empty p{margin:0 auto;color:#7c8497;font-size:13px;line-height:1.6;max-width:330px}
+.kp-airtime-history-empty>a{width:fit-content;margin:22px auto 0;display:flex;align-items:center;gap:8px;color:#1749c9;font-size:12px;font-weight:850;text-decoration:none}
+.kp-airtime-history-empty small{display:block;margin:23px auto 0;padding-top:16px;border-top:1px solid #edf0f6;color:#929bad;font-size:10px;line-height:1.5}
+.kp-airtime-history-loading{display:grid;place-items:center;color:#7c8497}
+
+.kp-airtime-history-page[data-theme="dark"]{background:#080f20;color:#f1f5ff}
+.kp-airtime-history-page[data-theme="dark"] .kp-airtime-history-header>a{background:#14233d;color:#f1f5ff}
+.kp-airtime-history-page[data-theme="dark"] .kp-airtime-history-header span,.kp-airtime-history-page[data-theme="dark"] .kp-airtime-history-empty p,.kp-airtime-history-page[data-theme="dark"] .kp-airtime-history-empty small{color:#a4b0c7}
+.kp-airtime-history-page[data-theme="dark"] .kp-airtime-history-empty{border-color:#263958;background:#101d34;color:#f1f5ff;box-shadow:0 12px 35px rgba(0,0,0,.2)}
+.kp-airtime-history-page[data-theme="dark"] .kp-airtime-history-empty-icon{background:#1a3155;color:#9fc0ff}
+.kp-airtime-history-page[data-theme="dark"] .kp-airtime-history-empty>a{color:#9fc0ff}
+.kp-airtime-history-page[data-theme="dark"] .kp-airtime-history-empty small{border-color:#30415f}

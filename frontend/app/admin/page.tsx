@@ -1,0 +1,150 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { collection, doc, getDoc, getDocs } from "firebase/firestore";
+import { signOut } from "firebase/auth";
+import { auth, db } from "@/lib/firebase";
+import { useAuth } from "@/components/AuthProvider";
+import {
+  Activity, ArrowRight, BarChart3, Bell, ChevronRight, CircleHelp,
+  Gift, LayoutDashboard, LogOut, Megaphone, Package, Settings,
+  RadioTower, ShieldCheck, Users, WalletCards, Database
+} from "lucide-react";
+
+type Overview = { services: number; activeServices: number; promotions: number; activePromotions: number };
+const modules = [
+  { href: "/admin/services", title: "Service catalogue", description: "Add, organise and control the services customers see.", icon: Package, tag: "Available" },
+  { href: "/admin/promotions", title: "Promotion banners", description: "Create campaigns and manage the dashboard carousel.", icon: Megaphone, tag: "Available" },
+  { href: "/admin/airtime-networks", title: "Airtime networks", description: "Manage network names, logos, order and customer availability.", icon: RadioTower, tag: "Available" },
+  { href: "/admin/data-plans", title: "Mobile data plans", description: "Manage network-specific data bundles, categories, prices and availability.", icon: Database, tag: "Available" },
+  { href: "#users", title: "User management", description: "A dedicated user directory and account controls.", icon: Users, tag: "Coming next", disabled: true },
+  { href: "#transactions", title: "Transactions", description: "Review transaction records when payment processing is connected.", icon: WalletCards, tag: "Not connected", disabled: true },
+  { href: "#reports", title: "Reports & analytics", description: "Platform performance and operational reporting.", icon: BarChart3, tag: "Coming next", disabled: true },
+  { href: "#settings", title: "Admin settings", description: "Portal preferences and administrator security.", icon: Settings, tag: "Coming next", disabled: true },
+];
+
+export default function AdminDashboardPage() {
+  const { user, loading } = useAuth();
+  const router = useRouter();
+  const [checking, setChecking] = useState(true);
+  const [authorized, setAuthorized] = useState(false);
+  const [accessError, setAccessError] = useState("");
+  const [overviewError, setOverviewError] = useState("");
+  const [overview, setOverview] = useState<Overview>({ services: 0, activeServices: 0, promotions: 0, activePromotions: 0 });
+  const [dateLabel, setDateLabel] = useState("");
+
+  const loadOverview = useCallback(async () => {
+    const [serviceSnapshot, promoSnapshot] = await Promise.all([
+      getDocs(collection(db, "serviceCatalog")),
+      getDocs(collection(db, "promotions")),
+    ]);
+    const services = serviceSnapshot.docs.map((item) => item.data());
+    const promotions = promoSnapshot.docs.map((item) => item.data());
+    setOverview({
+      services: services.length,
+      activeServices: services.filter((item) => item.status === "active").length,
+      promotions: promotions.length,
+      activePromotions: promotions.filter((item) => item.active === true).length,
+    });
+  }, []);
+
+  useEffect(() => {
+    setDateLabel(new Intl.DateTimeFormat("en-NG", { dateStyle: "full" }).format(new Date()));
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function verify() {
+      if (loading) return;
+      if (!user) { router.replace("/admin/login"); return; }
+      try {
+        const profile = await getDoc(doc(db, "users", user.uid));
+        if (!profile.exists() || profile.data().role !== "admin") {
+          await signOut(auth);
+          router.replace("/admin/login");
+          return;
+        }
+        if (cancelled) return;
+        setAuthorized(true);
+        try {
+          await loadOverview();
+        } catch (error) {
+          console.error("Admin is verified, but overview data could not be loaded:", error);
+          if (!cancelled) setOverviewError("Your admin session is valid, but overview data could not be loaded. Check Firestore read permissions and refresh.");
+        }
+      } catch (error) {
+        console.error("Could not verify administrator profile:", error);
+        if (!cancelled) setAccessError("KizzPay could not verify your administrator profile. Your session has not been signed out. Check your connection and try again.");
+      } finally {
+        if (!cancelled) setChecking(false);
+      }
+    }
+    verify();
+    return () => { cancelled = true; };
+  }, [user, loading, router, loadOverview]);
+
+  async function handleLogout() {
+    await signOut(auth);
+    router.replace("/admin/login");
+  }
+
+  if (loading || checking) return <main className="kp-portal-loading">Verifying secure admin access...</main>;
+  if (!authorized) return <main className="kp-portal-loading"><p>{accessError || "Unable to verify administrator access."}</p><button type="button" onClick={() => window.location.reload()}>Try again</button></main>;
+
+  return (
+    <main className="kp-portal">
+      <aside className="kp-portal-sidebar">
+        <Link href="/admin" className="kp-portal-brand"><span className="kp-portal-brand-mark"><ShieldCheck size={22} /></span><span>KizzPay <b>ADMIN</b></span></Link>
+        <div className="kp-portal-nav-label">WORKSPACE</div>
+        <Link href="/admin" className="kp-portal-nav-item active"><LayoutDashboard size={18} /> Overview</Link>
+        <Link href="/admin/services" className="kp-portal-nav-item"><Package size={18} /> Services</Link>
+        <Link href="/admin/promotions" className="kp-portal-nav-item"><Megaphone size={18} /> Promotions</Link>
+        <Link href="/admin/airtime-networks" className="kp-portal-nav-item"><RadioTower size={18} /> Airtime networks</Link>
+        <Link href="/admin/data-plans" className="kp-portal-nav-item"><Database size={18} /> Data plans</Link>
+        <div className="kp-portal-nav-label">PLATFORM</div>
+        <span className="kp-portal-nav-item muted"><Users size={18} /> Users <small>SOON</small></span>
+        <span className="kp-portal-nav-item muted"><WalletCards size={18} /> Transactions <small>SOON</small></span>
+        <span className="kp-portal-nav-item muted"><BarChart3 size={18} /> Analytics <small>SOON</small></span>
+        <div className="kp-portal-sidebar-bottom">
+          <Link href="/dashboard" className="kp-portal-nav-item"><ArrowRight size={18} /> Customer view</Link>
+          <button type="button" className="kp-portal-nav-item kp-portal-logout" onClick={handleLogout}><LogOut size={18} /> Sign out</button>
+        </div>
+      </aside>
+
+      <section className="kp-portal-main">
+        <header className="kp-portal-topbar">
+          <div><span>ADMINISTRATION</span><b>Platform overview</b></div>
+          <div className="kp-portal-top-actions"><span className="kp-portal-secure"><ShieldCheck size={15} /> Admin session</span><span className="kp-portal-avatar">{(user?.displayName || user?.email || "A").slice(0, 1).toUpperCase()}</span></div>
+        </header>
+        <div className="kp-portal-content">
+          {overviewError && <section className="kp-portal-notice"><span><CircleHelp size={19} /></span><div><b>Overview data unavailable</b><p>{overviewError}</p></div></section>}
+          <div className="kp-portal-welcome">
+            <div><span className="kp-portal-kicker">KIZZPAY CONTROL CENTRE</span><h1>Good day, {user?.displayName?.split(" ")[0] || "Administrator"}.</h1><p>Manage the platform, keep services organised and oversee your content.</p></div>
+            <span className="kp-portal-date">{dateLabel}</span>
+          </div>
+
+          <div className="kp-portal-stat-grid">
+            <article className="kp-portal-stat"><span className="kp-portal-stat-icon"><Package size={19} /></span><small>Catalogue services</small><strong>{overview.services}</strong><p>{overview.activeServices} currently marked available</p></article>
+            <article className="kp-portal-stat"><span className="kp-portal-stat-icon purple"><Megaphone size={19} /></span><small>Promotion banners</small><strong>{overview.promotions}</strong><p>{overview.activePromotions} currently active</p></article>
+            <article className="kp-portal-stat"><span className="kp-portal-stat-icon teal"><Activity size={19} /></span><small>Platform status</small><strong>Operational</strong><p>Admin portal connected to Firebase</p></article>
+          </div>
+
+          <div className="kp-portal-section-heading"><div><h2>Administration modules</h2><p>Choose an area to manage.</p></div><span><ShieldCheck size={15} /> Restricted access</span></div>
+          <div className="kp-portal-module-grid">
+            {modules.map((module) => {
+              const Icon = module.icon;
+              const content = <><span className="kp-portal-module-icon"><Icon size={21} /></span><span className="kp-portal-module-tag">{module.tag}</span><h3>{module.title}</h3><p>{module.description}</p><span className="kp-portal-module-link">{module.disabled ? "In development" : "Open module"} <ChevronRight size={16} /></span></>;
+              return module.disabled
+                ? <article className="kp-portal-module disabled" key={module.title}>{content}</article>
+                : <Link className="kp-portal-module" href={module.href} key={module.title}>{content}</Link>;
+            })}
+          </div>
+
+          <section className="kp-portal-notice"><span><CircleHelp size={19} /></span><div><b>Important: service availability</b><p>Only mark a service as Available after its provider connection, customer flow, validation and transaction handling have been implemented and tested. The portal does not create real transactions by itself.</p></div></section>
+        </div>
+      </section>
+    </main>
+  );
+}

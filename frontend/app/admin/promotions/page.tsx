@@ -1,0 +1,220 @@
+"use client";
+
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, updateDoc } from "firebase/firestore";
+import { signOut } from "firebase/auth";
+import { ArrowLeft, Megaphone, Save, ShieldCheck, X, RefreshCw, Trash2, ChevronDown, Check } from "lucide-react";
+import { auth, db } from "@/lib/firebase";
+import { useAuth } from "@/components/AuthProvider";
+
+type PromotionPlacement = "dashboard" | "more_services" | "airtime" | "both";
+type Promotion = { id: string; label: string; title: string; description: string; action: string; imageUrl: string; linkUrl: string; placement: PromotionPlacement; order: number; active: boolean };
+const blank = { label: "KIZZPAY OFFER", title: "", description: "", action: "Explore offer", imageUrl: "", linkUrl: "", placement: "dashboard" as PromotionPlacement, order: 0, active: false };
+const placementLabels: Record<PromotionPlacement, string> = {
+  dashboard: "Dashboard",
+  more_services: "More Services",
+  airtime: "Airtime",
+  both: "Multiple pages",
+};
+
+export default function AdminPromotionsPage() {
+  const { user, loading } = useAuth();
+  const router = useRouter();
+  const [checking, setChecking] = useState(true);
+  const [authorized, setAuthorized] = useState(false);
+  const [items, setItems] = useState<Promotion[]>([]);
+  const [form, setForm] = useState(blank);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [placementFilter, setPlacementFilter] = useState<"all" | "dashboard" | "more_services" | "airtime">("all");
+  const [placementOpen, setPlacementOpen] = useState(false);
+
+  const loadItems = useCallback(async () => {
+    const snapshot = await getDocs(collection(db, "promotions"));
+    setItems(snapshot.docs.map((item) => {
+      const data = item.data();
+      return {
+        id: item.id,
+        ...data,
+        placement: data.placement || "dashboard",
+        order: Number(data.order || 0),
+        active: Boolean(data.active),
+      } as Promotion;
+    }).sort((a, b) => a.order - b.order));
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function verify() {
+      if (loading) return;
+      if (!user) { router.replace("/admin/login"); return; }
+      try {
+        const profile = await getDoc(doc(db, "users", user.uid));
+        if (!profile.exists() || profile.data().role !== "admin") {
+          await signOut(auth);
+          router.replace("/admin/login");
+          return;
+        }
+        if (!cancelled) setAuthorized(true);
+        // Keep authorization separate from campaign-list reads. A data error
+        // should be visible here, not misreported as an expired admin session.
+        try {
+          await loadItems();
+        } catch (error) {
+          console.error("Admin verified, but promotions could not be loaded:", error);
+          if (!cancelled) setNotice("Your admin access is valid, but promotions could not be loaded. Check the promotions Firestore read rules and select Refresh.");
+        }
+      } catch (error) {
+        console.error("Promotion admin access check failed:", error);
+        if (!cancelled) setNotice("KizzPay could not verify your admin profile. Your session has not been signed out. Check your connection and select Refresh.");
+      } finally {
+        if (!cancelled) setChecking(false);
+      }
+    }
+    verify();
+    return () => { cancelled = true; };
+  }, [user, loading, router, loadItems]);
+
+  async function refreshPromotions() {
+    try {
+      await loadItems();
+      setNotice("Promotion list refreshed.");
+    } catch (error) {
+      console.error("Could not refresh promotions:", error);
+      setNotice("Could not load promotion records. Check promotions Firestore read permissions and try again.");
+    }
+  }
+
+  function resetForm() { setForm(blank); setEditingId(null); }
+
+  async function savePromotion(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSaving(true);
+    setNotice("");
+    const payload = { ...form, label: form.label.trim(), title: form.title.trim(), description: form.description.trim(), action: form.action.trim(), imageUrl: form.imageUrl.trim(), linkUrl: form.linkUrl.trim(), placement: form.placement, updatedAt: serverTimestamp() };
+    try {
+      if (editingId) await updateDoc(doc(db, "promotions", editingId), payload);
+      else await addDoc(collection(db, "promotions"), { ...payload, createdAt: serverTimestamp() });
+      resetForm();
+      await loadItems();
+      setNotice("Promotion saved. The customer carousel will use active banners.");
+    } catch (error) {
+      console.error("Could not save promotion:", error);
+      setNotice("Could not save. Confirm the updated Firestore rules are published and this account is an admin.");
+    } finally { setSaving(false); }
+  }
+
+  function editItem(item: Promotion) {
+    setEditingId(item.id);
+    setForm({ label: item.label || "KIZZPAY OFFER", title: item.title || "", description: item.description || "", action: item.action || "Explore offer", imageUrl: item.imageUrl || "", linkUrl: item.linkUrl || "", placement: item.placement || "dashboard", order: Number(item.order || 0), active: Boolean(item.active) });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  async function toggleActive(item: Promotion) {
+    try {
+      await updateDoc(doc(db, "promotions", item.id), { active: !item.active, updatedAt: serverTimestamp() });
+      await loadItems();
+      setNotice(item.active ? "Promotion deactivated." : "Promotion activated.");
+    } catch (error) {
+      console.error("Could not update promotion status:", error);
+      setNotice("Could not update promotion. Check administrator permissions.");
+    }
+  }
+
+  async function deletePromotion(item: Promotion) {
+    if (!window.confirm(`Permanently delete the promotion “${item.title}”?`)) return;
+    try {
+      await deleteDoc(doc(db, "promotions", item.id));
+      if (editingId === item.id) resetForm();
+      await loadItems();
+      setNotice("Promotion deleted.");
+    } catch (error) {
+      console.error("Could not delete promotion:", error);
+      setNotice("Could not delete promotion. Check administrator permissions.");
+    }
+  }
+
+  if (loading || checking) return <main className="kp-portal-loading">Verifying secure admin access...</main>;
+  if (!authorized) return <main className="kp-portal-loading"><p>{notice || "Unable to verify administrator access."}</p><button type="button" onClick={() => window.location.reload()}>Try again</button><p><Link href="/admin">Return to admin overview</Link></p></main>;
+
+  const visibleItems = items.filter((item) =>
+    placementFilter === "all" || item.placement === placementFilter || item.placement === "both"
+  );
+  const placementCounts = {
+    all: items.length,
+    dashboard: items.filter((item) => item.placement === "dashboard" || item.placement === "both").length,
+    more_services: items.filter((item) => item.placement === "more_services" || item.placement === "both").length,
+    airtime: items.filter((item) => item.placement === "airtime" || item.placement === "both").length,
+  };
+
+  return (
+    <main className="kp-portal-subpage">
+      <header className="kp-portal-sub-topbar"><Link href="/admin"><ArrowLeft size={18} /> Admin overview</Link><span><ShieldCheck size={17} /> KizzPay Admin</span></header>
+      <div className="kp-portal-sub-content">
+        <div className="kp-portal-sub-heading"><div><span className="kp-portal-kicker">CONTENT MANAGEMENT</span><h1>Promotion banners</h1><p>Manage the promotional carousel shown on customer pages.</p></div><button type="button" className="kp-portal-secondary" onClick={refreshPromotions}><RefreshCw size={16} /> Refresh</button></div>
+        <section className="kp-portal-panel">
+          <div className="kp-portal-panel-heading"><div><h2>{editingId ? "Edit promotion" : "Create a promotion"}</h2><p>Use a publicly accessible image URL. Keep the offer text concise.</p></div>{editingId && <button type="button" className="kp-portal-icon-button" onClick={resetForm} aria-label="Cancel edit"><X size={18} /></button>}</div>
+          <form className="kp-portal-promo-form" onSubmit={savePromotion}>
+            <label>Eyebrow label<input maxLength={35} value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} /></label>
+            <label>Display order<input type="number" min="0" step="1" value={form.order} onChange={(e) => setForm({ ...form, order: Number(e.target.value) })} /></label>
+            <div className="kp-promo-placement-field">
+              <span className="kp-promo-field-label">Show promotion on</span>
+              <div className="kp-promo-custom-select">
+                <button type="button" className={`kp-promo-select-trigger ${placementOpen ? "open" : ""}`} aria-haspopup="listbox" aria-expanded={placementOpen} onClick={() => setPlacementOpen((open) => !open)}>
+                  <span>{form.placement === "both" ? "All three pages" : form.placement === "dashboard" ? "Customer dashboard" : form.placement === "more_services" ? "More Services page" : "Airtime page"}</span>
+                  <ChevronDown size={17} />
+                </button>
+                {placementOpen && <div className="kp-promo-select-menu" role="listbox" aria-label="Promotion placement">
+                  {([{ value: "dashboard", label: "Customer dashboard", detail: "Show on the main customer dashboard" }, { value: "more_services", label: "More Services page", detail: "Show in the services catalogue" }, { value: "airtime", label: "Airtime page", detail: "Show during Airtime recharge" }, { value: "both", label: "All three pages", detail: "Show across dashboard, services and Airtime" }] as const).map((option) => (
+                    <button key={option.value} type="button" role="option" aria-selected={form.placement === option.value} className={form.placement === option.value ? "selected" : ""} onClick={() => { setForm({ ...form, placement: option.value }); setPlacementOpen(false); }}>
+                      <span><b>{option.label}</b><small>{option.detail}</small></span>
+                      {form.placement === option.value && <Check size={16} />}
+                    </button>
+                  ))}
+                </div>}
+              </div>
+            </div>
+            <label className="wide">Headline<input required maxLength={75} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="Your next offer starts here" /></label>
+            <label className="wide">Description<textarea maxLength={180} rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></label>
+            <label>Button text<input maxLength={28} value={form.action} onChange={(e) => setForm({ ...form, action: e.target.value })} /></label>
+            <label>Destination URL<input type="url" value={form.linkUrl} onChange={(e) => setForm({ ...form, linkUrl: e.target.value })} placeholder="https://..." /></label>
+            <label className="wide">Banner image URL<input type="url" value={form.imageUrl} onChange={(e) => setForm({ ...form, imageUrl: e.target.value })} placeholder="https://..." /></label>
+            <label className="kp-portal-checkbox"><input type="checkbox" checked={form.active} onChange={(e) => setForm({ ...form, active: e.target.checked })} /> Publish this banner</label>
+            <div className="kp-portal-form-actions"><button type="submit" disabled={saving}><Save size={16} /> {saving ? "Saving..." : editingId ? "Save changes" : "Create banner"}</button><button type="button" className="kp-portal-secondary" onClick={resetForm}>Clear</button></div>
+          </form>
+        </section>
+
+        <section className="kp-portal-panel kp-portal-promo-list">
+          <div className="kp-portal-panel-heading"><div><h2>Saved banners <span>{visibleItems.length}</span></h2><p>Review and control every promotion by the customer page where it appears.</p></div><Megaphone size={21} /></div>
+          <div className="kp-portal-promo-filters" role="group" aria-label="Filter promotions by page">
+            {([
+              ["all", "All pages"],
+              ["dashboard", "Dashboard"],
+              ["more_services", "More Services"],
+              ["airtime", "Airtime"],
+            ] as const).map(([key, label]) => (
+              <button key={key} type="button" className={placementFilter === key ? "active" : ""} onClick={() => setPlacementFilter(key)}>
+                {label}<span>{placementCounts[key]}</span>
+              </button>
+            ))}
+          </div>
+          {notice && <p className="kp-portal-feedback" role="status">{notice}</p>}
+          {visibleItems.length === 0 ? <div className="kp-portal-empty">No promotions assigned to this page yet. Create a banner above and choose this page as its placement.</div> : visibleItems.map((item) => (
+            <article className="kp-portal-promo-row" key={item.id}>
+              {item.imageUrl ? <img src={item.imageUrl} alt="" /> : <span className="kp-portal-promo-placeholder"><Megaphone size={20} /></span>}
+              <div className="kp-portal-promo-copy"><b>{item.title}</b><span>{item.label} · {placementLabels[item.placement || "dashboard"]} · Order {item.order || 0}</span></div>
+              <span className={item.active ? "kp-portal-status live" : "kp-portal-status"}>{item.active ? "Active" : "Draft"}</span>
+              <button type="button" className="kp-portal-secondary" onClick={() => toggleActive(item)}>{item.active ? "Deactivate" : "Activate"}</button>
+              <button type="button" className="kp-portal-edit" onClick={() => editItem(item)}>Edit</button>
+              <button type="button" className="kp-portal-edit" onClick={() => deletePromotion(item)} aria-label={`Delete ${item.title}`} title="Delete promotion"><Trash2 size={16} /></button>
+            </article>
+          ))}
+        </section>
+        <p className="kp-portal-footnote">Use images you own or are licensed to use. Ensure destination links are legitimate KizzPay pages before publishing.</p>
+      </div>
+    </main>
+  );
+}

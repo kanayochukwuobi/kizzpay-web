@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
@@ -39,6 +39,7 @@ import {
   CheckCircle2,
   MailCheck,
   ShieldCheck,
+  Sparkles,
   ArrowRight,
   X,
 } from "lucide-react";
@@ -47,51 +48,33 @@ import { auth, db } from "@/lib/firebase";
 import { useAuth } from "@/components/AuthProvider";
 
 const quickServices = [
-  { name: "TV", icon: Tv },
-  { name: "Airtime", icon: Smartphone },
-  { name: "Data", icon: Wifi },
-  { name: "Electricity", icon: Zap },
+  { name: "TV", icon: Tv, href: "/dashboard/services/unavailable?name=Cable%20TV&status=coming_soon" },
+  { name: "Airtime", icon: Smartphone, href: "/dashboard/services/airtime" },
+  { name: "Data", icon: Wifi, href: "/dashboard/services/data" },
+  { name: "Electricity", icon: Zap, href: "/dashboard/services/unavailable?name=Electricity&status=coming_soon" },
 ];
 
-const mobileServices = [
-  { name: "Airtime", icon: Smartphone },
-  { name: "Data", icon: Globe },
-  { name: "Electricity", icon: Zap },
-  { name: "Cable TV", icon: Tv },
-  { name: "Foreign Numbers", icon: Phone },
-  { name: "Gift Cards", icon: Gift },
-  { name: "Games", icon: Gamepad2 },
-  { name: "More Services", icon: Grid3X3 },
+const mobileServices: { name: string; icon: typeof Smartphone; href: string }[] = [
+  { name: "Airtime", icon: Smartphone, href: "/dashboard/services/airtime" },
+  { name: "Data", icon: Globe, href: "/dashboard/services/data" },
+  { name: "Electricity", icon: Zap, href: "/dashboard/services" },
+  { name: "Cable TV", icon: Tv, href: "/dashboard/services/unavailable?name=Cable%20TV&status=coming_soon" },
+  { name: "Foreign Numbers", icon: Phone, href: "/dashboard/services/unavailable?name=Foreign%20Numbers&status=coming_soon" },
+  { name: "Gift Cards", icon: Gift, href: "/dashboard/services/unavailable?name=Gift%20Cards&status=coming_soon" },
+  { name: "Games", icon: Gamepad2, href: "/dashboard/services/unavailable?name=Games&status=coming_soon" },
+  { name: "More Services", icon: Grid3X3, href: "/dashboard/services" },
 ];
 
-const promotions = [
-  {
-    label: "VIRTUAL NUMBERS",
-    title: "Stay connected, wherever you are.",
-    description:
-      "Explore international numbers and keep your digital world within reach.",
-    action: "Explore numbers",
-    artwork: "numbers",
-    image: "/images/bonus-rewards.png",
-  },
-  {
-    label: "GIFT CARDS",
-    title: "Your favourite digital gift cards.",
-    description:
-      "Discover digital gift cards for the things you enjoy.",
-    action: "Explore gift cards",
-    artwork: "gifts",
-    image: "/images/gift-cards.png",
-  },
-  {
-    label: "DATA-ONLY eSIM",
-    title: "Travel connected with KizzPay.",
-    description:
-      "Explore data-only eSIM options for your next journey.",
-    action: "Explore eSIM",
-    artwork: "esim",
-  },
-];
+type Promotion = {
+  id: string;
+  label: string;
+  title: string;
+  description: string;
+  action: string;
+  imageUrl: string;
+  linkUrl: string;
+  order: number;
+};
 
 export default function DashboardPage() {
   const { user, loading } = useAuth();
@@ -104,9 +87,12 @@ export default function DashboardPage() {
 
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [themeReady, setThemeReady] = useState(false);
+  const [promotions, setPromotions] = useState<Promotion[]>([]);
   const [activePromotion, setActivePromotion] = useState(0);
+  const touchStartX = useRef<number | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [activeMobileTab, setActiveMobileTab] = useState("home");
   const [activitySearch, setActivitySearch] = useState("");
   const [pageSize, setPageSize] = useState("10");
 
@@ -115,18 +101,53 @@ export default function DashboardPage() {
   }, [user]);
 
   useEffect(() => {
+    let cancelled = false;
+    async function loadPromotions() {
+      try {
+        const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+        const response = await fetch(`${apiBase}/api/promotions?placement=dashboard`, { cache: "no-store" });
+        if (!response.ok) throw new Error("Unable to load promotions");
+        const data = await response.json();
+        if (!cancelled) {
+          setPromotions(Array.isArray(data.promotions) ? data.promotions : []);
+          setActivePromotion(0);
+        }
+      } catch (error) {
+        console.warn("KizzPay promotions could not be loaded:", error);
+        if (!cancelled) setPromotions([]);
+      }
+    }
+    loadPromotions();
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    if (promotions.length < 2) return;
+    const timer = window.setInterval(() => {
+      setActivePromotion((current) => (current + 1) % promotions.length);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [promotions.length]);
+
+
+  useEffect(() => {
   const savedTheme = localStorage.getItem("kizzpay-dashboard-theme");
 
   if (savedTheme === "light" || savedTheme === "dark") {
     setTheme(savedTheme);
   }
 
+  document.documentElement.dataset.theme = savedTheme === "dark" ? "dark" : "light";
+  document.body.dataset.theme = savedTheme === "dark" ? "dark" : "light";
   setThemeReady(true);
 }, []);
 
 useEffect(() => {
   if (themeReady) {
     localStorage.setItem("kizzpay-dashboard-theme", theme);
+    document.documentElement.dataset.theme = theme;
+    document.body.dataset.theme = theme;
+    window.dispatchEvent(new Event("kizzpay-theme-change"));
   }
 }, [theme, themeReady]);
 
@@ -220,10 +241,19 @@ useEffect(() => {
   }
 
   function changePromotion(direction: number) {
-    setActivePromotion(
-      (current) =>
-        (current + direction + promotions.length) % promotions.length
-    );
+    if (promotions.length < 2) return;
+    setActivePromotion((current) => (current + direction + promotions.length) % promotions.length);
+  }
+
+  function handlePromoTouchStart(event: React.TouchEvent<HTMLElement>) {
+    touchStartX.current = event.touches[0]?.clientX ?? null;
+  }
+
+  function handlePromoTouchEnd(event: React.TouchEvent<HTMLElement>) {
+    if (touchStartX.current === null) return;
+    const delta = (event.changedTouches[0]?.clientX ?? touchStartX.current) - touchStartX.current;
+    touchStartX.current = null;
+    if (Math.abs(delta) > 45) changePromotion(delta < 0 ? 1 : -1);
   }
 
   function toggleTheme() {
@@ -351,7 +381,7 @@ useEffect(() => {
     );
   }
 
-  const currentPromotion = promotions[activePromotion];
+  const currentPromotion = promotions[activePromotion] ?? null;
 
   return (
     <main className="kp-dashboard" data-theme={theme}>
@@ -375,38 +405,38 @@ useEffect(() => {
 
           <div className="kp-nav-heading">CONNECTIVITY</div>
 
-          <Link href="#services" className="kp-side-link">
+          <Link href="/dashboard/services/unavailable?name=Virtual%20Numbers&status=coming_soon" className="kp-side-link">
             <Phone size={19} />
             <span>Virtual Numbers</span>
           </Link>
-          <Link href="#services" className="kp-side-link">
+          <Link href="/dashboard/services/unavailable?name=Proxies&status=coming_soon" className="kp-side-link">
             <Globe size={19} />
             <span>Proxies</span>
             <small className="kp-new-tag">NEW</small>
           </Link>
-          <Link href="#services" className="kp-side-link">
+          <Link href="/dashboard/services/unavailable?name=Data-only%20eSIM&status=coming_soon" className="kp-side-link">
             <Smartphone size={19} />
             <span>Data-only eSIM</span>
           </Link>
 
           <div className="kp-nav-heading">MARKETPLACE</div>
 
-          <Link href="#services" className="kp-side-link">
+          <Link href="/dashboard/services/unavailable?name=Gift%20Cards&status=coming_soon" className="kp-side-link">
             <Gift size={19} />
             <span>Gift Cards</span>
           </Link>
-          <Link href="#services" className="kp-side-link">
+          <Link href="/dashboard/services/unavailable?name=Social%20Media%20Accounts&status=coming_soon" className="kp-side-link">
             <Users size={19} />
             <span>Accounts</span>
           </Link>
 
           <div className="kp-nav-heading">EARN</div>
 
-          <Link href="#services" className="kp-side-link">
+          <Link href="/dashboard/services/unavailable?name=Reseller%20Services&status=coming_soon" className="kp-side-link">
             <Code2 size={19} />
             <span>Reseller</span>
           </Link>
-          <Link href="#services" className="kp-side-link">
+          <Link href="/dashboard/services/unavailable?name=Bounties&status=coming_soon" className="kp-side-link">
             <Megaphone size={19} />
             <span>Bounties</span>
             <small className="kp-new-tag">NEW</small>
@@ -615,7 +645,7 @@ useEffect(() => {
 
                   return (
                     <Link
-                      href="#services"
+                      href={service.href}
                       className="kp-quick-item"
                       key={service.name}
                     >
@@ -633,59 +663,21 @@ useEffect(() => {
                   <h2>Promos &amp; offers</h2>
                   <p>Campaigns and bonuses worth catching.</p>
                 </div>
-
-                <div className="kp-promo-arrows">
-                  <button
-                    onClick={() => changePromotion(-1)}
-                    aria-label="Previous promotion"
-                  >
-                    <ChevronLeft size={21} />
-                  </button>
-                  <button
-                    onClick={() => changePromotion(1)}
-                    aria-label="Next promotion"
-                  >
-                    <ChevronRight size={21} />
-                  </button>
-                </div>
               </div>
-
-              <div className={`kp-promo-art kp-art-${currentPromotion.artwork}`}>
-                <div className="kp-promo-copy">
-                  <span>{currentPromotion.label}</span>
-                  <h3>{currentPromotion.title}</h3>
-                  <p>{currentPromotion.description}</p>
-                  <Link href="#services">
-                    {currentPromotion.action} <ArrowRight size={15} />
-                  </Link>
-                </div>
-
-                <div className="kp-promo-illustration" aria-hidden="true">
-                  {currentPromotion.artwork === "numbers" ? (
-                    <div className="kp-phone-art">
-                      <Phone size={48} />
-                      <span>+1&nbsp; ••• ••• ••••</span>
-                    </div>
-                  ) : currentPromotion.artwork === "gifts" ? (
-                    <Gift size={105} strokeWidth={1.1} />
-                  ) : (
-                    <div className="kp-esim-art">
-                      <Smartphone size={86} strokeWidth={1.1} />
-                      <Wifi size={33} />
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <div className="kp-promo-dots">
-                {promotions.map((promotion, index) => (
-                  <button
-                    key={promotion.label}
-                    className={index === activePromotion ? "active" : ""}
-                    onClick={() => setActivePromotion(index)}
-                    aria-label={`Show promotion ${index + 1}`}
-                  />
-                ))}
+              <div
+                className="kp-promo-art kp-art-backend"
+                onTouchStart={handlePromoTouchStart}
+                onTouchEnd={handlePromoTouchEnd}
+                style={currentPromotion?.imageUrl ? { backgroundImage: `linear-gradient(90deg, rgba(4,18,54,.94), rgba(5,30,78,.42)), url("${currentPromotion.imageUrl}")` } : undefined}
+              >
+                {currentPromotion ? (
+                  <div className="kp-promo-copy">
+                    <span>{currentPromotion.label}</span>
+                    <h3>{currentPromotion.title}</h3>
+                    <p>{currentPromotion.description}</p>
+                    {currentPromotion.linkUrl && <a href={currentPromotion.linkUrl}>{currentPromotion.action} <ArrowRight size={15} /></a>}
+                  </div>
+                ) : <p className="kp-promo-empty">New KizzPay offers will appear here.</p>}
               </div>
             </div>
           </section>
@@ -702,7 +694,7 @@ useEffect(() => {
 
                 return (
                   <Link
-                    href="#services"
+                    href={service.href}
                     className="kp-mobile-service"
                     key={service.name}
                   >
@@ -715,46 +707,26 @@ useEffect(() => {
           </section>
 
           {/* MOBILE PROMOTION */}
-          <section className="kp-mobile-promo" aria-label="KizzPay promotions">
-            <div className="kp-mobile-promo-art">
-              {currentPromotion.image && (
-                <Image
-                  src={currentPromotion.image}
-                  alt={currentPromotion.label}
-                  fill
-                  sizes="(max-width: 760px) 100vw, 0px"
-                  className="kp-mobile-promo-image"
-                  priority={activePromotion === 0}
-                />
-              )}
-              <div className="kp-mobile-promo-copy">
-                <span>{currentPromotion.label}</span>
-                <h3>{currentPromotion.title}</h3>
-                <p>{currentPromotion.description}</p>
-                <Link href="#services">
-                  {currentPromotion.action} <ArrowRight size={14} />
-                </Link>
-              </div>
-            </div>
-
-            <div className="kp-mobile-promo-controls">
-              <button onClick={() => changePromotion(-1)} aria-label="Previous promotion">
-                <ChevronLeft size={18} />
-              </button>
-              <div className="kp-mobile-promo-indicators" aria-label={`Promotion ${activePromotion + 1} of ${promotions.length}`}>
-                {promotions.map((promotion, index) => (
-                  <button
-                    key={promotion.label}
-                    className={index === activePromotion ? "active" : ""}
-                    onClick={() => setActivePromotion(index)}
-                    aria-label={`Show ${promotion.label} promotion`}
-                  />
-                ))}
-              </div>
-              <span>{activePromotion + 1} / {promotions.length}</span>
-              <button onClick={() => changePromotion(1)} aria-label="Next promotion">
-                <ChevronRight size={18} />
-              </button>
+          <section className="kp-mobile-promo" aria-label="KizzPay featured promotions">
+            <div
+              className="kp-mobile-promo-art"
+              onTouchStart={handlePromoTouchStart}
+              onTouchEnd={handlePromoTouchEnd}
+              style={currentPromotion?.imageUrl ? { backgroundImage: `linear-gradient(90deg, rgba(4,18,54,.88), rgba(5,30,78,.30)), url("${currentPromotion.imageUrl}")` } : undefined}
+            >
+              {currentPromotion ? (
+                <div className="kp-mobile-promo-copy">
+                  <span className="kp-mobile-promo-category">{currentPromotion.label}</span>
+                  <h3>{currentPromotion.title}</h3>
+                  <p>{currentPromotion.description}</p>
+                  {currentPromotion.linkUrl && (
+                    <a href={currentPromotion.linkUrl}>
+                      {currentPromotion.action}
+                      <span><ArrowRight size={15} /></span>
+                    </a>
+                  )}
+                </div>
+              ) : <p className="kp-promo-empty">New KizzPay offers will appear here.</p>}
             </div>
           </section>
 
@@ -933,33 +905,56 @@ useEffect(() => {
 )}
 
 {/* MOBILE BOTTOM NAVIGATION */}
-<nav className="kp-bottom-nav">
-  <Link href="#overview" className="active">
-    <LayoutDashboard size={22} />
+<nav className="kp-bottom-nav" aria-label="Main navigation">
+  <Link
+    href="#overview"
+    className={activeMobileTab === "home" ? "active" : ""}
+    onClick={() => setActiveMobileTab("home")}
+    aria-current={activeMobileTab === "home" ? "page" : undefined}
+  >
+    <LayoutDashboard size={21} strokeWidth={activeMobileTab === "home" ? 2.4 : 2} />
     <span>Home</span>
   </Link>
 
-  <Link href="#wallet">
-    <Wallet size={22} />
+  <Link
+    href="#wallet"
+    className={activeMobileTab === "wallet" ? "active" : ""}
+    onClick={() => setActiveMobileTab("wallet")}
+    aria-current={activeMobileTab === "wallet" ? "page" : undefined}
+  >
+    <Wallet size={21} strokeWidth={activeMobileTab === "wallet" ? 2.4 : 2} />
     <span>Wallet</span>
   </Link>
 
-  <Link href="#services" className="kp-bottom-services">
-    <span><Grid3X3 size={24} /></span>
+  <Link
+    href="/dashboard/services"
+    className="kp-bottom-services"
+  >
+    <span className="kp-bottom-services-icon"><Grid3X3 size={23} strokeWidth={2.2} /></span>
     <small>Services</small>
   </Link>
 
-  <Link href="#activity">
-    <History size={22} />
+  <Link
+    href="#activity"
+    className={activeMobileTab === "history" ? "active" : ""}
+    onClick={() => setActiveMobileTab("history")}
+    aria-current={activeMobileTab === "history" ? "page" : undefined}
+  >
+    <History size={21} strokeWidth={activeMobileTab === "history" ? 2.4 : 2} />
     <span>History</span>
   </Link>
 
   <button
     type="button"
-    className={settingsOpen ? "active" : ""}
-    onClick={() => setSettingsOpen(true)}
+    className={activeMobileTab === "settings" ? "active" : ""}
+    onClick={() => {
+      setActiveMobileTab("settings");
+      setSettingsOpen(true);
+    }}
+    aria-haspopup="dialog"
+    aria-expanded={settingsOpen}
   >
-    <Settings size={22} />
+    <Settings size={21} strokeWidth={activeMobileTab === "settings" ? 2.4 : 2} />
     <span>Settings</span>
   </button>
 </nav>

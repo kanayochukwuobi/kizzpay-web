@@ -1,0 +1,368 @@
+/* Airtime recharge screen — mobile-first reference implementation. */
+.kp-airtime-page {
+  --air-bg: #f3f6ff;
+  --air-card: #fff;
+  --air-ink: #101b3b;
+  --air-muted: #7c8497;
+  --air-blue: #123fc8;
+  --air-blue-2: #0758ed;
+  min-height: 100vh;
+  padding-bottom: 34px;
+  color: var(--air-ink);
+  background: var(--air-bg);
+  font-family: "DM Sans", sans-serif;
+}
+.kp-airtime-header {
+  height: 58px;
+  display: grid;
+  grid-template-columns: 42px 1fr 42px;
+  align-items: center;
+  padding: 0 18px;
+  background: var(--air-bg);
+}
+.kp-airtime-header a { width: 38px; height: 38px; display:grid; place-items:center; border-radius:12px; color:var(--air-ink); }
+.kp-airtime-header strong { text-align:center; font:800 15px Manrope,sans-serif; }
+.kp-airtime-content { width:min(100% - 32px, 560px); margin:0 auto; padding: 0 0 26px; }
+.kp-airtime-hero {
+  min-height: 246px; position:relative; overflow:hidden; display:flex; align-items:center;
+  padding: 28px 30px; border-radius: 0 0 34px 34px;
+  color:#fff; background:linear-gradient(112deg,#0758ee 0%,#123ec5 58%,#142d9b 100%);
+  box-shadow:0 12px 28px rgba(20,62,185,.13);
+}
+.kp-airtime-hero::before { content:""; position:absolute; width:230px;height:230px;right:-38px;top:-110px;border-radius:50%;background:rgba(255,255,255,.08); }
+.kp-airtime-hero::after { content:""; position:absolute; width:150px;height:150px;right:-56px;bottom:-98px;border-radius:50%;border:1px solid rgba(255,255,255,.15); }
+.kp-airtime-hero-copy { position:relative; z-index:2; max-width:75%; }
+.kp-airtime-eyebrow { display:block; margin-bottom:18px; color:#c8dcff; font-size:10px; font-weight:850; letter-spacing:1.7px; }
+.kp-airtime-hero h1 { margin:0 0 14px; color:#fff; font:850 35px/1.48 Manrope,sans-serif; letter-spacing:-1px; }
+.kp-airtime-hero p { max-width:270px; margin:0; color:#d1ddff; font-size:15px; line-height:1.55; }
+.kp-airtime-hero-art { position:absolute; right:18px; bottom:20px; width:125px;height:140px;display:grid;place-items:center;color:rgba(220,232,255,.42); }
+.kp-airtime-orbit { position:absolute;width:120px;height:120px;border:1px solid rgba(255,255,255,.15);border-radius:50%; }
+.kp-airtime-card { margin-top:28px; padding:26px 23px; border-radius:34px; background:var(--air-card); box-shadow:0 12px 32px rgba(35,56,111,.055); }
+.kp-airtime-section-heading { display:flex;align-items:center;gap:17px;margin-bottom:25px; }
+.kp-airtime-section-icon { width:74px;height:74px;flex:0 0 74px;display:grid;place-items:center;border-radius:25px;background:#edf2ff;color:#123fae; }
+.kp-airtime-section-heading h2 { margin:0 0 5px;color:var(--air-ink);font:850 23px/1.2 Manrope,sans-serif;letter-spacing:-.55px; }
+.kp-airtime-section-heading p { margin:0;color:#858b9a;font-size:15px;line-height:1.45; }
+.kp-airtime-networks { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px; }
+.kp-airtime-network { min-width:0;min-height:153px;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:13px;padding:10px 5px;border:2px solid #e7eaf1;border-radius:30px;background:#fff;color:#131b35; }
+.kp-airtime-network.selected { border-color:#1749c9;background:#f5f7ff; }
+.kp-airtime-network-logo { width:70px;height:70px;display:grid;place-items:center;border-radius:21px;overflow:hidden; }
+.kp-airtime-network.mtn .kp-airtime-network-logo { background:#ffcf00;color:#111; }
+.kp-mtn-mark { display:grid;place-items:center;width:53px;height:29px;border:2px solid #151515;border-radius:50%;font-size:13px;font-weight:900;font-style:italic; }
+.kp-airtime-network.airtel .kp-airtime-network-logo { background:#e50920;color:#fff; }
+.kp-airtel-mark { font-size:34px;font-weight:900;line-height:.8;letter-spacing:-3px; }
+.kp-airtel-mark span { display:block;font-size:13px;letter-spacing:-.5px; }
+.kp-airtime-network.glo .kp-airtime-network-logo { background:#08a33a;color:#fff;border-radius:50%; }
+.kp-glo-mark { font:500 34px Georgia,serif;letter-spacing:-2px; }
+.kp-airtime-network.nine .kp-airtime-network-logo { background:#fff;color:#12834d; }
+.kp-nine-mark { font:900 48px/ .8 Manrope,sans-serif; }
+.kp-nine-mark small { display:block;font:700 10px "DM Sans",sans-serif;text-align:center; }
+.kp-airtime-network b { font-size:16px;font-weight:750; }
+.kp-airtime-check { position:absolute;top:10px;right:8px;width:27px;height:27px;display:grid;place-items:center;border-radius:50%;background:#1554d1;color:white; }
+.kp-airtime-details-card { margin-top:28px;padding-bottom:28px; }
+.kp-airtime-details-card .kp-airtime-section-heading { margin-bottom:25px; }
+.kp-airtime-field { min-height:95px;display:flex;align-items:center;gap:17px;margin-top:22px;padding:12px 15px;border-radius:28px;background:#eaf0ff; }
+.kp-airtime-field-icon { width:62px;height:62px;flex:0 0 62px;display:grid;place-items:center;border-radius:21px;background:#d8e3ff;color:#1243bc; }
+.kp-airtime-field input { width:100%;min-width:0;border:0;outline:0;background:transparent;color:#182342;font:500 22px "DM Sans",sans-serif; }
+.kp-airtime-field input::placeholder { color:#9aa0ae;opacity:1; }
+.kp-airtime-field input::-webkit-inner-spin-button,.kp-airtime-field input::-webkit-outer-spin-button { appearance:none;margin:0; }
+.kp-airtime-amounts { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:22px; }
+.kp-airtime-amounts button { min-height:76px;border:0;border-radius:24px;background:#edf2ff;color:#1244bf;font-size:18px;font-weight:850; }
+.kp-airtime-amounts button.selected { outline:2px solid #1749c9;background:#e1eaff; }
+.kp-airtime-amount-preview { margin:13px 3px 0;color:var(--air-muted);font-size:12px; }
+.kp-airtime-amount-preview strong { color:var(--air-blue); }
+.kp-airtime-buy { width:100%;min-height:82px;display:flex;align-items:center;justify-content:center;gap:15px;margin-top:34px;border:0;border-radius:29px;background:#a9b9ee;color:#fff;font-size:21px;font-weight:850;opacity:1;cursor:not-allowed; }
+.kp-airtime-coming-soon { margin:11px 8px 0;text-align:center;color:#8993aa;font-size:11px;line-height:1.5; }
+.kp-airtime-bottom-nav { display:none; }
+@media(max-width:600px) {
+  .kp-airtime-page { padding-bottom:calc(98px + env(safe-area-inset-bottom)); }
+  .kp-airtime-header { height:56px;padding:0 16px; }
+  .kp-airtime-content { width:calc(100% - 32px);padding-bottom:18px; }
+  .kp-airtime-hero { min-height:246px;margin:0 -0px;padding:27px 30px;border-radius:0 0 34px 34px; }
+  .kp-airtime-hero h1 { font-size:35px; }
+  .kp-airtime-card { margin-top:27px;padding:25px 22px;border-radius:34px; }
+  .kp-airtime-section-heading { gap:16px;margin-bottom:24px; }
+  .kp-airtime-section-icon { width:74px;height:74px;flex-basis:74px;border-radius:25px; }
+  .kp-airtime-section-heading h2 { font-size:22px; }
+  .kp-airtime-section-heading p { font-size:14px; }
+  .kp-airtime-networks { gap:10px; }
+  .kp-airtime-network { min-height:151px;border-radius:29px; }
+  .kp-airtime-network-logo { width:67px;height:67px; }
+  .kp-airtime-network b { font-size:15px; }
+  .kp-airtime-field { min-height:94px;gap:14px;padding:11px 13px;border-radius:28px; }
+  .kp-airtime-field-icon { width:62px;height:62px;flex-basis:62px; }
+  .kp-airtime-field input { font-size:21px; }
+  .kp-airtime-amounts { gap:10px; }
+  .kp-airtime-amounts button { min-height:76px;border-radius:23px;font-size:17px; }
+  .kp-airtime-buy { min-height:82px;margin-top:34px;border-radius:29px;font-size:20px; }
+  .kp-airtime-bottom-nav { position:fixed;z-index:50;right:12px;bottom:calc(10px + env(safe-area-inset-bottom));left:12px;min-height:68px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));align-items:center;padding:7px 5px;border:1px solid #e4e9f3;border-radius:22px;background:rgba(255,255,255,.96);box-shadow:0 12px 35px rgba(16,35,75,.14);backdrop-filter:blur(18px); }
+  .kp-airtime-bottom-nav a { min-width:0;min-height:52px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:#8b94a8;font-size:9px;font-weight:750; }
+  .kp-airtime-bottom-nav a.active { color:#1554d1; }
+  .kp-airtime-bottom-nav a.active span { transform:translateY(-3px); }
+}
+@media(min-width:601px) {
+  .kp-airtime-page { max-width:600px;margin:0 auto;box-shadow:0 0 50px rgba(20,40,90,.06); }
+}
+
+
+/* Airtime refinements: no bottom navigation, compact admin-fed promo, and network artwork. */
+.kp-airtime-page { padding-bottom: 28px; }
+.kp-airtime-bottom-nav { display: none !important; }
+.kp-airtime-promo {
+  min-height: 94px; margin: 0 0 16px; padding: 14px 18px; border-radius: 20px;
+  display: flex; flex-direction: column; justify-content: center; overflow: hidden;
+  background-color: #123fc8; background-size: cover; background-position: center;
+  color: #fff; box-shadow: 0 8px 20px rgba(20,62,185,.12);
+}
+.kp-airtime-promo span { font-size: 9px; font-weight: 850; letter-spacing: 1.3px; color: #d5e2ff; }
+.kp-airtime-promo strong { margin-top: 4px; font: 800 17px/1.2 Manrope,sans-serif; }
+.kp-airtime-promo p { margin: 4px 0 0; max-width: 85%; font-size: 11px; color: #e2eaff; }
+.kp-airtime-network-logo img { width: 100%; height: 100%; object-fit: contain; padding: 9px; background: #fff; }
+.kp-airtime-network-fallback { font-size: 18px; font-weight: 900; color: #123fc8; }
+.kp-airtime-no-networks { grid-column: 1/-1; margin: 0; padding: 20px; text-align: center; color: #7c8497; font-size: 13px; }
+.kp-airtime-unavailable { display: grid; place-items: center; padding: 28px; }
+.kp-airtime-unavailable section { max-width: 360px; padding: 28px; border-radius: 24px; background: #fff; text-align: center; box-shadow: 0 12px 32px rgba(35,56,111,.07); }
+.kp-airtime-unavailable h1 { margin: 0 0 10px; font: 800 23px Manrope,sans-serif; }
+.kp-airtime-unavailable p { color: #7c8497; line-height: 1.55; }
+.kp-airtime-unavailable a { display: inline-flex; margin-top: 12px; color: #1554d1; font-weight: 800; }
+.kp-airtime-loading { display: grid; place-items: center; color: #7c8497; }
+@media(max-width:600px) { .kp-airtime-page { padding-bottom: 24px; } .kp-airtime-promo { min-height: 86px; margin-bottom: 14px; border-radius: 18px; } }
+
+
+/* Compact visual scale: keep the recharge flow tidy on phone screens. */
+.kp-airtime-page { padding-bottom: 24px; }
+.kp-airtime-header { height: 52px; padding-inline: 14px; }
+.kp-airtime-header a { width: 34px; height: 34px; }
+.kp-airtime-content { width: min(100% - 28px, 520px); }
+.kp-airtime-promo { min-height: 76px; padding: 10px 14px; border-radius: 15px; }
+.kp-airtime-promo strong { font-size: 14px; }
+.kp-airtime-promo p { font-size: 10px; line-height: 1.35; }
+.kp-airtime-hero {
+  min-height: 158px; padding: 18px 20px; border-radius: 0 0 22px 22px;
+}
+.kp-airtime-eyebrow { margin-bottom: 8px; font-size: 9px; letter-spacing: 1.3px; }
+.kp-airtime-hero h1 { margin-bottom: 7px; font-size: 25px; line-height: 1.16; letter-spacing: -.6px; }
+.kp-airtime-hero p { max-width: 205px; font-size: 11px; line-height: 1.4; }
+.kp-airtime-hero-art { right: 10px; bottom: 8px; width: 86px; height: 100px; }
+.kp-airtime-hero-art > svg { width: 68px; height: 68px; }
+.kp-airtime-orbit { width: 82px; height: 82px; }
+.kp-airtime-card { margin-top: 15px; padding: 16px; border-radius: 20px; }
+.kp-airtime-section-heading { gap: 11px; margin-bottom: 15px; }
+.kp-airtime-section-icon { width: 43px; height: 43px; flex-basis: 43px; border-radius: 13px; }
+.kp-airtime-section-icon svg { width: 19px; height: 19px; }
+.kp-airtime-section-heading h2 { margin-bottom: 3px; font-size: 15px; letter-spacing: -.2px; }
+.kp-airtime-section-heading p { font-size: 10px; line-height: 1.35; }
+.kp-airtime-networks { gap: 8px; }
+.kp-airtime-network { min-height: 86px; gap: 6px; padding: 7px 3px; border-width: 1px; border-radius: 14px; }
+.kp-airtime-network-logo { width: 40px; height: 40px; border-radius: 12px; }
+.kp-airtime-network-logo img { padding: 5px; }
+.kp-airtime-network-fallback { font-size: 12px; }
+.kp-airtime-network b { font-size: 10px; font-weight: 750; }
+.kp-airtime-check { top: 5px; right: 5px; width: 18px; height: 18px; }
+.kp-airtime-check svg { width: 11px; height: 11px; }
+.kp-airtime-details-card { margin-top: 15px; padding-bottom: 17px; }
+.kp-airtime-details-card .kp-airtime-section-heading { margin-bottom: 12px; }
+.kp-airtime-field { min-height: 58px; gap: 10px; margin-top: 11px; padding: 7px 10px; border-radius: 14px; }
+.kp-airtime-field-icon { width: 38px; height: 38px; flex-basis: 38px; border-radius: 11px; }
+.kp-airtime-field-icon svg { width: 18px; height: 18px; }
+.kp-airtime-field input { font-size: 14px; }
+.kp-airtime-amounts { gap: 8px; margin-top: 13px; }
+.kp-airtime-amounts button { min-height: 43px; border-radius: 12px; font-size: 12px; }
+.kp-airtime-amount-preview { margin-top: 9px; font-size: 11px; }
+.kp-airtime-buy { min-height: 52px; gap: 9px; margin-top: 17px; border-radius: 14px; font-size: 14px; }
+.kp-airtime-buy svg { width: 16px; height: 16px; }
+.kp-airtime-coming-soon { margin-top: 8px; font-size: 10px; }
+
+@media(max-width:600px) {
+  .kp-airtime-page { padding-bottom: 22px; }
+  .kp-airtime-header { height: 50px; padding-inline: 12px; }
+  .kp-airtime-content { width: calc(100% - 24px); padding-bottom: 12px; }
+  .kp-airtime-hero { min-height: 150px; padding: 16px 18px; border-radius: 0 0 20px 20px; }
+  .kp-airtime-hero h1 { font-size: 24px; }
+  .kp-airtime-card { margin-top: 13px; padding: 14px; border-radius: 18px; }
+  .kp-airtime-section-heading { margin-bottom: 13px; }
+  .kp-airtime-networks { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  .kp-airtime-network { min-height: 80px; border-radius: 12px; }
+  .kp-airtime-network-logo { width: 36px; height: 36px; }
+  .kp-airtime-network b { font-size: 9px; }
+  .kp-airtime-field { min-height: 54px; }
+  .kp-airtime-amounts button { min-height: 40px; }
+  .kp-airtime-buy { min-height: 50px; margin-top: 15px; }
+}
+
+
+/* Dynamic promotion action and provider availability states. */
+.kp-airtime-promo-action {
+  width: fit-content;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.kp-airtime-network:disabled { cursor: not-allowed; opacity: .58; }
+.kp-airtime-network-status { color: #8a93a7; font-size: 8px; font-weight: 750; }
+.kp-airtime-detected-network { margin: 9px 2px 0; color: #68748d; font-size: 10px; line-height: 1.45; }
+
+/* Airtime header actions and recognizable built-in network marks. */
+.kp-airtime-header { grid-template-columns:34px minmax(0,1fr) auto;gap:10px; }
+.kp-airtime-header strong { text-align:left; }
+.kp-airtime-history-link { display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:34px;padding:0 11px;border:1px solid #dce5fa;border-radius:11px;color:#1749c9;background:#fff;font-size:11px;font-weight:800;text-decoration:none;white-space:nowrap; }
+.kp-airtime-brand-wordmark { display:inline-flex;align-items:center;justify-content:center;width:100%;height:100%;font-weight:950;letter-spacing:-1px; }
+.kp-airtime-brand-mtn { background:#ffcf00;color:#111;border-radius:12px; }
+.kp-airtime-brand-mtn .kp-airtime-brand-wordmark { font-size:17px;font-style:italic; }
+.kp-airtime-brand-airtel { background:#e50920;color:#fff;border-radius:12px; }
+.kp-airtime-brand-airtel .kp-airtime-brand-wordmark { font-size:16px;letter-spacing:-1.2px; }
+.kp-airtime-brand-glo { background:#08a33a;color:#fff;border-radius:50%; }
+.kp-airtime-brand-glo .kp-airtime-brand-wordmark { font:500 20px Georgia,serif; }
+.kp-airtime-brand-nine { background:#fff;color:#15965a;border:2px solid #15965a;border-radius:12px; }
+.kp-airtime-brand-nine .kp-airtime-brand-wordmark { font-size:12px;letter-spacing:-.6px; }
+.kp-airtime-brand-generic { background:#edf2ff;color:#123fc8;border-radius:12px; }
+.kp-airtime-phone-hint { margin:7px 3px 0;color:#8993aa;font-size:10px; }
+@media(max-width:600px) {
+ .kp-airtime-header { grid-template-columns:30px minmax(0,1fr) auto;gap:8px; }
+ .kp-airtime-header strong { text-align:left; }
+ .kp-airtime-history-link { min-height:31px;padding:0 9px;font-size:10px; }
+}
+
+/* Refined provider tiles: clean wordmarks with no clipping badge or inset border. */
+.kp-airtime-network { min-height:112px; gap:10px; padding:12px 7px; border:1px solid #e6ebf3; border-radius:17px; background:#fff; }
+.kp-airtime-network.selected { border:1.5px solid #1756d8; background:#f6f9ff; box-shadow:0 5px 15px rgba(23,86,216,.08); }
+.kp-airtime-network-logo { width:76px; height:48px; flex:0 0 48px; display:flex; align-items:center; justify-content:center; overflow:hidden; border-radius:10px; background:#fff; }
+.kp-airtime-network-logo img { width:100%; height:100%; padding:4px; object-fit:contain; border-radius:8px; }
+.kp-airtime-brand-wordmark { display:flex; align-items:center; justify-content:center; width:100%; height:100%; padding:0 4px; white-space:nowrap; line-height:1; }
+.kp-airtime-brand-mtn { background:#ffcc00; color:#171717; border-radius:7px; }
+.kp-airtime-brand-mtn .kp-airtime-brand-wordmark { font-size:20px; font-style:italic; letter-spacing:-1.4px; }
+.kp-airtime-brand-airtel { background:#e51b2b; color:#fff; border-radius:7px; }
+.kp-airtime-brand-airtel .kp-airtime-brand-wordmark { font-size:19px; letter-spacing:-1.5px; }
+.kp-airtime-brand-glo { background:#fff; color:#168c43; border:1px solid #e7eee8; border-radius:7px; }
+.kp-airtime-brand-glo .kp-airtime-brand-wordmark { font:600 23px Georgia,serif; letter-spacing:-1px; }
+.kp-airtime-brand-nine { background:#fff; color:#17864d; border:1px solid #dcefe3; border-radius:7px; }
+.kp-airtime-brand-nine .kp-airtime-brand-wordmark { font-size:16px; letter-spacing:-.8px; }
+.kp-airtime-brand-generic { background:#eef3ff; color:#1749c9; border-radius:7px; }
+.kp-airtime-network b { font-size:12px; letter-spacing:.05px; }
+.kp-airtime-check { top:7px; right:7px; width:19px; height:19px; border:2px solid #fff; box-shadow:0 1px 4px #17335b20; }
+.kp-airtime-history-link { min-width:94px; min-height:36px; padding:0 12px; border:1px solid #d9e3f4; border-radius:10px; background:#fff; color:#1749c9; font-size:12px; line-height:1; }
+.kp-airtime-history-link svg { flex:0 0 auto; }
+.kp-airtime-detected-network { margin:8px 2px 0; padding:9px 11px; border-left:3px solid #2b65d9; border-radius:0 8px 8px 0; background:#f2f6ff; color:#52627e; font-size:11px; line-height:1.55; }
+@media(max-width:600px) {
+ .kp-airtime-network { min-height:94px; gap:7px; padding:9px 4px; border-radius:13px; }
+ .kp-airtime-network-logo { width:64px; height:39px; flex-basis:39px; }
+ .kp-airtime-brand-mtn .kp-airtime-brand-wordmark { font-size:17px; }
+ .kp-airtime-brand-airtel .kp-airtime-brand-wordmark { font-size:16px; }
+ .kp-airtime-brand-glo .kp-airtime-brand-wordmark { font-size:20px; }
+ .kp-airtime-brand-nine .kp-airtime-brand-wordmark { font-size:13px; }
+ .kp-airtime-network b { font-size:10px; }
+ .kp-airtime-history-link { min-width:88px; min-height:34px; padding:0 10px; font-size:11px; }
+}
+
+
+/* Airtime header: simple text-only History action, without a cramped icon badge. */
+.kp-airtime-header { grid-template-columns: 34px minmax(0, 1fr) auto; column-gap: 8px; }
+.kp-airtime-header .kp-airtime-history-link {
+  display: inline-flex; align-items: center; justify-self: end;
+  width: auto; min-width: 0; min-height: 34px; max-width: 100%;
+  padding: 7px 0 7px 10px; border: 0; border-radius: 0;
+  background: transparent; color: #1749c9; font-size: 13px;
+  font-weight: 850; line-height: 1; text-decoration: none; white-space: nowrap;
+}
+.kp-airtime-header .kp-airtime-history-link:focus-visible { outline: 2px solid #1749c9; outline-offset: 3px; border-radius: 4px; }
+.kp-airtime-phone-warning { margin: 7px 3px 0; color: #a45a12; font-size: 10px; font-weight: 650; line-height: 1.4; }
+.kp-airtime-detected-network { margin: 7px 3px 0; padding: 0; border: 0; background: transparent; color: #68748d; font-size: 10px; line-height: 1.4; }
+.kp-airtime-promo {
+  position: relative; min-height: 104px; padding: 13px 14px 29px;
+  justify-content: center; background-color: #123fc8; background-size: cover; background-position: center;
+}
+.kp-airtime-promo-copy { min-width: 0; max-width: 100%; padding-right: 4px; }
+.kp-airtime-promo-copy > span { display: block; font-size: 9px; font-weight: 850; letter-spacing: 1.2px; }
+.kp-airtime-promo-copy > strong { display: block; margin-top: 4px; font-size: 15px; line-height: 1.2; }
+.kp-airtime-promo-copy > p { margin: 4px 0 0; max-width: 95%; font-size: 10px; line-height: 1.35; }
+.kp-airtime-promo-copy .kp-airtime-promo-action { margin-top: 6px; font-size: 10px; }
+.kp-airtime-promo-controls {
+  position: absolute; right: 9px; bottom: 7px; left: 9px;
+  display: flex; align-items: center; justify-content: space-between; pointer-events: none;
+}
+.kp-airtime-promo-controls > button {
+  width: 21px; height: 21px; display: grid; place-items: center; padding: 0;
+  border: 1px solid rgba(255,255,255,.38); border-radius: 50%;
+  background: rgba(5,20,60,.24); color: #fff; pointer-events: auto;
+}
+.kp-airtime-promo-dots { display: flex; align-items: center; justify-content: center; gap: 5px; pointer-events: auto; }
+.kp-airtime-promo-dots button { width: 5px; height: 5px; padding: 0; border: 0; border-radius: 99px; background: rgba(255,255,255,.48); }
+.kp-airtime-promo-dots button.active { width: 15px; background: #fff; }
+@media(max-width:600px) {
+  .kp-airtime-header { grid-template-columns: 30px minmax(0, 1fr) auto; column-gap: 7px; }
+  .kp-airtime-header .kp-airtime-history-link { min-width: 0; min-height: 32px; padding: 7px 0 7px 8px; font-size: 12px; }
+  .kp-airtime-promo { min-height: 91px; padding: 11px 12px 27px; }
+  .kp-airtime-promo-copy > strong { font-size: 14px; }
+}
+
+
+/* Disabled providers remain visible for prefix detection, but cannot be selected manually. */
+.kp-airtime-network.disabled { opacity: .62; cursor: not-allowed; }
+.kp-airtime-network.disabled .kp-airtime-network-status { color: #b45309; }
+.kp-airtime-detected-network.is-unavailable { color: #a45a12; font-weight: 700; }
+
+
+/* Amount entry: formatted naira grouping with a clear supported range. */
+.kp-airtime-amount-hint { margin: 7px 3px 0; color: #8993aa; font-size: 10px; line-height: 1.4; }
+.kp-airtime-details-card .kp-airtime-field input { font-variant-numeric: tabular-nums; letter-spacing: .1px; }
+.kp-airtime-details-card .kp-airtime-field input:focus-visible { outline: 2px solid #8aa9f5; outline-offset: 3px; border-radius: 5px; }
+
+
+/* Shared customer theme: follow the dashboard preference on Airtime. */
+.kp-airtime-page[data-theme="dark"] {
+  --air-bg: #080f20;
+  --air-card: #101d34;
+  --air-ink: #f1f5ff;
+  --air-muted: #a4b0c7;
+}
+.kp-airtime-page[data-theme="dark"] .kp-airtime-card,
+.kp-airtime-page[data-theme="dark"] .kp-airtime-unavailable section {
+  background: var(--air-card);
+  border: 1px solid #263958;
+  color: var(--air-ink);
+  box-shadow: 0 12px 32px rgba(0,0,0,.22);
+}
+.kp-airtime-page[data-theme="dark"] .kp-airtime-section-heading h2,
+.kp-airtime-page[data-theme="dark"] .kp-airtime-network b,
+.kp-airtime-page[data-theme="dark"] .kp-airtime-unavailable h1 {
+  color: var(--air-ink);
+}
+.kp-airtime-page[data-theme="dark"] .kp-airtime-section-heading p,
+.kp-airtime-page[data-theme="dark"] .kp-airtime-unavailable p,
+.kp-airtime-page[data-theme="dark"] .kp-airtime-coming-soon,
+.kp-airtime-page[data-theme="dark"] .kp-airtime-loading {
+  color: var(--air-muted);
+}
+.kp-airtime-page[data-theme="dark"] .kp-airtime-network {
+  border-color: #30415f;
+  background: #14233d;
+  color: var(--air-ink);
+}
+.kp-airtime-page[data-theme="dark"] .kp-airtime-network.selected {
+  border-color: #5792ff;
+  background: #1a3155;
+}
+.kp-airtime-page[data-theme="dark"] .kp-airtime-field,
+.kp-airtime-page[data-theme="dark"] .kp-airtime-amounts button {
+  background: #1a2c49;
+  color: #dce8ff;
+}
+.kp-airtime-page[data-theme="dark"] .kp-airtime-field-icon {
+  background: #263d63;
+  color: #9fc0ff;
+}
+.kp-airtime-page[data-theme="dark"] .kp-airtime-field input {
+  color: #f1f5ff;
+}
+.kp-airtime-page[data-theme="dark"] .kp-airtime-field input::placeholder {
+  color: #8494ae;
+}
+.kp-airtime-page[data-theme="dark"] .kp-airtime-amount-preview strong,
+.kp-airtime-page[data-theme="dark"] .kp-airtime-unavailable a {
+  color: #8db7ff;
+}

@@ -1,0 +1,721 @@
+/* KizzPay authentication */
+.auth-page{min-height:100vh;display:grid;grid-template-columns:minmax(360px,.92fr) 1.08fr;background:#fff}.auth-visual{position:relative;overflow:hidden;min-height:100vh;padding:38px clamp(30px,6vw,86px);display:flex;flex-direction:column;color:#fff;background:radial-gradient(circle at 80% 25%,#1269df 0,transparent 34%),linear-gradient(145deg,#041139,#062c79 68%,#0477c9)}.auth-visual:before,.auth-visual:after{content:"";position:absolute;border:1px solid #ffffff1c;border-radius:50%;pointer-events:none}.auth-visual:before{width:560px;height:560px;right:-260px;top:12%}.auth-visual:after{width:420px;height:420px;right:-185px;top:23%}.auth-brand,.dashboard-brand{position:relative;z-index:1;display:flex;align-items:center;gap:10px;font:800 25px Manrope,sans-serif;letter-spacing:-1px}.auth-brand img,.dashboard-brand img{object-fit:contain}.auth-brand>span{display:block}.auth-brand>span>span,.dashboard-brand b span{color:#4cc8ff}.auth-brand small{display:block;font:600 9px 'DM Sans',sans-serif;letter-spacing:.2px;color:#b6d5f4;margin-top:-2px}.auth-visual-copy{position:relative;z-index:1;max-width:490px;margin:auto 0;padding:75px 0}.auth-kicker{display:flex;align-items:center;gap:9px;color:#a8d9ff;font-size:10px;font-weight:800;letter-spacing:1.7px}.auth-kicker i{width:7px;height:7px;border-radius:50%;background:#40d5ff;box-shadow:0 0 15px #40d5ff}.auth-visual-copy h1{font:800 clamp(42px,5vw,66px)/1.08 Manrope,sans-serif;letter-spacing:-3px;margin:23px 0}.auth-visual-copy h1 span{color:#51ceff}.auth-visual-copy>p{max-width:420px;color:#c4d8f4;font-size:14px;line-height:1.85}.auth-benefits{display:grid;gap:21px;margin-top:43px}.auth-benefits>div{display:flex;align-items:center;gap:14px}.auth-benefits>div>svg{width:39px;height:39px;padding:10px;border-radius:12px;background:#ffffff15;color:#70d9ff}.auth-benefits b,.auth-benefits small{display:block}.auth-benefits b{font-size:12px}.auth-benefits small{font-size:10px;color:#b5c9e6;margin-top:4px}.auth-visual-foot{position:relative;z-index:1;color:#9fb8dc;font-size:10px}.auth-panel{position:relative;min-height:100vh;display:flex;flex-direction:column;padding:36px clamp(25px,6vw,85px)}.auth-back{display:inline-flex;align-items:center;gap:8px;color:#6d7890;font-size:12px;font-weight:700}.auth-back:hover{color:#0758ed}.auth-form-wrap{width:100%;max-width:440px;margin:auto; padding:45px 0}.auth-heading{margin-bottom:30px}.auth-step{display:inline-block;color:#0876ec;font-size:9px;font-weight:800;letter-spacing:1.5px}.auth-heading h2{font:800 34px/1.2 Manrope,sans-serif;letter-spacing:-1.5px;color:#08163f;margin:12px 0 9px}.auth-heading p{font-size:12px;color:#78849a;line-height:1.7;margin:0}.auth-form{display:flex;flex-direction:column;gap:10px}.auth-form>label,.auth-label-row label{font-size:11px;font-weight:800;color:#273452;margin-top:7px}.auth-input-wrap{height:49px;border:1px solid #e2e8f2;border-radius:11px;display:flex;align-items:center;gap:11px;padding:0 14px;color:#8794aa;transition:border-color .2s,box-shadow .2s}.auth-input-wrap:focus-within{border-color:#1681f4;box-shadow:0 0 0 3px #0878f614}.auth-input-wrap input{min-width:0;flex:1;border:0;outline:0;background:transparent;color:#132044;font:500 12px 'DM Sans',sans-serif}.auth-input-wrap input::placeholder{color:#a5afbf}.password-toggle{border:0;background:none;color:#8290a8;display:grid;place-items:center;padding:3px;cursor:pointer}.auth-label-row{display:flex;align-items:center;justify-content:space-between;margin-top:7px}.auth-label-row label{margin:0}.text-action{border:0;background:none;color:#0768e8;font:700 10px 'DM Sans',sans-serif;cursor:pointer}.password-hint{font-size:9px;color:#98a2b4;margin:0 0 4px}.auth-submit{height:50px;margin-top:12px;border:0;border-radius:11px;background:linear-gradient(110deg,#0754ed,#078cfb);color:#fff;display:flex;align-items:center;justify-content:center;gap:10px;font:800 12px 'DM Sans',sans-serif;cursor:pointer;box-shadow:0 9px 22px #0758ed2b;transition:transform .2s,box-shadow .2s}.auth-submit:hover{transform:translateY(-2px);box-shadow:0 13px 28px #0758ed3b}.auth-submit:disabled{opacity:.65;cursor:wait;transform:none}.auth-switch{text-align:center;color:#7b879d;font-size:11px;margin:24px 0 0}.auth-switch a{color:#0769eb;font-weight:800}.auth-error,.auth-success{display:flex;align-items:flex-start;gap:8px;padding:11px 12px;border-radius:9px;font-size:10px;line-height:1.5}.auth-error{color:#a92b36;background:#fff0f1;border:1px solid #ffd9dc}.auth-success{color:#087b5a;background:#eafaf4;border:1px solid #c8f1df}.auth-success svg{flex-shrink:0}.auth-legal{max-width:440px;margin:0 auto;color:#a0aabc;font-size:9px;line-height:1.7;text-align:center}.auth-legal a{color:#64728d;text-decoration:underline;text-underline-offset:2px}.spin{animation:authspin 1s linear infinite}@keyframes authspin{to{transform:rotate(360deg)}}
+.dashboard-page{min-height:100vh;background:#f6f8fc}.dashboard-nav{height:76px;padding:0 max(25px,calc((100% - 1080px)/2));background:#fff;border-bottom:1px solid #e9eef6;display:flex;align-items:center;justify-content:space-between}.dashboard-brand{color:#08163f;font-size:23px}.dashboard-brand img{width:40px;height:40px}.dashboard-logout{display:flex;align-items:center;gap:8px;border:1px solid #e2e8f2;border-radius:9px;background:#fff;padding:10px 14px;color:#52617c;font-size:11px;font-weight:700;cursor:pointer}.dashboard-content{width:min(820px,calc(100% - 36px));margin:65px auto}.dashboard-welcome h1{font:800 38px Manrope,sans-serif;letter-spacing:-1.8px;color:#08163f;margin:12px 0 8px}.dashboard-welcome p{font-size:13px;color:#77839a;line-height:1.7}.verify-card,.account-card{display:flex;gap:17px;padding:24px;background:#fff;border:1px solid #e7edf6;border-radius:16px;box-shadow:0 10px 35px #0c2e7008;margin-top:28px}.verify-icon{width:44px;height:44px;flex-shrink:0;border-radius:13px;background:#fff6dc;color:#c18b00;display:grid;place-items:center}.verify-card h2{font:800 17px Manrope,sans-serif;margin:1px 0 7px;color:#152448}.verify-card p{font-size:11px;line-height:1.7;color:#77839a;margin:0}.verify-card p b{color:#293957}.verify-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:17px}.verify-actions button{border:0;border-radius:8px;background:#075fee;color:#fff;padding:10px 13px;font-size:10px;font-weight:800;cursor:pointer}.verify-actions button:disabled{opacity:.6}.verify-actions .verify-refresh{background:#edf4ff;color:#075fee}.verify-message{display:block;margin-top:10px;color:#087b5a;font-size:10px}.verified-card{display:flex;align-items:center;gap:12px;margin-top:25px;padding:17px 20px;background:#eafaf4;border:1px solid #c8f1df;border-radius:12px;color:#07815e}.verified-card b,.verified-card span{display:block}.verified-card b{font-size:12px}.verified-card span{font-size:10px;color:#568a78;margin-top:3px}.account-card{display:block;margin-top:18px}.account-card-title{display:flex;align-items:center;gap:12px;padding-bottom:17px;border-bottom:1px solid #edf1f7;color:#0872ed}.account-card-title b,.account-card-title span{display:block}.account-card-title b{font-size:13px;color:#182747}.account-card-title span{font-size:10px;color:#8b96a9;margin-top:3px}.account-row{display:flex;justify-content:space-between;gap:15px;padding:15px 0;border-bottom:1px solid #f0f3f8;font-size:11px}.account-row:last-child{border:0;padding-bottom:0}.account-row>span{color:#8a96aa}.account-row>b{color:#253454;text-align:right}.account-row .status-good{color:#07815e}.account-row .status-pending{color:#bd8500}.back-home{display:inline-flex;align-items:center;gap:8px;margin-top:24px;color:#075fee;font-size:11px;font-weight:800}.dashboard-loading{min-height:100vh;display:grid;place-items:center;color:#738099;font-size:13px}
+@media(max-width:600px) {
+  .auth-page {
+    grid-template-columns: 1fr;
+  }
+
+  .auth-visual {
+    min-height: auto;
+    padding: 24px 28px;
+  }
+
+  .auth-visual-copy {
+    padding: 40px 0 20px;
+  }
+
+  .auth-visual-copy h1 {
+    font-size: 37px;
+  }
+
+  .auth-benefits,
+  .auth-visual-foot {
+    display: none;
+  }
+
+  .auth-panel {
+    min-height: 650px;
+    padding: 25px 28px;
+  }
+
+  .auth-form-wrap {
+    padding: 35px 0;
+  }
+
+  .dashboard-content {
+    margin: 42px auto;
+  }
+}
+@media(max-width:480px){.auth-visual-copy{padding:38px 0 12px}.auth-visual-copy h1{font-size:37px}.auth-visual-copy>p{font-size:12px}.auth-panel{padding:20px 22px}.auth-heading h2{font-size:29px}.dashboard-nav{height:66px}.dashboard-welcome h1{font-size:31px}.verify-card{padding:18px 15px}.account-row{font-size:10px}}
+
+.remember-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 9px;
+  color: #78849a;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.remember-option input {
+  width: 14px;
+  height: 14px;
+  accent-color: #0876ec;
+  cursor: pointer;
+}
+
+
+/* =========================================
+   AUTH PAGE RESPONSIVENESS
+========================================= */
+
+@media (min-width: 601px) and (max-width: 760px) {
+  .auth-page {
+    grid-template-columns: 1fr;
+  }
+
+  .auth-visual {
+    min-height: 420px;
+  }
+
+  .auth-visual-copy {
+    padding: 45px 0;
+  }
+
+  .auth-panel {
+    min-height: 620px;
+  }
+}
+
+/* =========================================
+   LOGIN & SIGNUP ANIMATIONS
+========================================= */
+
+@keyframes authVisualEnter {
+  from {
+    opacity: 0;
+    transform: translateX(-35px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes authPanelEnter {
+  from {
+    opacity: 0;
+    transform: translateX(30px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes authContentEnter {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.auth-visual {
+  animation: authVisualEnter 0.8s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.auth-panel {
+  animation: authPanelEnter 0.8s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.auth-form-wrap {
+  animation: authContentEnter 0.75s 0.2s ease-out both;
+}
+
+.auth-back {
+  animation: authContentEnter 0.6s 0.15s ease-out both;
+}
+
+.auth-legal {
+  animation: authContentEnter 0.6s 0.35s ease-out both;
+}
+
+/* Form heading */
+
+.auth-heading {
+  animation: authContentEnter 0.65s 0.3s ease-out both;
+}
+
+/* Input interactions */
+
+.auth-panel input,
+.auth-panel select,
+.auth-panel textarea {
+  transition:
+    border-color 0.25s ease,
+    box-shadow 0.25s ease,
+    background-color 0.25s ease;
+}
+
+.auth-panel input:focus,
+.auth-panel select:focus,
+.auth-panel textarea:focus {
+  outline: none;
+}
+
+/* Button interactions */
+
+.auth-panel button {
+  transition:
+    transform 0.25s ease,
+    box-shadow 0.25s ease,
+    opacity 0.25s ease,
+    background-color 0.25s ease;
+}
+
+.auth-panel button:hover {
+  transform: translateY(-2px);
+}
+
+.auth-panel button:active {
+  transform: translateY(0) scale(0.98);
+}
+
+/* Link interactions */
+
+.auth-panel a {
+  transition: color 0.25s ease, opacity 0.25s ease;
+}
+
+/* Respect reduced-motion preferences */
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-visual,
+  .auth-panel,
+  .auth-form-wrap,
+  .auth-back,
+  .auth-legal,
+  .auth-heading {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .auth-panel button,
+  .auth-panel input,
+  .auth-panel select,
+  .auth-panel textarea {
+    transition: none !important;
+  }
+}
+
+
+
+/* ==========================================
+   KIZPAY AUTH LAYOUT — DESKTOP FIRST
+========================================== */
+
+@media (min-width: 761px) {
+  .auth-page {
+    display: grid !important;
+    grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr) !important;
+    min-height: 100vh;
+    width: 100%;
+  }
+
+  .auth-visual,
+  .auth-panel {
+    min-width: 0;
+    min-height: 100vh;
+  }
+
+  .auth-form-wrap {
+    width: 100%;
+    max-width: 440px;
+  }
+}
+
+@media (max-width: 760px) {
+  .auth-page {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .auth-visual {
+    min-height: auto;
+  }
+
+  .auth-panel {
+    min-height: 650px;
+  }
+}
+
+
+/* ==========================================
+   AUTH PAGE — ENTRANCE ANIMATIONS
+========================================== */
+
+@keyframes authBlueReveal {
+  0% {
+    opacity: 0;
+    transform: translateX(-65px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes authWhiteReveal {
+  0% {
+    opacity: 0;
+    transform: translateX(65px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes authElementReveal {
+  0% {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Main panels */
+
+.auth-visual {
+  animation: authBlueReveal 1s cubic-bezier(.16, 1, .3, 1) both;
+}
+
+.auth-panel {
+  animation: authWhiteReveal 1s cubic-bezier(.16, 1, .3, 1) both;
+}
+
+/* Remove the old wrapper animation so individual elements animate */
+
+.auth-form-wrap {
+  animation: none;
+}
+
+.auth-heading {
+  animation: none;
+}
+
+.auth-heading > * {
+  opacity: 0;
+  animation: authElementReveal .75s cubic-bezier(.16, 1, .3, 1) forwards;
+}
+
+.auth-heading > :nth-child(1) {
+  animation-delay: .25s;
+}
+
+.auth-heading > :nth-child(2) {
+  animation-delay: .38s;
+}
+
+.auth-heading > :nth-child(3) {
+  animation-delay: .51s;
+}
+
+/* Form fields appear one after another */
+
+.auth-form > * {
+  opacity: 0;
+  animation: authElementReveal .65s cubic-bezier(.16, 1, .3, 1) forwards;
+}
+
+.auth-form > :nth-child(1) { animation-delay: .35s; }
+.auth-form > :nth-child(2) { animation-delay: .45s; }
+.auth-form > :nth-child(3) { animation-delay: .55s; }
+.auth-form > :nth-child(4) { animation-delay: .65s; }
+.auth-form > :nth-child(5) { animation-delay: .75s; }
+.auth-form > :nth-child(6) { animation-delay: .85s; }
+.auth-form > :nth-child(7) { animation-delay: .95s; }
+.auth-form > :nth-child(8) { animation-delay: 1.05s; }
+.auth-form > :nth-child(9) { animation-delay: 1.15s; }
+.auth-form > :nth-child(10) { animation-delay: 1.25s; }
+
+/* Account switch link */
+
+.auth-switch {
+  opacity: 0;
+  animation: authElementReveal .7s 1.2s ease forwards;
+}
+
+/* Input focus animation */
+
+.auth-input-wrap {
+  transition:
+    border-color .3s ease,
+    box-shadow .3s ease,
+    transform .3s ease;
+}
+
+.auth-input-wrap:focus-within {
+  transform: translateY(-2px);
+  box-shadow: 0 5px 20px rgba(37, 99, 235, .10);
+}
+
+.auth-input-wrap svg {
+  transition: color .3s ease, transform .3s ease;
+}
+
+.auth-input-wrap:focus-within svg {
+  transform: scale(1.12);
+  color: #2563eb;
+}
+
+/* Button interactions */
+
+.auth-submit {
+  position: relative;
+  overflow: hidden;
+  transition:
+    transform .3s ease,
+    box-shadow .3s ease,
+    filter .3s ease;
+}
+
+.auth-submit:hover:not(:disabled) {
+  transform: translateY(-3px);
+  box-shadow: 0 12px 25px rgba(37, 99, 235, .22);
+  filter: brightness(1.05);
+}
+
+.auth-submit:active:not(:disabled) {
+  transform: scale(.97);
+}
+
+/* Blue panel content */
+
+.auth-visual-copy {
+  animation: authElementReveal .9s .35s cubic-bezier(.16, 1, .3, 1) both;
+}
+
+.auth-benefits {
+  animation: authElementReveal .9s .65s ease both;
+}
+
+.auth-visual-foot {
+  animation: authElementReveal .9s .8s ease both;
+}
+
+/* Accessibility */
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-visual,
+  .auth-panel,
+  .auth-heading > *,
+  .auth-form > *,
+  .auth-switch,
+  .auth-visual-copy,
+  .auth-benefits,
+  .auth-visual-foot {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  .auth-input-wrap,
+  .auth-input-wrap svg,
+  .auth-submit {
+    transition: none !important;
+  }
+}
+
+/* ==========================================
+   KIZZPAY AUTH — RESPONSIVE LAYOUT
+   Desktop: two columns
+   Tablet/mobile: compact single column
+========================================== */
+
+/* DESKTOP */
+@media (min-width: 901px) {
+  .auth-page {
+    display: grid !important;
+    grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr) !important;
+    min-height: 100vh;
+    width: 100%;
+  }
+
+  .auth-visual,
+  .auth-panel {
+    min-width: 0;
+    min-height: 100vh;
+  }
+}
+
+/* TABLET AND MOBILE */
+@media (max-width: 900px) {
+  .auth-page {
+    display: flex !important;
+    flex-direction: column;
+    min-height: 100vh;
+    width: 100%;
+  }
+
+  /* Compact blue welcome section */
+  .auth-visual {
+    min-height: auto !important;
+    height: auto;
+    padding: 28px 32px 24px;
+  }
+
+  .auth-visual-copy {
+    max-width: 600px;
+    padding: 20px 0 !important;
+    margin: 0;
+  }
+
+  .auth-visual-copy h1 {
+    font-size: clamp(27px, 5vw, 40px);
+    line-height: 1.15;
+  }
+
+  /* Keep the form section full width */
+  .auth-panel {
+    flex: 1;
+    min-height: auto !important;
+    padding: 28px 32px 35px;
+  }
+
+  .auth-form-wrap {
+    width: 100%;
+    max-width: 460px;
+    margin: 0 auto;
+    padding: 20px 0 !important;
+  }
+
+  .auth-back {
+    align-self: flex-start;
+  }
+}
+
+/* SMALL TABLETS AND PHONES */
+@media (max-width: 600px) {
+  .auth-visual {
+    padding: 20px 22px 16px;
+  }
+
+  .auth-visual-copy {
+    padding: 12px 0 !important;
+  }
+
+  .auth-visual-copy h1 {
+    font-size: 29px;
+    line-height: 1.2;
+  }
+
+  .auth-visual-copy > p {
+    font-size: 13px;
+    line-height: 1.6;
+  }
+
+  /* Remove secondary promotional content */
+  .auth-benefits,
+  .auth-visual-foot {
+    display: none !important;
+  }
+
+  .auth-panel {
+    padding: 22px 22px 30px;
+  }
+
+  .auth-form-wrap {
+    padding: 14px 0 !important;
+  }
+
+  .auth-heading h2 {
+    font-size: 27px;
+    line-height: 1.2;
+  }
+
+  .auth-heading p {
+    font-size: 13px;
+  }
+
+  .auth-back {
+    font-size: 13px;
+  }
+
+  .auth-submit {
+    width: 100%;
+  }
+}
+
+/* VERY SMALL PHONES */
+@media (max-width: 380px) {
+  .auth-visual {
+    padding: 17px 18px 12px;
+  }
+
+  .auth-visual-copy h1 {
+    font-size: 25px;
+  }
+
+  .auth-panel {
+    padding: 18px 18px 25px;
+  }
+
+  .auth-heading h2 {
+    font-size: 24px;
+  }
+
+  .auth-form-wrap {
+    padding: 10px 0 !important;
+  }
+}
+
+/* Avoid horizontal overflow */
+.auth-page,
+.auth-visual,
+.auth-panel,
+.auth-form-wrap {
+  box-sizing: border-box;
+  max-width: 100%;
+}
+
+.auth-panel input {
+  max-width: 100%;
+  min-width: 0;
+}
+
+/* =========================================
+   MOBILE AUTH - COMPACT, NO PROMO TEXT
+========================================= */
+
+@media (max-width: 600px) {
+  /* Keep authentication pages within the viewport */
+  .auth-page {
+    display: flex !important;
+    flex-direction: column;
+    min-height: 100svh;
+    height: 100svh;
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+
+  /* Hide promotional text on login and signup */
+  .auth-visual-copy {
+    display: none !important;
+  }
+
+  /* Keep the KizzPay branding visible on mobile */
+@media (max-width: 600px) {
+  /* Blue branding header */
+  .auth-visual {
+    display: flex !important;
+    min-height: auto !important;
+    height: auto !important;
+    padding: 18px 22px !important;
+    background: #0755d9 !important;
+    overflow: visible;
+  }
+
+  /* Hide promotional heading and description */
+  .auth-visual-copy {
+    display: none !important;
+  }
+
+  /* White form section */
+  .auth-panel {
+    background: #ffffff !important;
+    flex: 1;
+    min-height: 0 !important;
+  }
+}
+
+/* Keep the logo and brand tagline visible */
+.auth-visual > * {
+  flex-shrink: 0;
+}
+
+  /* Give the form the available screen space */
+  .auth-panel {
+    display: flex;
+    flex: 1;
+    min-height: 0 !important;
+    height: 100%;
+    padding: 18px 22px !important;
+    justify-content: center;
+  }
+
+  .auth-form-wrap {
+    width: 100%;
+    max-width: 440px;
+    margin: auto;
+    padding: 8px 0 !important;
+  }
+
+  /* Compact form headings */
+  .auth-heading {
+    margin-bottom: 16px !important;
+  }
+
+  .auth-heading h2 {
+    font-size: 26px !important;
+    line-height: 1.2;
+    margin-bottom: 6px !important;
+  }
+
+  .auth-heading p {
+    font-size: 13px !important;
+    line-height: 1.4;
+  }
+
+  /* Reduce form spacing */
+  .auth-form {
+    gap: 12px !important;
+  }
+
+  .auth-input-wrap {
+    margin-bottom: 0 !important;
+  }
+
+  .auth-form input {
+    min-height: 44px;
+  }
+
+  .auth-submit {
+    min-height: 46px;
+    width: 100%;
+  }
+
+  .auth-switch {
+    margin-top: 14px !important;
+  }
+
+  .auth-back {
+    font-size: 13px;
+  }
+
+  .auth-legal {
+    margin-top: 10px !important;
+    font-size: 11px;
+  }
+}
+
+/* Extra compact layout for smaller phones */
+@media (max-width: 380px) {
+  .auth-panel {
+    padding: 14px 18px !important;
+  }
+
+  .auth-heading h2 {
+    font-size: 23px !important;
+  }
+
+  .auth-form {
+    gap: 9px !important;
+  }
+
+  .auth-form input {
+    min-height: 41px;
+  }
+}

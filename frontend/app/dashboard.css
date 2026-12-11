@@ -2661,16 +2661,14 @@
 }
 
 
-/* Definitive mobile tab reset: remove generated circles/pills and draw the
-   active indicator as a flat underline using a background, not a pseudo-element. */
+/* Active tab indicator: flat underline only, no circular or pill decoration. */
 @media (max-width: 760px) {
   .kp-bottom-nav > a,
   .kp-bottom-nav > button,
   .kp-catalogue-bottom-nav.kp-bottom-nav > a {
     border-radius: 0 !important;
-    background-color: transparent !important;
+    background: transparent !important;
     box-shadow: none !important;
-    outline: none;
   }
 
   .kp-bottom-nav > a::before,
@@ -2687,12 +2685,92 @@
   .kp-bottom-nav > button.active,
   .kp-catalogue-bottom-nav.kp-bottom-nav > a.active {
     color: #1554d1 !important;
-    background-color: transparent !important;
-    background-image: linear-gradient(#1554d1, #1554d1) !important;
-    background-repeat: no-repeat !important;
-    background-position: center bottom !important;
-    background-size: 42px 4px !important;
-    box-shadow: none !important;
+    background: linear-gradient(#1554d1, #1554d1) center bottom / 42px 4px no-repeat !important;
     border-radius: 0 !important;
+    box-shadow: none !important;
   }
 }
+
+
+/* Active mobile tab floats slightly above the bar; icon and label move together. */
+@media (max-width: 760px) {
+  .kp-bottom-nav > a,
+  .kp-bottom-nav > button,
+  .kp-catalogue-bottom-nav.kp-bottom-nav > a {
+    transition: transform 180ms ease, color 180ms ease !important;
+  }
+
+  .kp-bottom-nav > a.active,
+  .kp-bottom-nav > button.active,
+  .kp-catalogue-bottom-nav.kp-bottom-nav > a.active {
+    transform: translateY(-5px) !important;
+    color: #1554d1 !important;
+  }
+
+  .kp-bottom-nav > a:not(.active),
+  .kp-bottom-nav > button:not(.active),
+  .kp-catalogue-bottom-nav.kp-bottom-nav > a:not(.active) {
+    transform: translateY(0) !important;
+  }
+}
+
+
+/* Keep the active underline fixed on the navbar; lift only the icon and label. */
+@media (max-width: 760px) {
+  .kp-bottom-nav > a.active,
+  .kp-bottom-nav > button.active,
+  .kp-catalogue-bottom-nav.kp-bottom-nav > a.active {
+    transform: none !important;
+    transition: color 180ms ease !important;
+  }
+
+  .kp-bottom-nav > a > svg,
+  .kp-bottom-nav > a > span,
+  .kp-bottom-nav > button > svg,
+  .kp-bottom-nav > button > span,
+  .kp-catalogue-bottom-nav.kp-bottom-nav > a > svg,
+  .kp-catalogue-bottom-nav.kp-bottom-nav > a > span {
+    transform: translateY(0);
+    transition: transform 180ms ease !important;
+  }
+
+  .kp-bottom-nav > a.active > svg,
+  .kp-bottom-nav > a.active > span,
+  .kp-bottom-nav > button.active > svg,
+  .kp-bottom-nav > button.active > span,
+  .kp-catalogue-bottom-nav.kp-bottom-nav > a.active > svg,
+  .kp-catalogue-bottom-nav.kp-bottom-nav > a.active > span {
+    transform: translateY(-4px) !important;
+  }
+
+  .kp-bottom-nav > a.kp-bottom-services.active .kp-bottom-services-icon,
+  .kp-bottom-nav > a.kp-bottom-services.active small,
+  .kp-catalogue-bottom-nav.kp-bottom-nav > a.kp-bottom-services.active .kp-bottom-services-icon,
+  .kp-catalogue-bottom-nav.kp-bottom-nav > a.kp-bottom-services.active small {
+    transform: translateY(-4px) !important;
+    transition: transform 180ms ease !important;
+  }
+}
+
+/* Dashboard service tiles are real navigation targets on every screen size. */
+.kp-quick-item,
+.kp-mobile-service {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.kp-quick-item:focus-visible,
+.kp-mobile-service:focus-visible {
+  outline: 3px solid var(--kp-accent);
+  outline-offset: 3px;
+}
+
+.kp-quick-item:active,
+.kp-mobile-service:active {
+  transform: scale(.98);
+}
+
+.kp-mobile-service {
+  transition: transform .18s ease, background .18s ease, border-color .18s ease;
+}
+
