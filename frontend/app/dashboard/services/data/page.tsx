@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/AuthProvider";
 import { ArrowLeft, Check, ChevronRight, Database, RadioTower, Smartphone, Wifi } from "lucide-react";
 import "./data.css";
-import ServiceUnavailable from "@/components/ServiceUnavailable";
+import ServiceUnavailable from "../_components/ServiceUnavailable";
 
 type Network = { id: string; name: string; code: string; logoUrl?: string; prefixes: string[]; status: "active" | "coming_soon" | "disabled"; sortOrder: number };
 type DataPlan = { id: string; networkId: string; networkCode: string; networkName: string; name: string; dataAmount: string; validity: string; price: number; category: string; categoryLabel: string; description: string; featured: boolean; sortOrder: number };
