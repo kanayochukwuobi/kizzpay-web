@@ -5,10 +5,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/AuthProvider";
 import {
-  ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, RadioTower, Smartphone, ReceiptText, Wallet, LockKeyhole, Check, Clock3, Headphones
+  ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, RadioTower, Smartphone, ReceiptText, Wallet, LockKeyhole, Check
 } from "lucide-react";
 import "./airtime.css";
-import "../unavailable/unavailable.css";
+import ServiceUnavailable from "@/components/ServiceUnavailable";
 
 type Network = { id: string; name: string; code: string; logoUrl?: string; prefixes: string[]; status: "active" | "coming_soon" | "disabled"; active: boolean; sortOrder: number };
 type Promotion = { id: string; label: string; title: string; description: string; imageUrl: string; action: string; linkUrl: string; placement?: string; order: number };
@@ -154,26 +154,7 @@ export default function AirtimeRechargePage() {
   const amountIsBelowMinimum = Boolean(amount) && Number(amount) < MIN_AIRTIME_AMOUNT;
 
   if (loading || !user || serviceReady === null) return <main data-theme={theme} className="kp-airtime-page kp-airtime-loading">Checking Airtime availability...</main>;
-  if (!serviceReady) {
-    const comingSoon = serviceStatus === "coming_soon";
-    return (
-      <main data-theme={theme} className="kp-unavailable-page">
-        <header className="kp-unavailable-header">
-          <Link href="/dashboard/services" aria-label="Back to services"><ArrowLeft size={20} /></Link>
-          <span>KizzPay Services</span>
-        </header>
-        <section className="kp-unavailable-card">
-          <span className="kp-unavailable-icon">{comingSoon ? <Clock3 size={30} /> : <Headphones size={30} />}</span>
-          <span className="kp-unavailable-eyebrow">{comingSoon ? "COMING SOON" : "SERVICE UPDATE"}</span>
-          <h1>{comingSoon ? "Airtime is coming soon" : "Airtime is currently unavailable"}</h1>
-          <p>{comingSoon ? "We're working to make this service available on KizzPay. Please check back soon." : "Airtime isn't available at the moment. Please try again later."}</p>
-          <Link href="/dashboard/services" className="kp-unavailable-primary">Explore other services</Link>
-          <Link href="/dashboard" className="kp-unavailable-secondary">Return to dashboard</Link>
-        </section>
-        <footer>Need assistance? <span>KizzPay Support</span></footer>
-      </main>
-    );
-  }
+  if (!serviceReady) return <ServiceUnavailable serviceName="Airtime" status={serviceStatus} theme={theme} />;
 
   return (
     <main data-theme={theme} className="kp-airtime-page">
