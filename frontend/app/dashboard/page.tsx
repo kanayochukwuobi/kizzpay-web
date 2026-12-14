@@ -402,6 +402,10 @@ useEffect(() => {
             <LayoutDashboard size={19} />
             <span>Dashboard</span>
           </Link>
+          <Link href="/dashboard/services" className="kp-side-link">
+            <Grid3X3 size={19} />
+            <span>All Services</span>
+          </Link>
 
           <div className="kp-nav-heading">CONNECTIVITY</div>
 
@@ -637,6 +641,9 @@ useEffect(() => {
                   <h2>Quick actions</h2>
                   <p>Airtime, data, power, and TV from your wallet.</p>
                 </div>
+                <Link href="/dashboard/services" className="kp-view-all-services">
+                  View all services <ArrowRight size={15} />
+                </Link>
               </div>
 
               <div className="kp-quick-grid">
