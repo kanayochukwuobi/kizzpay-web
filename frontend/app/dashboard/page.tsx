@@ -143,14 +143,17 @@ export default function DashboardPage() {
       const valid = Array.isArray(parsed)
         ? parsed.filter((name): name is string => typeof name === "string" && quickServices.some((service) => service.name === name))
         : [];
-      const defaults = quickServices.filter((service) => service.status !== "disabled").slice(0, MIN_PREFERRED_SERVICES - 1).map((service) => service.name);
-      const pinnedNames = ["Airtime", "Mobile Data", moreServicesShortcut.name];
-      const savedOptional = Array.from(new Set(valid.filter((name) => !pinnedNames.includes(name)))).slice(0, MIN_PREFERRED_SERVICES - pinnedNames.length);
-      const defaultOptional = Array.from(new Set(defaults.filter((name) => !pinnedNames.includes(name)))).slice(0, MIN_PREFERRED_SERVICES - pinnedNames.length);
-      const chosenOptional = savedOptional.length === MIN_PREFERRED_SERVICES - pinnedNames.length ? savedOptional : defaultOptional;
-      setPreferredServiceNames([...pinnedNames, ...chosenOptional]);
+      const defaultOrder = ["Airtime", "Mobile Data", "Cable TV", "Electricity", "Gift Cards", "Exam PINs", "Foreign Numbers"];
+      const fallbackOrder = quickServices.filter((service) => !defaultOrder.includes(service.name) && service.status !== "disabled").map((service) => service.name);
+      const defaults = [...defaultOrder, ...fallbackOrder].filter((name) => quickServices.some((service) => service.name === name)).slice(0, MIN_PREFERRED_SERVICES - 1);
+      const savedOptional = Array.from(new Set(valid.filter((name) => name !== moreServicesShortcut.name))).slice(0, MIN_PREFERRED_SERVICES - 1);
+      const chosenOptional = savedOptional.length === MIN_PREFERRED_SERVICES - 1 ? savedOptional : defaults;
+      setPreferredServiceNames([...chosenOptional, moreServicesShortcut.name]);
     } catch {
-      setPreferredServiceNames(["Airtime", "Mobile Data", ...quickServices.filter((service) => !["Airtime", "Mobile Data"].includes(service.name)).slice(0, MIN_PREFERRED_SERVICES - 3).map((service) => service.name), moreServicesShortcut.name]);
+      const defaults = ["Airtime", "Mobile Data", "Cable TV", "Electricity", "Gift Cards", "Exam PINs", "Foreign Numbers"];
+      const availableDefaults = defaults.filter((name) => quickServices.some((service) => service.name === name));
+      const fill = quickServices.filter((service) => !availableDefaults.includes(service.name) && service.status !== "disabled").map((service) => service.name);
+      setPreferredServiceNames([...availableDefaults, ...fill].slice(0, MIN_PREFERRED_SERVICES - 1).concat(moreServicesShortcut.name));
     } finally {
       setPreferencesLoaded(true);
     }
@@ -332,7 +335,7 @@ useEffect(() => {
     setEditingPreferredServices(true);
   }
 
-  const mustHaveServiceNames = ["Airtime", "Mobile Data", moreServicesShortcut.name];
+  const mustHaveServiceNames = [moreServicesShortcut.name];
 
   function togglePreferredService(name: string) {
     if (mustHaveServiceNames.includes(name)) return;
@@ -818,7 +821,7 @@ useEffect(() => {
 
                 <div className="kp-preferred-section">
                   <div className="kp-preferred-section-heading">
-                    <div><h3>On your dashboard</h3><p>Four tiles per row. Remove one before adding a replacement.</p></div>
+                    <div><h3>Icons in dashboard</h3><p>Your seven chosen shortcuts and permanent More Services tile.</p></div>
                     <span>{draftPreferredServiceNames.length} / 8</span>
                   </div>
                   <div className="kp-preferred-options kp-preferred-dashboard-grid">
@@ -836,7 +839,7 @@ useEffect(() => {
 
                 <div className="kp-preferred-section kp-preferred-add-section">
                   <div className="kp-preferred-section-heading">
-                    <div><h3>Other services</h3><p>Choose a plus to move a service into your eight dashboard tiles.</p></div>
+                    <div><h3>Others</h3><p>Add a service here to replace one of your dashboard icons.</p></div>
                     <span>{allQuickServices.filter((service) => !draftPreferredServiceNames.includes(service.name) && service.name !== moreServicesShortcut.name).length} available</span>
                   </div>
                   <div className="kp-preferred-options kp-preferred-explore-grid">
@@ -854,7 +857,7 @@ useEffect(() => {
                 </div>
 
                 <div className="kp-preferred-modal-footer">
-                  <span>Exactly 8 tiles · 4 per row · Essential tiles stay pinned</span>
+                  <span>8 dashboard icons · More Services is permanent</span>
                   <button type="button" onClick={savePreferredServices} disabled={draftPreferredServiceNames.length !== MIN_PREFERRED_SERVICES}>Save changes</button>
                 </div>
               </section>
