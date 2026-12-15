@@ -145,8 +145,8 @@ export default function DashboardPage() {
         : [];
       const defaults = quickServices.filter((service) => service.status !== "disabled").slice(0, MIN_PREFERRED_SERVICES - 1).map((service) => service.name);
       const pinnedNames = ["Airtime", "Mobile Data", moreServicesShortcut.name];
-      const savedOptional = valid.filter((name) => !pinnedNames.includes(name)).slice(0, MIN_PREFERRED_SERVICES - pinnedNames.length);
-      const defaultOptional = defaults.filter((name) => !pinnedNames.includes(name)).slice(0, MIN_PREFERRED_SERVICES - pinnedNames.length);
+      const savedOptional = Array.from(new Set(valid.filter((name) => !pinnedNames.includes(name)))).slice(0, MIN_PREFERRED_SERVICES - pinnedNames.length);
+      const defaultOptional = Array.from(new Set(defaults.filter((name) => !pinnedNames.includes(name)))).slice(0, MIN_PREFERRED_SERVICES - pinnedNames.length);
       const chosenOptional = savedOptional.length === MIN_PREFERRED_SERVICES - pinnedNames.length ? savedOptional : defaultOptional;
       setPreferredServiceNames([...pinnedNames, ...chosenOptional]);
     } catch {
