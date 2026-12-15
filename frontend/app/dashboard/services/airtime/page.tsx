@@ -196,8 +196,6 @@ export default function AirtimeRechargePage() {
           </div>
         </section>
         <div className="kp-airtime-page-intro"><div><span>QUICK &amp; SIMPLE</span><h2>Recharge a phone</h2><p>Select a network, enter the recipient’s number and choose an amount.</p></div><Link href="/dashboard/services">Browse services <ArrowRight size={15}/></Link></div>
-        <section className="kp-airtime-hero kp-airtime-hero-original" aria-hidden="true" hidden>
-
         <div className="kp-airtime-workspace">
           <div className="kp-airtime-primary">
                     <section className="kp-airtime-card kp-airtime-network-card">
