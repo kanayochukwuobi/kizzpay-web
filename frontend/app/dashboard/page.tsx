@@ -330,25 +330,45 @@ useEffect(() => {
     setTheme((current) => current === "dark" ? "light" : "dark");
   }
 
+  const mustHaveServiceNames = [moreServicesShortcut.name];
+
+  function normalizeDashboardSelection(names: string[]) {
+    const availableNames = new Set(quickServices.map((service) => service.name));
+    const selected = Array.from(new Set(names)).filter(
+      (name) => name !== moreServicesShortcut.name && availableNames.has(name)
+    ).slice(0, MIN_PREFERRED_SERVICES - 1);
+    const preferredOrder = [
+      "Airtime", "Mobile Data", "Cable TV", "Electricity",
+      "Gift Cards", "Exam PINs", "Foreign Numbers",
+    ];
+    for (const name of [...preferredOrder, ...quickServices.map((service) => service.name)]) {
+      if (selected.length >= MIN_PREFERRED_SERVICES - 1) break;
+      if (availableNames.has(name) && !selected.includes(name)) selected.push(name);
+    }
+    return [...selected, moreServicesShortcut.name];
+  }
+
   function openPreferredServicesEditor() {
-    setDraftPreferredServiceNames(preferredServiceNames);
+    setDraftPreferredServiceNames(normalizeDashboardSelection(preferredServiceNames));
     setEditingPreferredServices(true);
   }
 
-  const mustHaveServiceNames = [moreServicesShortcut.name];
-
-  function togglePreferredService(name: string) {
+  function removeDashboardService(name: string) {
     if (mustHaveServiceNames.includes(name)) return;
+    setDraftPreferredServiceNames((current) => current.filter((item) => item !== name));
+  }
+
+  function addDashboardService(name: string) {
     setDraftPreferredServiceNames((current) => {
-      if (current.includes(name)) return current.filter((item) => item !== name);
-      if (current.length >= MIN_PREFERRED_SERVICES) return current;
-      return [...current, name];
+      if (current.includes(name) || current.length >= MIN_PREFERRED_SERVICES) return current;
+      return [...current.filter((item) => item !== moreServicesShortcut.name), name, moreServicesShortcut.name];
     });
   }
 
   function savePreferredServices() {
     if (draftPreferredServiceNames.length !== MIN_PREFERRED_SERVICES) return;
-    setPreferredServiceNames(draftPreferredServiceNames);
+    const normalized = normalizeDashboardSelection(draftPreferredServiceNames);
+    setPreferredServiceNames(normalized);
     setEditingPreferredServices(false);
   }
 
@@ -808,62 +828,103 @@ useEffect(() => {
           </section>
 
           {editingPreferredServices && (
-            <div className="kp-preferred-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setEditingPreferredServices(false); }}>
+            <div
+              className="kp-preferred-overlay"
+              role="presentation"
+              onMouseDown={(event) => {
+                if (event.target === event.currentTarget) setEditingPreferredServices(false);
+              }}
+            >
               <section className="kp-preferred-modal" role="dialog" aria-modal="true" aria-labelledby="kp-preferred-title">
-                <div className="kp-preferred-modal-heading">
-                  <div>
-                    <span id="kp-preferred-title">PERSONALISE YOUR DASHBOARD</span>
+                <header className="kp-preferred-modal-heading">
+                  <span id="kp-preferred-title">PERSONALISE YOUR DASHBOARD</span>
+                  <button type="button" aria-label="Close editor" onClick={() => setEditingPreferredServices(false)}>
+                    <X size={18} />
+                  </button>
+                </header>
 
-                  </div>
-                  <button type="button" aria-label="Close" onClick={() => setEditingPreferredServices(false)}><X size={18} /></button>
-                </div>
-
-                <div className="kp-preferred-section">
+                <section className="kp-preferred-section" aria-labelledby="kp-dashboard-services-title">
                   <div className="kp-preferred-section-heading">
-                    <div><h3>Services in dashboard</h3><p className="kp-preferred-warning">You must keep exactly 8 services in your dashboard.</p></div>
+                    <div>
+                      <h3 id="kp-dashboard-services-title">Services in dashboard</h3>
+                      <p className="kp-preferred-warning">You must keep exactly 8 services in your dashboard.</p>
+                    </div>
                     <span>{draftPreferredServiceNames.length} / 8</span>
                   </div>
-                  <div className="kp-preferred-options kp-preferred-dashboard-grid">
-                    {allQuickServices.filter((service) => draftPreferredServiceNames.includes(service.name)).map((service) => {
-                      const Icon = service.icon;
-                      const pinned = mustHaveServiceNames.includes(service.name);
-                      return <button type="button" key={service.id} className="kp-preferred-option selected" aria-pressed="true" onClick={() => togglePreferredService(service.name)} disabled={pinned} aria-label={pinned ? service.name + " is pinned" : "Remove " + service.name}>
-                        <span className="kp-preferred-option-icon"><Icon size={19} /></span>
-                        <span className="kp-preferred-option-copy"><strong>{service.name}</strong>{pinned ? <small>Essential</small> : null}</span>
-                        <span className="kp-preferred-option-remove">{pinned ? <Lock size={14} /> : <Minus size={16} />}</span>
-                      </button>;
-                    })}
+                  <div className="kp-preferred-dashboard-grid">
+                    {allQuickServices
+                      .filter((service) => draftPreferredServiceNames.includes(service.name))
+                      .map((service) => {
+                        const Icon = service.icon;
+                        const pinned = mustHaveServiceNames.includes(service.name);
+                        return (
+                          <div className="kp-preferred-tile selected" key={service.id}>
+                            <span className="kp-preferred-tile-icon"><Icon size={20} /></span>
+                            <strong>{service.name}</strong>
+                            {pinned ? (
+                              <span className="kp-preferred-tile-lock" aria-label="Permanent service"><Lock size={13} /></span>
+                            ) : (
+                              <button
+                                type="button"
+                                className="kp-preferred-tile-action remove"
+                                aria-label={`Remove ${service.name} from dashboard`}
+                                onClick={() => removeDashboardService(service.name)}
+                              >
+                                <Minus size={15} />
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
                   </div>
-                </div>
+                </section>
 
-                <div className="kp-preferred-section kp-preferred-add-section">
+                <section className="kp-preferred-section kp-preferred-add-section" aria-labelledby="kp-other-services-title">
                   <div className="kp-preferred-section-heading">
-                    <div><h3>Others</h3><p>Add a service here to replace one of your dashboard icons.</p></div>
+                    <div><h3 id="kp-other-services-title">Others</h3></div>
                     <span>{allQuickServices.filter((service) => !draftPreferredServiceNames.includes(service.name) && service.name !== moreServicesShortcut.name).length} available</span>
                   </div>
-                  <div className="kp-preferred-options kp-preferred-explore-grid">
-                    {allQuickServices.filter((service) => !draftPreferredServiceNames.includes(service.name) && service.name !== moreServicesShortcut.name).map((service) => {
-                      const Icon = service.icon;
-                      const atLimit = draftPreferredServiceNames.length >= MIN_PREFERRED_SERVICES;
-                      return <button type="button" key={service.id} className="kp-preferred-option kp-preferred-option-available" aria-pressed="false" onClick={() => togglePreferredService(service.name)} disabled={atLimit} aria-label={atLimit ? "Remove a dashboard tile before adding " + service.name : "Add " + service.name}>
-                        <span className="kp-preferred-option-icon"><Icon size={18} /></span>
-                        <span className="kp-preferred-option-copy"><strong>{service.name}</strong><small>{service.status === "active" ? "Available" : service.status === "coming_soon" ? "Coming soon" : "Currently unavailable"}</small></span>
-                        <span className="kp-preferred-option-add"><Plus size={16} /></span>
-                      </button>;
-                    })}
-                    {allQuickServices.filter((service) => !draftPreferredServiceNames.includes(service.name) && service.name !== moreServicesShortcut.name).length === 0 && <p className="kp-preferred-empty">All other services are already on your dashboard.</p>}
+                  <div className="kp-preferred-explore-grid">
+                    {allQuickServices
+                      .filter((service) => !draftPreferredServiceNames.includes(service.name) && service.name !== moreServicesShortcut.name)
+                      .map((service) => {
+                        const Icon = service.icon;
+                        const atLimit = draftPreferredServiceNames.length >= MIN_PREFERRED_SERVICES;
+                        return (
+                          <div className="kp-preferred-tile available" key={service.id}>
+                            <span className="kp-preferred-tile-icon"><Icon size={19} /></span>
+                            <span className="kp-preferred-tile-copy">
+                              <strong>{service.name}</strong>
+                              <small>{service.status === "active" ? "Available" : service.status === "coming_soon" ? "Coming soon" : "Currently unavailable"}</small>
+                            </span>
+                            <button
+                              type="button"
+                              className="kp-preferred-tile-action add"
+                              aria-label={`Add ${service.name} to dashboard`}
+                              onClick={() => addDashboardService(service.name)}
+                              disabled={atLimit}
+                            >
+                              <Plus size={15} />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    {allQuickServices.filter((service) => !draftPreferredServiceNames.includes(service.name) && service.name !== moreServicesShortcut.name).length === 0 && (
+                      <p className="kp-preferred-empty">All available services are already in your dashboard.</p>
+                    )}
                   </div>
-                </div>
+                </section>
 
-                <div className="kp-preferred-modal-footer">
-                  <span>8 dashboard icons · More Services is permanent</span>
-                  <button type="button" onClick={savePreferredServices} disabled={draftPreferredServiceNames.length !== MIN_PREFERRED_SERVICES}>Save changes</button>
-                </div>
+                <footer className="kp-preferred-modal-footer">
+                  <button type="button" onClick={savePreferredServices} disabled={draftPreferredServiceNames.length !== MIN_PREFERRED_SERVICES}>
+                    Save changes
+                  </button>
+                </footer>
               </section>
             </div>
           )}
 
-          {/* MOBILE PROMOTION */}
+                    {/* MOBILE PROMOTION */}
           <section className="kp-mobile-promo" aria-label="KizzPay featured promotions">
             <div
               className="kp-mobile-promo-art"
