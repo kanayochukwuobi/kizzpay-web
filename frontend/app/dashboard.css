@@ -2849,3 +2849,76 @@
   .kp-preferred-option { min-height:58px; gap:8px; padding:8px; font-size:10px; }
   .kp-preferred-option-icon { width:32px; height:32px; flex-basis:32px; }
 }
+
+
+/* Preferred shortcuts editor: compact, catalogue-wide selection UI. */
+.kp-quick-heading-actions { gap: 12px; }
+.kp-edit-preferred {
+  min-height: 30px;
+  padding: 0 2px;
+  gap: 5px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--kp-muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .1px;
+}
+.kp-edit-preferred:hover {
+  border: 0;
+  background: transparent;
+  color: var(--kp-accent);
+}
+.kp-edit-preferred svg { opacity: .8; }
+.kp-mobile-edit-preferred { display: none; }
+.kp-preferred-overlay { padding: 22px; }
+.kp-preferred-modal {
+  width: min(100%, 650px);
+  max-height: min(84vh, 760px);
+  padding: 22px;
+  border-radius: 16px;
+}
+.kp-preferred-modal-heading { margin-bottom: 17px; gap: 14px; }
+.kp-preferred-modal-heading > div > span { font-size: 8px; letter-spacing: 1.15px; }
+.kp-preferred-modal-heading h2 { margin: 5px 0; font-size: 18px; letter-spacing: -.35px; }
+.kp-preferred-modal-heading p { font-size: 11px; line-height: 1.5; }
+.kp-preferred-modal-heading > button { width: 31px; height: 31px; border-radius: 8px; }
+.kp-preferred-options {
+  max-height: min(52vh, 480px);
+  overflow-y: auto;
+  padding: 2px 3px 3px 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.kp-preferred-option {
+  min-height: 52px;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 10px;
+  font-weight: 700;
+  transition: background .16s ease, border-color .16s ease;
+}
+.kp-preferred-option-icon { width: 31px; height: 31px; flex-basis: 31px; border-radius: 8px; }
+.kp-preferred-option-check { width: 17px; }
+.kp-preferred-option:disabled { cursor: default; opacity: .72; }
+.kp-preferred-option:disabled.selected { border-color: var(--kp-accent); }
+.kp-preferred-modal-footer {
+  margin-top: 15px;
+  padding-top: 13px;
+}
+.kp-preferred-modal-footer > span { font-size: 10px; }
+.kp-preferred-modal-footer > button {
+  min-height: 34px;
+  padding: 0 18px;
+  border-radius: 8px;
+  font-size: 11px;
+}
+@media (max-width: 768px) {
+  .kp-edit-preferred { min-height: 28px; padding: 0 2px; font-size: 10px; }
+  .kp-mobile-edit-preferred { display: inline-flex; }
+  .kp-preferred-modal { padding: 18px 14px; }
+  .kp-preferred-modal-heading h2 { font-size: 17px; }
+  .kp-preferred-option { min-height: 50px; font-size: 9px; }
+}
