@@ -94,7 +94,8 @@ export default function DashboardPage() {
   const [activeMobileTab, setActiveMobileTab] = useState("home");
   const [activitySearch, setActivitySearch] = useState("");
   const [pageSize, setPageSize] = useState("10");
-  const [quickServices, setQuickServices] = useState<QuickService[]>(fallbackQuickServices);\n  const [serviceCatalogueLoaded, setServiceCatalogueLoaded] = useState(false);
+  const [quickServices, setQuickServices] = useState<QuickService[]>(fallbackQuickServices);
+  const [serviceCatalogueLoaded, setServiceCatalogueLoaded] = useState(false);
   const [preferredServiceNames, setPreferredServiceNames] = useState<string[]>([]);
   const [preferencesLoaded, setPreferencesLoaded] = useState(false);
   const [editingPreferredServices, setEditingPreferredServices] = useState(false);
