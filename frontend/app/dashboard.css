@@ -2969,3 +2969,85 @@
   .kp-preferred-section-heading h3 { font-size:11px; }
   .kp-preferred-option { min-height:46px; }
 }
+
+
+/* Android-style Quick Settings tile editor: exactly eight dashboard positions. */
+.kp-preferred-dashboard-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9px;
+  max-height: none;
+  overflow: visible;
+  padding: 2px 2px 4px;
+}
+.kp-preferred-dashboard-grid .kp-preferred-option {
+  position: relative;
+  min-height: 82px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 10px 6px 8px;
+  text-align: center;
+  border-radius: 12px;
+  background: var(--kp-surface-2);
+}
+.kp-preferred-dashboard-grid .kp-preferred-option-icon {
+  width: 34px;
+  height: 34px;
+  flex-basis: 34px;
+  border-radius: 10px;
+}
+.kp-preferred-dashboard-grid .kp-preferred-option-copy {
+  width: 100%;
+  align-items: center;
+  gap: 2px;
+}
+.kp-preferred-dashboard-grid .kp-preferred-option-copy strong {
+  max-width: 100%;
+  font-size: 9px;
+  text-align: center;
+}
+.kp-preferred-dashboard-grid .kp-preferred-option-copy small { font-size: 7px; }
+.kp-preferred-option-remove,
+.kp-preferred-option-add {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 21px;
+  height: 21px;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  border: 1px solid var(--kp-border);
+  border-radius: 7px;
+  background: var(--kp-surface);
+  color: var(--kp-accent);
+}
+.kp-preferred-dashboard-grid .kp-preferred-option:disabled .kp-preferred-option-remove {
+  color: var(--kp-muted);
+  background: var(--kp-surface-2);
+}
+.kp-preferred-add-section { margin-top: 16px; }
+.kp-preferred-explore-grid {
+  max-height: min(28vh, 250px);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.kp-preferred-explore-grid .kp-preferred-option {
+  min-height: 55px;
+  padding: 7px 30px 7px 8px;
+}
+.kp-preferred-explore-grid .kp-preferred-option:disabled {
+  opacity: .42;
+  cursor: not-allowed;
+}
+.kp-preferred-explore-grid .kp-preferred-option:disabled .kp-preferred-option-add { opacity: .45; }
+@media (max-width: 600px) {
+  .kp-preferred-dashboard-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  .kp-preferred-dashboard-grid .kp-preferred-option { min-height: 72px; padding: 8px 3px 7px; }
+  .kp-preferred-dashboard-grid .kp-preferred-option-icon { width: 29px; height: 29px; flex-basis: 29px; }
+  .kp-preferred-dashboard-grid .kp-preferred-option-copy strong { font-size: 8px; }
+  .kp-preferred-dashboard-grid .kp-preferred-option-remove { width: 19px; height: 19px; top: 3px; right: 3px; }
+  .kp-preferred-explore-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-height: 25vh; }
+}
