@@ -813,15 +813,15 @@ useEffect(() => {
                 <div className="kp-preferred-modal-heading">
                   <div>
                     <span>PERSONALISE YOUR DASHBOARD</span>
-                    <h2 id="kp-preferred-title">Manage your shortcuts</h2>
-                    <p>Arrange your dashboard like Android Quick Settings. Remove a tile, then add its replacement.</p>
+                    <h2 id="kp-preferred-title">Manage your services</h2>
+                    
                   </div>
                   <button type="button" aria-label="Close" onClick={() => setEditingPreferredServices(false)}><X size={18} /></button>
                 </div>
 
                 <div className="kp-preferred-section">
                   <div className="kp-preferred-section-heading">
-                    <div><h3>Icons in dashboard</h3><p>Your seven chosen shortcuts and permanent More Services tile.</p></div>
+                    <div><h3>Services in dashboard</h3><p className="kp-preferred-warning">You must keep exactly 8 services in your dashboard.</p></div>
                     <span>{draftPreferredServiceNames.length} / 8</span>
                   </div>
                   <div className="kp-preferred-options kp-preferred-dashboard-grid">
