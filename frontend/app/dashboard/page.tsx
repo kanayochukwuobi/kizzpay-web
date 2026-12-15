@@ -41,6 +41,7 @@ import {
   ShieldCheck,
   Sparkles,
   ArrowRight,
+  Pencil,
   X,
 } from "lucide-react";
 
@@ -712,7 +713,7 @@ useEffect(() => {
                   <p>Your favourite services, ready when you need them.</p>
                 </div>
                 <div className="kp-quick-heading-actions">
-                  <button type="button" className="kp-edit-preferred" onClick={() => setEditingPreferredServices(true)}>Edit services</button>
+                  <button type="button" className="kp-edit-preferred" onClick={() => setEditingPreferredServices(true)}><Pencil size={12} strokeWidth={2.1} /><span>Edit</span></button>
                   <Link href="/dashboard/services" className="kp-view-all-services">All services <ArrowRight size={15} /></Link>
                 </div>
               </div>
@@ -764,7 +765,7 @@ useEffect(() => {
           <section className="kp-mobile-services" id="services">
             <div className="kp-mobile-section-heading">
               <div><h2>Quick Services</h2><p>Your preferred shortcuts</p></div>
-              <button type="button" className="kp-edit-preferred kp-mobile-edit-preferred" onClick={() => setEditingPreferredServices(true)}>Edit</button>
+              <button type="button" className="kp-edit-preferred kp-mobile-edit-preferred" onClick={() => setEditingPreferredServices(true)}><Pencil size={12} strokeWidth={2.1} /><span>Edit</span></button>
             </div>
 
             <div className="kp-mobile-service-grid">
