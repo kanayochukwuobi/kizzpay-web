@@ -881,7 +881,7 @@ useEffect(() => {
 
                 <section className="kp-preferred-section kp-preferred-add-section" aria-labelledby="kp-other-services-title">
                   <div className="kp-preferred-section-heading">
-                    <div><h3 id="kp-other-services-title">Others</h3></div>
+                    <div><h3 id="kp-other-services-title">Others</h3><p>Add a service here to replace one of your dashboard icons.</p></div>
                     <span>{allQuickServices.filter((service) => !draftPreferredServiceNames.includes(service.name) && service.name !== moreServicesShortcut.name).length} available</span>
                   </div>
                   <div className="kp-preferred-explore-grid">
@@ -916,6 +916,7 @@ useEffect(() => {
                 </section>
 
                 <footer className="kp-preferred-modal-footer">
+                  <span>8 dashboard icons · More Services is permanent</span>
                   <button type="button" onClick={savePreferredServices} disabled={draftPreferredServiceNames.length !== MIN_PREFERRED_SERVICES}>
                     Save changes
                   </button>
