@@ -42,6 +42,8 @@ import {
   Sparkles,
   ArrowRight,
   Pencil,
+  Lock,
+  Plus,
   X,
 } from "lucide-react";
 
@@ -326,8 +328,10 @@ useEffect(() => {
     setEditingPreferredServices(true);
   }
 
+  const mustHaveServiceNames = ["Airtime", "Mobile Data", moreServicesShortcut.name];
+
   function togglePreferredService(name: string) {
-    if (name === moreServicesShortcut.name) return;
+    if (mustHaveServiceNames.includes(name)) return;
     setDraftPreferredServiceNames((current) => current.includes(name)
       ? current.filter((item) => item !== name)
       : [...current.filter((item) => item !== moreServicesShortcut.name), name, moreServicesShortcut.name]);
@@ -798,19 +802,54 @@ useEffect(() => {
             <div className="kp-preferred-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setEditingPreferredServices(false); }}>
               <section className="kp-preferred-modal" role="dialog" aria-modal="true" aria-labelledby="kp-preferred-title">
                 <div className="kp-preferred-modal-heading">
-                  <div><span>PERSONALISE YOUR DASHBOARD</span><h2 id="kp-preferred-title">Your preferred services</h2><p>Choose the shortcuts you want on your dashboard. Keep at least 8 selected.</p></div>
-                  <button type="button" aria-label="Close" onClick={() => setEditingPreferredServices(false)}><X size={19} /></button>
+                  <div>
+                    <span>PERSONALISE YOUR DASHBOARD</span>
+                    <h2 id="kp-preferred-title">Manage your shortcuts</h2>
+                    <p>Choose what appears in Quick Services. Your essential shortcuts stay pinned.</p>
+                  </div>
+                  <button type="button" aria-label="Close" onClick={() => setEditingPreferredServices(false)}><X size={18} /></button>
                 </div>
-                <div className="kp-preferred-options">
-                  {allQuickServices.map((service) => {
-                    const Icon = service.icon;
-                    const checked = draftPreferredServiceNames.includes(service.name);
-                    return <button type="button" key={service.name} className={`kp-preferred-option ${checked ? "selected" : ""}`} aria-pressed={checked} onClick={() => togglePreferredService(service.name)} disabled={service.name === moreServicesShortcut.name}>
-                      <span className="kp-preferred-option-icon"><Icon size={19} /></span><span>{service.name}</span><span className="kp-preferred-option-check">{checked ? <CheckCircle2 size={18} /> : null}</span>
-                    </button>;
-                  })}
+
+                <div className="kp-preferred-section">
+                  <div className="kp-preferred-section-heading">
+                    <div><h3>On your dashboard</h3><p>These are your current Quick Services shortcuts.</p></div>
+                    <span>{draftPreferredServiceNames.length} selected</span>
+                  </div>
+                  <div className="kp-preferred-options">
+                    {allQuickServices.filter((service) => draftPreferredServiceNames.includes(service.name)).map((service) => {
+                      const Icon = service.icon;
+                      const pinned = mustHaveServiceNames.includes(service.name);
+                      return <button type="button" key={service.id} className="kp-preferred-option selected" aria-pressed="true" onClick={() => togglePreferredService(service.name)} disabled={pinned}>
+                        <span className="kp-preferred-option-icon"><Icon size={17} /></span>
+                        <span className="kp-preferred-option-copy"><strong>{service.name}</strong>{pinned ? <small>Essential</small> : null}</span>
+                        <span className="kp-preferred-option-check">{pinned ? <Lock size={15} /> : <CheckCircle2 size={18} />}</span>
+                      </button>;
+                    })}
+                  </div>
                 </div>
-                <div className="kp-preferred-modal-footer"><span>{draftPreferredServiceNames.length} selected · minimum 8 · More Services stays on your dashboard</span><button type="button" onClick={savePreferredServices} disabled={draftPreferredServiceNames.length < MIN_PREFERRED_SERVICES}>Done</button></div>
+
+                <div className="kp-preferred-section kp-preferred-add-section">
+                  <div className="kp-preferred-section-heading">
+                    <div><h3>Explore more services</h3><p>Add a service to your dashboard shortcuts.</p></div>
+                    <span>{allQuickServices.filter((service) => !draftPreferredServiceNames.includes(service.name) && service.name !== moreServicesShortcut.name).length} available</span>
+                  </div>
+                  <div className="kp-preferred-options">
+                    {allQuickServices.filter((service) => !draftPreferredServiceNames.includes(service.name) && service.name !== moreServicesShortcut.name).map((service) => {
+                      const Icon = service.icon;
+                      return <button type="button" key={service.id} className="kp-preferred-option kp-preferred-option-available" aria-pressed="false" onClick={() => togglePreferredService(service.name)}>
+                        <span className="kp-preferred-option-icon"><Icon size={17} /></span>
+                        <span className="kp-preferred-option-copy"><strong>{service.name}</strong><small>{service.status === "active" ? "Available" : service.status === "coming_soon" ? "Coming soon" : "Currently unavailable"}</small></span>
+                        <span className="kp-preferred-option-add"><Plus size={16} /></span>
+                      </button>;
+                    })}
+                    {allQuickServices.filter((service) => !draftPreferredServiceNames.includes(service.name) && service.name !== moreServicesShortcut.name).length === 0 && <p className="kp-preferred-empty">All available services are already on your dashboard.</p>}
+                  </div>
+                </div>
+
+                <div className="kp-preferred-modal-footer">
+                  <span>Minimum 8 shortcuts · Essential services stay pinned</span>
+                  <button type="button" onClick={savePreferredServices} disabled={draftPreferredServiceNames.length < MIN_PREFERRED_SERVICES}>Save changes</button>
+                </div>
               </section>
             </div>
           )}
