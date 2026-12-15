@@ -786,7 +786,7 @@ useEffect(() => {
           <section className="kp-mobile-services" id="services">
             <div className="kp-mobile-section-heading">
               <div><h2>Quick Services</h2><p>Your preferred shortcuts</p></div>
-              <button type="button" className="kp-edit-preferred kp-mobile-edit-preferred" onClick={() => setEditingPreferredServices(true)}><Pencil size={12} strokeWidth={2.1} /><span>Edit</span></button>
+              <button type="button" className="kp-edit-preferred kp-mobile-edit-preferred" onClick={openPreferredServicesEditor}><Pencil size={12} strokeWidth={2.1} /><span>Edit</span></button>
             </div>
 
             <div className="kp-mobile-service-grid">
