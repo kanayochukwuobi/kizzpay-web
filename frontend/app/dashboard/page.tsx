@@ -155,7 +155,6 @@ export default function DashboardPage() {
 
   const allQuickServices = [...quickServices, moreServicesShortcut];
   const preferredServices = allQuickServices.filter((service) => preferredServiceNames.includes(service.name));
-  const selectedShortcutCount = preferredServices.length;
 
   useEffect(() => {
     setEmailVerified(!!user?.emailVerified);
