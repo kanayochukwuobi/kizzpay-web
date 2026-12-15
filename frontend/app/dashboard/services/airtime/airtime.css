@@ -592,3 +592,33 @@
   .kp-airtime-card,.kp-airtime-summary-card { padding: 20px; }
   .kp-airtime-network-logo { width: 64px; }
 }
+
+
+/* Order summary fallback styling for narrow screens; the desktop workspace rules enhance it above. */
+.kp-airtime-page-intro { display: none; }
+.kp-airtime-summary-card {
+  margin-top: 15px;
+  padding: 17px;
+  border: 1px solid #e7edf6;
+  border-radius: 16px;
+  background: var(--air-card);
+  color: var(--air-ink);
+}
+.kp-airtime-summary-top { display: flex; align-items: center; gap: 11px; margin-bottom: 15px; }
+.kp-airtime-summary-icon { width: 39px; height: 39px; display: grid; place-items: center; border-radius: 11px; background: #edf3ff; color: #1754c6; }
+.kp-airtime-summary-kicker { color: #6480aa; font-size: 8px; font-weight: 850; letter-spacing: 1.1px; }
+.kp-airtime-summary-top h2 { margin: 3px 0 0; color: var(--air-ink); font: 800 15px Manrope,sans-serif; }
+.kp-airtime-summary-line { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid #edf0f6; }
+.kp-airtime-summary-line span { color: var(--air-muted); font-size: 10px; }
+.kp-airtime-summary-line strong { max-width: 60%; overflow-wrap: anywhere; color: var(--air-ink); font-size: 10px; text-align: right; }
+.kp-airtime-summary-total { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 15px 0 2px; }
+.kp-airtime-summary-total span { color: var(--air-ink); font-size: 11px; font-weight: 750; }
+.kp-airtime-summary-total strong { color: #1754c6; font: 850 18px Manrope,sans-serif; }
+.kp-airtime-summary-card .kp-airtime-buy { min-height: 49px; margin-top: 14px; border-radius: 11px; font-size: 13px; }
+.kp-airtime-secure-note { display: flex; align-items: flex-start; gap: 8px; margin-top: 16px; padding: 10px; border-radius: 9px; background: #f5f8fd; color: #71809a; font-size: 9px; line-height: 1.5; }
+.kp-airtime-secure-note svg { flex: 0 0 auto; }
+.kp-airtime-page[data-theme="dark"] .kp-airtime-summary-card { border-color: #263958; }
+.kp-airtime-page[data-theme="dark"] .kp-airtime-summary-line { border-color: #263958; }
+.kp-airtime-page[data-theme="dark"] .kp-airtime-summary-total strong { color: #9fc0ff; }
+.kp-airtime-page[data-theme="dark"] .kp-airtime-secure-note { background: #172943; color: #a4b0c7; }
+@media (min-width: 761px) { .kp-airtime-page-intro { display: flex; } }
