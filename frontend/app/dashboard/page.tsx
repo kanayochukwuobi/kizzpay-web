@@ -813,7 +813,7 @@ useEffect(() => {
                 <div className="kp-preferred-modal-heading">
                   <div>
                     <span>PERSONALISE YOUR DASHBOARD</span>
-                    <h2 id="kp-preferred-title">Manage your services</h2>
+                    <h2 id="kp-preferred-title">Personalize your dashboard</h2>
                     
                   </div>
                   <button type="button" aria-label="Close" onClick={() => setEditingPreferredServices(false)}><X size={18} /></button>
