@@ -98,6 +98,7 @@ export default function DashboardPage() {
   const [preferredServiceNames, setPreferredServiceNames] = useState<string[]>([]);
   const [preferencesLoaded, setPreferencesLoaded] = useState(false);
   const [editingPreferredServices, setEditingPreferredServices] = useState(false);
+  const [draftPreferredServiceNames, setDraftPreferredServiceNames] = useState<string[]>([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -320,15 +321,22 @@ useEffect(() => {
     setTheme((current) => current === "dark" ? "light" : "dark");
   }
 
+  function openPreferredServicesEditor() {
+    setDraftPreferredServiceNames(preferredServiceNames);
+    setEditingPreferredServices(true);
+  }
+
   function togglePreferredService(name: string) {
     if (name === moreServicesShortcut.name) return;
-    setPreferredServiceNames((current) => {
-      if (current.includes(name)) {
-        if (current.length <= MIN_PREFERRED_SERVICES) return current;
-        return current.filter((item) => item !== name);
-      }
-      return [...current.filter((item) => item !== moreServicesShortcut.name), name, moreServicesShortcut.name];
-    });
+    setDraftPreferredServiceNames((current) => current.includes(name)
+      ? current.filter((item) => item !== name)
+      : [...current.filter((item) => item !== moreServicesShortcut.name), name, moreServicesShortcut.name]);
+  }
+
+  function savePreferredServices() {
+    if (draftPreferredServiceNames.length < MIN_PREFERRED_SERVICES) return;
+    setPreferredServiceNames(draftPreferredServiceNames);
+    setEditingPreferredServices(false);
   }
 
   if (loading || !user) {
@@ -713,7 +721,7 @@ useEffect(() => {
                   <p>Your favourite services, ready when you need them.</p>
                 </div>
                 <div className="kp-quick-heading-actions">
-                  <button type="button" className="kp-edit-preferred" onClick={() => setEditingPreferredServices(true)}><Pencil size={12} strokeWidth={2.1} /><span>Edit</span></button>
+                  <button type="button" className="kp-edit-preferred" onClick={openPreferredServicesEditor}><Pencil size={12} strokeWidth={2.1} /><span>Edit</span></button>
                   <Link href="/dashboard/services" className="kp-view-all-services">All services <ArrowRight size={15} /></Link>
                 </div>
               </div>
@@ -796,13 +804,13 @@ useEffect(() => {
                 <div className="kp-preferred-options">
                   {allQuickServices.map((service) => {
                     const Icon = service.icon;
-                    const checked = preferredServiceNames.includes(service.name);
-                    return <button type="button" key={service.name} className={`kp-preferred-option ${checked ? "selected" : ""}`} aria-pressed={checked} onClick={() => togglePreferredService(service.name)} disabled={service.name === moreServicesShortcut.name || (checked && selectedShortcutCount <= MIN_PREFERRED_SERVICES)}>
+                    const checked = draftPreferredServiceNames.includes(service.name);
+                    return <button type="button" key={service.name} className={`kp-preferred-option ${checked ? "selected" : ""}`} aria-pressed={checked} onClick={() => togglePreferredService(service.name)} disabled={service.name === moreServicesShortcut.name}>
                       <span className="kp-preferred-option-icon"><Icon size={19} /></span><span>{service.name}</span><span className="kp-preferred-option-check">{checked ? <CheckCircle2 size={18} /> : null}</span>
                     </button>;
                   })}
                 </div>
-                <div className="kp-preferred-modal-footer"><span>{selectedShortcutCount} selected · minimum 8 · More Services is fixed</span><button type="button" onClick={() => setEditingPreferredServices(false)}>Done</button></div>
+                <div className="kp-preferred-modal-footer"><span>{draftPreferredServiceNames.length} selected · minimum 8 · More Services stays on your dashboard</span><button type="button" onClick={savePreferredServices} disabled={draftPreferredServiceNames.length < MIN_PREFERRED_SERVICES}>Done</button></div>
               </section>
             </div>
           )}
