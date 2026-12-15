@@ -796,7 +796,8 @@ useEffect(() => {
                 <div className="kp-preferred-options">
                   {allQuickServices.map((service) => {
                     const Icon = service.icon;
-                    const checked = preferredServiceNames.includes(service.name);\n                    return <button type="button" key={service.name} className={`kp-preferred-option ${checked ? "selected" : ""}`} aria-pressed={checked} onClick={() => togglePreferredService(service.name)} disabled={service.name === moreServicesShortcut.name || (checked && selectedShortcutCount <= MIN_PREFERRED_SERVICES)}>
+                    const checked = preferredServiceNames.includes(service.name);
+                    return <button type="button" key={service.name} className={`kp-preferred-option ${checked ? "selected" : ""}`} aria-pressed={checked} onClick={() => togglePreferredService(service.name)} disabled={service.name === moreServicesShortcut.name || (checked && selectedShortcutCount <= MIN_PREFERRED_SERVICES)}>
                       <span className="kp-preferred-option-icon"><Icon size={19} /></span><span>{service.name}</span><span className="kp-preferred-option-check">{checked ? <CheckCircle2 size={18} /> : null}</span>
                     </button>;
                   })}
