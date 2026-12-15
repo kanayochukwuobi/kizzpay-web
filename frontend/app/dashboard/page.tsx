@@ -93,7 +93,7 @@ export default function DashboardPage() {
   const [activeMobileTab, setActiveMobileTab] = useState("home");
   const [activitySearch, setActivitySearch] = useState("");
   const [pageSize, setPageSize] = useState("10");
-  const [quickServices, setQuickServices] = useState<QuickService[]>(fallbackQuickServices);
+  const [quickServices, setQuickServices] = useState<QuickService[]>(fallbackQuickServices);\n  const [serviceCatalogueLoaded, setServiceCatalogueLoaded] = useState(false);
   const [preferredServiceNames, setPreferredServiceNames] = useState<string[]>([]);
   const [preferencesLoaded, setPreferencesLoaded] = useState(false);
   const [editingPreferredServices, setEditingPreferredServices] = useState(false);
@@ -128,7 +128,7 @@ export default function DashboardPage() {
   }, []);
 
   useEffect(() => {
-    if (!quickServices.length || preferencesLoaded) return;
+    if (!serviceCatalogueLoaded || !quickServices.length || preferencesLoaded) return;
     try {
       const saved = localStorage.getItem("kizzpay-preferred-services");
       const parsed = saved ? JSON.parse(saved) : [];
@@ -143,7 +143,7 @@ export default function DashboardPage() {
     } finally {
       setPreferencesLoaded(true);
     }
-  }, [quickServices, preferencesLoaded]);
+  }, [quickServices, preferencesLoaded, serviceCatalogueLoaded]);
 
   useEffect(() => {
     if (preferencesLoaded) localStorage.setItem("kizzpay-preferred-services", JSON.stringify(preferredServiceNames));
