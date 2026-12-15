@@ -746,7 +746,7 @@ useEffect(() => {
                   <button type="button" aria-label="Close" onClick={() => setEditingPreferredServices(false)}><X size={19} /></button>
                 </div>
                 <div className="kp-preferred-options">
-                  {availableQuickServices.filter((service) => service.name !== "More Services").map((service) => {
+                  {availableQuickServices.map((service) => {
                     const Icon = service.icon;
                     const checked = preferredServiceNames.includes(service.name);
                     return <button type="button" key={service.name} className={`kp-preferred-option ${checked ? "selected" : ""}`} aria-pressed={checked} onClick={() => togglePreferredService(service.name)}>
