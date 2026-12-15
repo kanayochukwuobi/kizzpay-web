@@ -47,17 +47,21 @@ import {
 import { auth, db } from "@/lib/firebase";
 import { useAuth } from "@/components/AuthProvider";
 
-const availableQuickServices: { name: string; icon: typeof Smartphone; href: string }[] = [
-  { name: "Airtime", icon: Smartphone, href: "/dashboard/services/airtime" },
-  { name: "Data", icon: Globe, href: "/dashboard/services/data" },
-  { name: "Electricity", icon: Zap, href: "/dashboard/services/unavailable?name=Electricity&status=coming_soon" },
-  { name: "Cable TV", icon: Tv, href: "/dashboard/services/unavailable?name=Cable%20TV&status=coming_soon" },
-  { name: "Foreign Numbers", icon: Phone, href: "/dashboard/services/unavailable?name=Foreign%20Numbers&status=coming_soon" },
-  { name: "Gift Cards", icon: Gift, href: "/dashboard/services/unavailable?name=Gift%20Cards&status=coming_soon" },
-  { name: "Games", icon: Gamepad2, href: "/dashboard/services/unavailable?name=Games&status=coming_soon" },
-  { name: "More Services", icon: Grid3X3, href: "/dashboard/services" },
+type QuickService = { id: string; name: string; icon: typeof Smartphone; href: string; status: "active" | "coming_soon" | "disabled" };
+const moreServicesShortcut: QuickService = { id: "more-services", name: "More Services", icon: Grid3X3, href: "/dashboard/services", status: "active" };
+const fallbackQuickServices: QuickService[] = [
+  { id: "airtime", name: "Airtime", icon: Smartphone, href: "/dashboard/services/airtime", status: "active" },
+  { id: "data", name: "Mobile Data", icon: Globe, href: "/dashboard/services/data", status: "active" },
+  { id: "electricity", name: "Electricity", icon: Zap, href: "/dashboard/services/unavailable?name=Electricity&status=coming_soon", status: "coming_soon" },
+  { id: "cable-tv", name: "Cable TV", icon: Tv, href: "/dashboard/services/unavailable?name=Cable%20TV&status=coming_soon", status: "coming_soon" },
+  { id: "foreign-numbers", name: "Foreign Numbers", icon: Phone, href: "/dashboard/services/unavailable?name=Foreign%20Numbers&status=coming_soon", status: "coming_soon" },
+  { id: "gift-cards", name: "Gift Cards", icon: Gift, href: "/dashboard/services/unavailable?name=Gift%20Cards&status=coming_soon", status: "coming_soon" },
+  { id: "games", name: "Games", icon: Gamepad2, href: "/dashboard/services/unavailable?name=Games&status=coming_soon", status: "coming_soon" },
 ];
-const defaultPreferredServices = availableQuickServices.map((service) => service.name);
+const quickServiceIconMap: Record<string, typeof Smartphone> = {
+  Smartphone, Wifi, Zap, Tv, Globe, Gift, Users, Gamepad2, Phone, Grid3X3,
+};
+const MIN_PREFERRED_SERVICES = 8;
 
 type Promotion = {
   id: string;
@@ -89,29 +93,65 @@ export default function DashboardPage() {
   const [activeMobileTab, setActiveMobileTab] = useState("home");
   const [activitySearch, setActivitySearch] = useState("");
   const [pageSize, setPageSize] = useState("10");
-  const [preferredServiceNames, setPreferredServiceNames] = useState<string[]>(defaultPreferredServices);
+  const [quickServices, setQuickServices] = useState<QuickService[]>(fallbackQuickServices);
+  const [preferredServiceNames, setPreferredServiceNames] = useState<string[]>([]);
+  const [preferencesLoaded, setPreferencesLoaded] = useState(false);
   const [editingPreferredServices, setEditingPreferredServices] = useState(false);
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem("kizzpay-preferred-services");
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) {
-          const valid = parsed.filter((name): name is string => availableQuickServices.some((service) => service.name === name));
-          if (valid.length) setPreferredServiceNames(valid);
-        }
+    let cancelled = false;
+    async function loadQuickServices() {
+      try {
+        const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+        const response = await fetch(`${apiBase}/api/services`, { cache: "no-store" });
+        if (!response.ok) throw new Error("Unable to load service catalogue");
+        const data = await response.json();
+        const services = (Array.isArray(data.services) ? data.services : [])
+          .filter((item: any) => item && typeof item.name === "string" && ["active", "coming_soon", "disabled"].includes(item.status))
+          .map((item: any): QuickService => {
+            const status = item.status as QuickService["status"];
+            const encodedName = encodeURIComponent(item.name);
+            const href = status !== "active"
+              ? `/dashboard/services/unavailable?name=${encodedName}&status=${status}`
+              : item.name === "Airtime" ? "/dashboard/services/airtime"
+              : item.name === "Mobile Data" || item.name === "Data" ? "/dashboard/services/data"
+              : `/dashboard/services/unavailable?name=${encodedName}&status=coming_soon`;
+            return { id: String(item.id || item.name), name: item.name, icon: quickServiceIconMap[item.icon] || Smartphone, href, status };
+          });
+        if (!cancelled && services.length) setQuickServices(services);
+      } catch (error) {
+        console.warn("Dashboard services could not be loaded; using fallback shortcuts:", error);
       }
-    } catch {
-      // Keep the default shortcuts if saved preferences cannot be read.
     }
+    loadQuickServices();
+    return () => { cancelled = true; };
   }, []);
 
   useEffect(() => {
-    localStorage.setItem("kizzpay-preferred-services", JSON.stringify(preferredServiceNames));
-  }, [preferredServiceNames]);
+    if (!quickServices.length || preferencesLoaded) return;
+    try {
+      const saved = localStorage.getItem("kizzpay-preferred-services");
+      const parsed = saved ? JSON.parse(saved) : [];
+      const valid = Array.isArray(parsed)
+        ? parsed.filter((name): name is string => typeof name === "string" && quickServices.some((service) => service.name === name))
+        : [];
+      const defaults = quickServices.filter((service) => service.status !== "disabled").slice(0, MIN_PREFERRED_SERVICES - 1).map((service) => service.name);
+      const chosen = valid.length >= MIN_PREFERRED_SERVICES - 1 ? valid : defaults;
+      setPreferredServiceNames(Array.from(new Set([...chosen, moreServicesShortcut.name])));
+    } catch {
+      setPreferredServiceNames([...quickServices.slice(0, MIN_PREFERRED_SERVICES - 1).map((service) => service.name), moreServicesShortcut.name]);
+    } finally {
+      setPreferencesLoaded(true);
+    }
+  }, [quickServices, preferencesLoaded]);
 
-  const preferredServices = availableQuickServices.filter((service) => preferredServiceNames.includes(service.name));
+  useEffect(() => {
+    if (preferencesLoaded) localStorage.setItem("kizzpay-preferred-services", JSON.stringify(preferredServiceNames));
+  }, [preferredServiceNames, preferencesLoaded]);
+
+  const allQuickServices = [...quickServices, moreServicesShortcut];
+  const preferredServices = allQuickServices.filter((service) => preferredServiceNames.includes(service.name));
+  const selectedShortcutCount = preferredServices.length;
 
   useEffect(() => {
     setEmailVerified(!!user?.emailVerified);
@@ -278,9 +318,14 @@ useEffect(() => {
   }
 
   function togglePreferredService(name: string) {
-    setPreferredServiceNames((current) => current.includes(name)
-      ? current.filter((item) => item !== name)
-      : current.length < 8 ? [...current, name] : current);
+    if (name === moreServicesShortcut.name) return;
+    setPreferredServiceNames((current) => {
+      if (current.includes(name)) {
+        if (current.length <= MIN_PREFERRED_SERVICES) return current;
+        return current.filter((item) => item !== name);
+      }
+      return [...current.filter((item) => item !== moreServicesShortcut.name), name, moreServicesShortcut.name];
+    });
   }
 
   if (loading || !user) {
@@ -665,7 +710,7 @@ useEffect(() => {
                   <p>Your favourite services, ready when you need them.</p>
                 </div>
                 <div className="kp-quick-heading-actions">
-                  <button type="button" className="kp-edit-preferred" onClick={() => setEditingPreferredServices(true)}>Edit <Settings size={14} /></button>
+                  <button type="button" className="kp-edit-preferred" onClick={() => setEditingPreferredServices(true)}>Edit services</button>
                   <Link href="/dashboard/services" className="kp-view-all-services">All services <ArrowRight size={15} /></Link>
                 </div>
               </div>
@@ -717,7 +762,7 @@ useEffect(() => {
           <section className="kp-mobile-services" id="services">
             <div className="kp-mobile-section-heading">
               <div><h2>Quick Services</h2><p>Your preferred shortcuts</p></div>
-              <button type="button" className="kp-edit-preferred kp-mobile-edit-preferred" onClick={() => setEditingPreferredServices(true)}>Edit <Settings size={14} /></button>
+              <button type="button" className="kp-edit-preferred kp-mobile-edit-preferred" onClick={() => setEditingPreferredServices(true)}>Edit</button>
             </div>
 
             <div className="kp-mobile-service-grid">
@@ -742,19 +787,19 @@ useEffect(() => {
             <div className="kp-preferred-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setEditingPreferredServices(false); }}>
               <section className="kp-preferred-modal" role="dialog" aria-modal="true" aria-labelledby="kp-preferred-title">
                 <div className="kp-preferred-modal-heading">
-                  <div><span>PERSONALISE YOUR DASHBOARD</span><h2 id="kp-preferred-title">Your preferred services</h2><p>Choose up to 8 shortcuts to show on your dashboard.</p></div>
+                  <div><span>PERSONALISE YOUR DASHBOARD</span><h2 id="kp-preferred-title">Your preferred services</h2><p>Choose the shortcuts you want on your dashboard. Keep at least 8 selected.</p></div>
                   <button type="button" aria-label="Close" onClick={() => setEditingPreferredServices(false)}><X size={19} /></button>
                 </div>
                 <div className="kp-preferred-options">
-                  {availableQuickServices.map((service) => {
+                  {allQuickServices.map((service) => {
                     const Icon = service.icon;
-                    const checked = preferredServiceNames.includes(service.name);
-                    return <button type="button" key={service.name} className={`kp-preferred-option ${checked ? "selected" : ""}`} aria-pressed={checked} onClick={() => togglePreferredService(service.name)}>
+                    const checked = preferredServiceNames.includes(service.name);\n                    const locked = service.name === moreServicesShortcut.name || (checked && selectedShortcutCount <= MIN_PREFERRED_SERVICES);
+                    return <button type="button" key={service.name} className={`kp-preferred-option ${checked ? "selected" : ""}`} aria-pressed={checked} onClick={() => togglePreferredService(service.name)} disabled={service.name === moreServicesShortcut.name || (checked && selectedShortcutCount <= MIN_PREFERRED_SERVICES)}>
                       <span className="kp-preferred-option-icon"><Icon size={19} /></span><span>{service.name}</span><span className="kp-preferred-option-check">{checked ? <CheckCircle2 size={18} /> : null}</span>
                     </button>;
                   })}
                 </div>
-                <div className="kp-preferred-modal-footer"><span>{preferredServiceNames.length} of 8 selected</span><button type="button" onClick={() => setEditingPreferredServices(false)}>Done</button></div>
+                <div className="kp-preferred-modal-footer"><span>{selectedShortcutCount} selected · minimum 8 · More Services is fixed</span><button type="button" onClick={() => setEditingPreferredServices(false)}>Done</button></div>
               </section>
             </div>
           )}
