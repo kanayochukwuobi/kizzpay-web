@@ -2922,3 +2922,17 @@
   .kp-preferred-modal-heading h2 { font-size: 17px; }
   .kp-preferred-option { min-height: 50px; font-size: 9px; }
 }
+
+.kp-preferred-modal-footer > button:disabled {
+  opacity: .42;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+.kp-preferred-option:disabled {
+  opacity: .78;
+  cursor: default;
+}
+.kp-preferred-option:disabled.selected {
+  border-color: var(--kp-accent);
+  background: var(--kp-soft);
+}
