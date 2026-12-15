@@ -622,3 +622,21 @@
 .kp-airtime-page[data-theme="dark"] .kp-airtime-summary-total strong { color: #9fc0ff; }
 .kp-airtime-page[data-theme="dark"] .kp-airtime-secure-note { background: #172943; color: #a4b0c7; }
 @media (min-width: 761px) { .kp-airtime-page-intro { display: flex; } }
+
+
+/* Keep the field container as the only visible input border. */
+.kp-airtime-field input,
+.kp-airtime-field input:focus,
+.kp-airtime-field input:focus-visible {
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+}
+.kp-airtime-field:focus-within {
+  border-color: #82a9ed;
+  box-shadow: 0 0 0 3px rgba(37,105,226,.09);
+}
+.kp-airtime-page[data-theme="dark"] .kp-airtime-field:focus-within {
+  border-color: #5792ff;
+}
