@@ -2940,8 +2940,8 @@
 
 /* Two-tier preferred shortcuts manager */
 .kp-preferred-modal { width:min(100%,700px); max-height:min(86vh,790px); display:flex; flex-direction:column; }
-.kp-preferred-modal-heading { flex:0 0 auto; margin-bottom:17px; }
-.kp-preferred-section { min-height:0; margin-top:8px; }
+.kp-preferred-modal-heading { flex:0 0 auto; margin-bottom:3px; }
+.kp-preferred-section { min-height:0; margin-top:0; }
 .kp-preferred-section-heading { display:flex; align-items:flex-end; justify-content:space-between; gap:14px; margin:0 0 10px; }
 .kp-preferred-section-heading h3 { margin:0; color:var(--kp-text); font-size:12px; font-weight:850; letter-spacing:-.1px; }
 .kp-preferred-section-heading p { margin:3px 0 0; color:var(--kp-muted); font-size:10px; }
