@@ -661,7 +661,7 @@ useEffect(() => {
             <div className="kp-panel kp-quick-panel">
               <div className="kp-panel-heading">
                 <div>
-                  <div><h2>Quick Services</h2><p>Your preferred shortcuts</p></div><button type="button" className="kp-edit-preferred kp-mobile-edit-preferred" onClick={() => setEditingPreferredServices(true)}>Edit <Settings size={14} /></button>
+                  <h2>Quick Services</h2>
                   <p>Your favourite services, ready when you need them.</p>
                 </div>
                 <div className="kp-quick-heading-actions">
@@ -716,7 +716,8 @@ useEffect(() => {
           {/* MOBILE QUICK SERVICES */}
           <section className="kp-mobile-services" id="services">
             <div className="kp-mobile-section-heading">
-              <h2>Quick Services</h2>
+              <div><h2>Quick Services</h2><p>Your preferred shortcuts</p></div>
+              <button type="button" className="kp-edit-preferred kp-mobile-edit-preferred" onClick={() => setEditingPreferredServices(true)}>Edit <Settings size={14} /></button>
             </div>
 
             <div className="kp-mobile-service-grid">
