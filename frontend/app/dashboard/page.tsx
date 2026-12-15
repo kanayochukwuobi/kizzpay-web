@@ -812,9 +812,8 @@ useEffect(() => {
               <section className="kp-preferred-modal" role="dialog" aria-modal="true" aria-labelledby="kp-preferred-title">
                 <div className="kp-preferred-modal-heading">
                   <div>
-                    <span>PERSONALISE YOUR DASHBOARD</span>
-                    <h2 id="kp-preferred-title">Personalize your dashboard</h2>
-                    
+                    <span id="kp-preferred-title">PERSONALISE YOUR DASHBOARD</span>
+
                   </div>
                   <button type="button" aria-label="Close" onClick={() => setEditingPreferredServices(false)}><X size={18} /></button>
                 </div>
