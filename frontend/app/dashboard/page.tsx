@@ -115,12 +115,14 @@ export default function DashboardPage() {
               ? `/dashboard/services/unavailable?name=${encodedName}&status=${status}`
               : item.name === "Airtime" ? "/dashboard/services/airtime"
               : item.name === "Mobile Data" || item.name === "Data" ? "/dashboard/services/data"
-              : `/dashboard/services/unavailable?name=${encodedName}&status=coming_soon`;
+              : "/dashboard/services";
             return { id: String(item.id || item.name), name: item.name, icon: quickServiceIconMap[item.icon] || Smartphone, href, status };
           });
         if (!cancelled && services.length) setQuickServices(services);
       } catch (error) {
         console.warn("Dashboard services could not be loaded; using fallback shortcuts:", error);
+      } finally {
+        if (!cancelled) setServiceCatalogueLoaded(true);
       }
     }
     loadQuickServices();
@@ -793,8 +795,7 @@ useEffect(() => {
                 <div className="kp-preferred-options">
                   {allQuickServices.map((service) => {
                     const Icon = service.icon;
-                    const checked = preferredServiceNames.includes(service.name);\n                    const locked = service.name === moreServicesShortcut.name || (checked && selectedShortcutCount <= MIN_PREFERRED_SERVICES);
-                    return <button type="button" key={service.name} className={`kp-preferred-option ${checked ? "selected" : ""}`} aria-pressed={checked} onClick={() => togglePreferredService(service.name)} disabled={service.name === moreServicesShortcut.name || (checked && selectedShortcutCount <= MIN_PREFERRED_SERVICES)}>
+                    const checked = preferredServiceNames.includes(service.name);\n                    return <button type="button" key={service.name} className={`kp-preferred-option ${checked ? "selected" : ""}`} aria-pressed={checked} onClick={() => togglePreferredService(service.name)} disabled={service.name === moreServicesShortcut.name || (checked && selectedShortcutCount <= MIN_PREFERRED_SERVICES)}>
                       <span className="kp-preferred-option-icon"><Icon size={19} /></span><span>{service.name}</span><span className="kp-preferred-option-check">{checked ? <CheckCircle2 size={18} /> : null}</span>
                     </button>;
                   })}
