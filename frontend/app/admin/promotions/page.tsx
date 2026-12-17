@@ -9,13 +9,18 @@ import { ArrowLeft, Megaphone, Save, ShieldCheck, X, RefreshCw, Trash2, ChevronD
 import { auth, db } from "@/lib/firebase";
 import { useAuth } from "@/components/AuthProvider";
 
-type PromotionPlacement = "dashboard" | "more_services" | "airtime" | "both";
+type PromotionPlacement = "dashboard" | "more_services" | "airtime" | "games" | "gift_cards" | "foreign_numbers" | "cable_tv" | "electricity" | "both";
 type Promotion = { id: string; label: string; title: string; description: string; action: string; imageUrl: string; linkUrl: string; placement: PromotionPlacement; order: number; active: boolean };
 const blank = { label: "KIZZPAY OFFER", title: "", description: "", action: "Explore offer", imageUrl: "", linkUrl: "", placement: "dashboard" as PromotionPlacement, order: 0, active: false };
 const placementLabels: Record<PromotionPlacement, string> = {
   dashboard: "Dashboard",
   more_services: "More Services",
   airtime: "Airtime",
+  games: "Games",
+  gift_cards: "Gift Cards",
+  foreign_numbers: "Foreign Numbers",
+  cable_tv: "Cable TV",
+  electricity: "Electricity",
   both: "Multiple pages",
 };
 
@@ -29,7 +34,7 @@ export default function AdminPromotionsPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
-  const [placementFilter, setPlacementFilter] = useState<"all" | "dashboard" | "more_services" | "airtime">("all");
+  const [placementFilter, setPlacementFilter] = useState<"all" | PromotionPlacement>("all");
   const [placementOpen, setPlacementOpen] = useState(false);
 
   const loadItems = useCallback(async () => {
@@ -141,13 +146,18 @@ export default function AdminPromotionsPage() {
   if (!authorized) return <main className="kp-portal-loading"><p>{notice || "Unable to verify administrator access."}</p><button type="button" onClick={() => window.location.reload()}>Try again</button><p><Link href="/admin">Return to admin overview</Link></p></main>;
 
   const visibleItems = items.filter((item) =>
-    placementFilter === "all" || item.placement === placementFilter || item.placement === "both"
+    placementFilter === "all" || item.placement === placementFilter || (item.placement === "both" && ["dashboard", "more_services", "airtime"].includes(placementFilter))
   );
   const placementCounts = {
     all: items.length,
     dashboard: items.filter((item) => item.placement === "dashboard" || item.placement === "both").length,
     more_services: items.filter((item) => item.placement === "more_services" || item.placement === "both").length,
     airtime: items.filter((item) => item.placement === "airtime" || item.placement === "both").length,
+    games: items.filter((item) => item.placement === "games").length,
+    gift_cards: items.filter((item) => item.placement === "gift_cards").length,
+    foreign_numbers: items.filter((item) => item.placement === "foreign_numbers").length,
+    cable_tv: items.filter((item) => item.placement === "cable_tv").length,
+    electricity: items.filter((item) => item.placement === "electricity").length,
   };
 
   return (
@@ -164,11 +174,11 @@ export default function AdminPromotionsPage() {
               <span className="kp-promo-field-label">Show promotion on</span>
               <div className="kp-promo-custom-select">
                 <button type="button" className={`kp-promo-select-trigger ${placementOpen ? "open" : ""}`} aria-haspopup="listbox" aria-expanded={placementOpen} onClick={() => setPlacementOpen((open) => !open)}>
-                  <span>{form.placement === "both" ? "All three pages" : form.placement === "dashboard" ? "Customer dashboard" : form.placement === "more_services" ? "More Services page" : "Airtime page"}</span>
+                  <span>{placementLabels[form.placement]}</span>
                   <ChevronDown size={17} />
                 </button>
                 {placementOpen && <div className="kp-promo-select-menu" role="listbox" aria-label="Promotion placement">
-                  {([{ value: "dashboard", label: "Customer dashboard", detail: "Show on the main customer dashboard" }, { value: "more_services", label: "More Services page", detail: "Show in the services catalogue" }, { value: "airtime", label: "Airtime page", detail: "Show during Airtime recharge" }, { value: "both", label: "All three pages", detail: "Show across dashboard, services and Airtime" }] as const).map((option) => (
+                  {([{ value: "dashboard", label: "Customer dashboard", detail: "Main customer dashboard carousel" }, { value: "more_services", label: "More Services", detail: "Services catalogue carousel" }, { value: "airtime", label: "Airtime", detail: "Airtime page carousel" }, { value: "games", label: "Games", detail: "Games page carousel" }, { value: "gift_cards", label: "Gift Cards", detail: "Gift Cards page carousel" }, { value: "foreign_numbers", label: "Foreign Numbers", detail: "Foreign Numbers page carousel" }, { value: "cable_tv", label: "Cable TV", detail: "Cable TV page carousel" }, { value: "electricity", label: "Electricity", detail: "Electricity page carousel" }, { value: "both", label: "Legacy multiple pages", detail: "Dashboard, More Services and Airtime" }] as const).map((option) => (
                     <button key={option.value} type="button" role="option" aria-selected={form.placement === option.value} className={form.placement === option.value ? "selected" : ""} onClick={() => { setForm({ ...form, placement: option.value }); setPlacementOpen(false); }}>
                       <span><b>{option.label}</b><small>{option.detail}</small></span>
                       {form.placement === option.value && <Check size={16} />}
@@ -195,6 +205,11 @@ export default function AdminPromotionsPage() {
               ["dashboard", "Dashboard"],
               ["more_services", "More Services"],
               ["airtime", "Airtime"],
+              ["games", "Games"],
+              ["gift_cards", "Gift Cards"],
+              ["foreign_numbers", "Foreign Numbers"],
+              ["cable_tv", "Cable TV"],
+              ["electricity", "Electricity"],
             ] as const).map(([key, label]) => (
               <button key={key} type="button" className={placementFilter === key ? "active" : ""} onClick={() => setPlacementFilter(key)}>
                 {label}<span>{placementCounts[key]}</span>
