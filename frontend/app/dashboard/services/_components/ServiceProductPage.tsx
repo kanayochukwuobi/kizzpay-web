@@ -19,7 +19,7 @@ const config:Record<Kind,{title:string;subtitle:string;hero:string;intro:string;
 const api=process.env.NEXT_PUBLIC_API_URL||"http://localhost:5000";
 export default function ServiceProductPage({kind}:{kind:Kind}){
  const {user,loading}=useAuth();const router=useRouter();const c=config[kind];const Icon=c.icon;
- const [theme,setTheme]=useState<"light"|"dark">("dark");const [products,setProducts]=useState<Product[]>([]);const [promos,setPromos]=useState<Promotion[]>([]);
+ const [theme,setTheme]=useState<"light"|"dark">("light");const [products,setProducts]=useState<Product[]>([]);const [promos,setPromos]=useState<Promotion[]>([]);
  const [selected,setSelected]=useState("");const [search,setSearch]=useState("");const [field,setField]=useState("");const [amount,setAmount]=useState("");const [promoIndex,setPromoIndex]=useState(0);const [busy,setBusy]=useState(true);const touch=useRef<number|null>(null);
  const current=products.find(p=>p.id===selected)||null;const promo=promos[promoIndex]||null;
  useEffect(()=>{const sync=()=>setTheme(localStorage.getItem("kizzpay-dashboard-theme")==="dark"?"dark":"light");sync();window.addEventListener("storage",sync);window.addEventListener("kizzpay-theme-change",sync);return()=>{window.removeEventListener("storage",sync);window.removeEventListener("kizzpay-theme-change",sync)}},[]);
