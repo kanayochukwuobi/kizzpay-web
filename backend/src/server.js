@@ -126,6 +126,60 @@ app.get("/api/services", async (_req, res) => {
 });
 
 
+
+async function readFirestoreCollection(collectionName) {
+  const endpoint = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/${collectionName}`;
+  const documents = [];
+  let pageToken = "";
+  do {
+    const url = new URL(endpoint);
+    url.searchParams.set("pageSize", "100");
+    if (pageToken) url.searchParams.set("pageToken", pageToken);
+    const response = await fetch(url, { headers: { Accept: "application/json" } });
+    if (!response.ok) throw new Error(`Firestore ${collectionName} request failed: ${response.status}`);
+    const payload = await response.json();
+    documents.push(...(payload.documents || []));
+    pageToken = payload.nextPageToken || "";
+  } while (pageToken);
+  return documents;
+}
+
+function mapFirestoreDocument(document) {
+  const fields = document.fields || {};
+  const value = (key) => readFirestoreValue(fields[key]);
+  return { id: document.name.split("/").pop(), value };
+}
+
+app.get("/api/games", async (_req, res) => {
+  if (!FIREBASE_PROJECT_ID) return res.status(503).json({ error: "Games are not configured." });
+  try {
+    const games = (await readFirestoreCollection("games")).map((document) => {
+      const { id, value } = mapFirestoreDocument(document);
+      return { id, name: value("name") || "", description: value("description") || "", imageUrl: value("imageUrl") || "", playerIdLabel: value("playerIdLabel") || "Player ID", playerIdHint: value("playerIdHint") || "", instructions: value("instructions") || "", active: value("active") === true, sortOrder: Number(value("sortOrder") ?? 0) };
+    }).filter((game) => game.name && game.active).sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
+    return res.set("Cache-Control", "no-store").json({ games });
+  } catch (error) {
+    console.error("Games catalogue endpoint error:", error);
+    return res.status(500).json({ error: "Unable to load games." });
+  }
+});
+
+app.get("/api/game-packs", async (req, res) => {
+  if (!FIREBASE_PROJECT_ID) return res.status(503).json({ error: "Game packs are not configured." });
+  const gameId = String(req.query.gameId || "").trim();
+  if (!gameId) return res.status(400).json({ error: "A gameId is required." });
+  try {
+    const packs = (await readFirestoreCollection("gamePacks")).map((document) => {
+      const { id, value } = mapFirestoreDocument(document);
+      return { id, gameId: String(value("gameId") || ""), name: value("name") || "", description: value("description") || "", price: Number(value("price") || 0), currency: value("currency") || "NGN", sortOrder: Number(value("sortOrder") ?? 0), active: value("active") === true };
+    }).filter((pack) => pack.gameId === gameId && pack.name && pack.price > 0 && pack.active).sort((a, b) => a.sortOrder - b.sortOrder || a.price - b.price);
+    return res.set("Cache-Control", "no-store").json({ packs });
+  } catch (error) {
+    console.error("Game packs endpoint error:", error);
+    return res.status(500).json({ error: "Unable to load game packs." });
+  }
+});
+
 app.get("/api/airtime-networks", async (_req, res) => {
   if (!FIREBASE_PROJECT_ID) return res.status(503).json({ error: "Airtime networks are not configured." });
   try {
