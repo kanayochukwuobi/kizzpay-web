@@ -39,6 +39,14 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
     }
 
+    // Shared product catalogue for Gift Cards, Foreign Numbers, Cable TV and Electricity.
+    match /serviceProducts/{productId} {
+      allow read: if true;
+      allow create, update, delete: if request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
     // Games and game packs are public-read for the customer catalogue; only admins can manage them.
     match /games/{gameId} {
       allow read: if true;
