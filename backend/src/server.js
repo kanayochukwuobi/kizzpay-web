@@ -150,6 +150,25 @@ function mapFirestoreDocument(document) {
   return { id: document.name.split("/").pop(), value };
 }
 
+const SERVICE_PRODUCT_TYPES = new Set(["gift_cards", "foreign_numbers", "cable_tv", "electricity"]);
+
+app.get("/api/service-products", async (req, res) => {
+  const service = String(req.query.service || "").trim();
+  if (!SERVICE_PRODUCT_TYPES.has(service)) return res.status(400).json({ error: "A valid service is required." });
+  if (!FIREBASE_PROJECT_ID) return res.status(503).json({ error: "Service catalogue is not configured." });
+  try {
+    const products = (await readFirestoreCollection("serviceProducts")).map((document) => {
+      const { id, value } = mapFirestoreDocument(document);
+      return { id, service: value("service") || "", name: value("name") || "", description: value("description") || "", imageUrl: value("imageUrl") || "", category: value("category") || "", price: Number(value("price") || 0), currency: value("currency") || "NGN", metadata: value("metadata") || "", sortOrder: Number(value("sortOrder") ?? 0), active: value("active") === true };
+    }).filter((item) => item.service === service && item.name && item.active)
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
+    return res.set("Cache-Control", "no-store").json({ products });
+  } catch (error) {
+    console.error(`Service products endpoint error (${service}):`, error);
+    return res.status(500).json({ error: "Unable to load service products." });
+  }
+});
+
 app.get("/api/games", async (_req, res) => {
   if (!FIREBASE_PROJECT_ID) return res.status(503).json({ error: "Games are not configured." });
   try {
