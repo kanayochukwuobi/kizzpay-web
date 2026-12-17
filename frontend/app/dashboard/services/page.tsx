@@ -204,8 +204,8 @@ export default function MoreServicesPage() {
                   {group.services.map((service) => {
                     const Icon = iconMap[service.icon] || Smartphone;
                     return (
-                      (["Airtime", "Mobile Data", "Games"].includes(service.name)) && service.status === "active" ? (
-                        <Link href={service.name === "Airtime" ? "/dashboard/services/airtime" : service.name === "Mobile Data" ? "/dashboard/services/data" : "/dashboard/services/games"} className="kp-catalogue-card" key={service.id}>
+                      (["Airtime", "Mobile Data", "Games", "Gift Cards", "Foreign Numbers", "Cable TV", "Electricity"].includes(service.name)) && service.status === "active" ? (
+                        <Link href={service.name === "Airtime" ? "/dashboard/services/airtime" : service.name === "Mobile Data" ? "/dashboard/services/data" : service.name === "Games" ? "/dashboard/services/games" : service.name === "Gift Cards" ? "/dashboard/services/gift-cards" : service.name === "Foreign Numbers" ? "/dashboard/services/foreign-numbers" : service.name === "Cable TV" ? "/dashboard/services/cable-tv" : "/dashboard/services/electricity"} className="kp-catalogue-card" key={service.id}>
                           <span className="kp-catalogue-icon"><Icon size={21} strokeWidth={1.9} /></span>
                           <span className="kp-catalogue-service-name">{service.name}</span>
                           <ChevronRight className="kp-catalogue-chevron" size={16} />
