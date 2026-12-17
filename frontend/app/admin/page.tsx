@@ -20,6 +20,7 @@ const modules = [
   { href: "/admin/airtime-networks", title: "Airtime networks", description: "Manage network names, logos, order and customer availability.", icon: RadioTower, tag: "Available" },
   { href: "/admin/data-plans", title: "Mobile data plans", description: "Manage network-specific data bundles, categories, prices and availability.", icon: Database, tag: "Available" },
   { href: "/admin/games", title: "Games catalogue", description: "Manage game artwork, player ID fields and game top-up packs.", icon: Gamepad2, tag: "Available" },
+  { href: "/admin/service-products", title: "Service products", description: "Manage Gift Cards, Foreign Numbers, Cable TV and Electricity options.", icon: Package, tag: "Available" },
   { href: "#users", title: "User management", description: "A dedicated user directory and account controls.", icon: Users, tag: "Coming next", disabled: true },
   { href: "#transactions", title: "Transactions", description: "Review transaction records when payment processing is connected.", icon: WalletCards, tag: "Not connected", disabled: true },
   { href: "#reports", title: "Reports & analytics", description: "Platform performance and operational reporting.", icon: BarChart3, tag: "Coming next", disabled: true },
@@ -105,6 +106,7 @@ export default function AdminDashboardPage() {
         <Link href="/admin/airtime-networks" className="kp-portal-nav-item"><RadioTower size={18} /> Airtime networks</Link>
         <Link href="/admin/data-plans" className="kp-portal-nav-item"><Database size={18} /> Data plans</Link>
         <Link href="/admin/games" className="kp-portal-nav-item"><Gamepad2 size={18} /> Games</Link>
+        <Link href="/admin/service-products" className="kp-portal-nav-item"><Package size={18} /> Service products</Link>
         <div className="kp-portal-nav-label">PLATFORM</div>
         <span className="kp-portal-nav-item muted"><Users size={18} /> Users <small>SOON</small></span>
         <span className="kp-portal-nav-item muted"><WalletCards size={18} /> Transactions <small>SOON</small></span>
