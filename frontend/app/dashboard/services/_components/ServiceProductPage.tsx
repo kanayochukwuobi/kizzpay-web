@@ -32,7 +32,7 @@ export default function ServiceProductPage({kind}:{kind:Kind}){
  const filtered=useMemo(()=>products.filter(p=>(p.name+" "+p.description+" "+p.category).toLowerCase().includes(search.toLowerCase())),[products,search]);
  if(loading||!user)return <main className="kp-sp-loading">Loading {c.title}...</main>;
  return <main className="kp-sp-page" data-theme={theme}>
- <header className="kp-sp-header"><Link href="/dashboard/services" aria-label="Back to services"><ArrowLeft size={19}/></Link><div><h1>{c.title}</h1></div><Link className="kp-sp-history" href="/dashboard/transactions">History</Link></header>
+ <header className="kp-sp-header"><Link href="/dashboard/services" aria-label="Back to services"><ArrowLeft size={19}/></Link><div><h1>{c.title}</h1></div><Link className="kp-sp-history" href="/dashboard/services/history">History</Link></header>
  <div className="kp-sp-content">
  <section className="kp-sp-hero" onTouchStart={e=>touch.current=e.touches[0]?.clientX??null} onTouchEnd={e=>{if(touch.current===null||promos.length<2)return;const d=(e.changedTouches[0]?.clientX??touch.current)-touch.current;touch.current=null;if(Math.abs(d)>45)setPromoIndex(i=>(i+(d<0?1:-1)+promos.length)%promos.length)}} style={promo?.imageUrl?{backgroundImage:`linear-gradient(90deg,rgba(5,20,70,.94),rgba(5,35,110,.52)),url("${promo.imageUrl}")`}:undefined}>
  <span className="kp-sp-eyebrow"><Sparkles size={13}/>{promo?.label||c.title.toUpperCase()}</span><h2>{promo?.title||c.hero}</h2><p>{promo?.description||c.intro}</p>{promo?.linkUrl&&<a href={promo.linkUrl}>{promo.action||"Explore offer"}</a>}
