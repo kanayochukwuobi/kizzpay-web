@@ -200,9 +200,7 @@ export function SignupForm() {
     setLoading(true);
 
     try {
-      // STEP 1: Create Firebase authentication account
-
-
+      // STEP 1: Create the Firebase Authentication account.
       const credential = await createUserWithEmailAndPassword(
         auth,
         email.trim(),
@@ -211,29 +209,9 @@ export function SignupForm() {
 
       const newUser = credential.user;
 
-
-      // STEP 2: Stop signup loading and redirect immediately.
-      // Other account setup operations run independently.
-
-      setLoading(false);
-
-      router.replace("/verify-email");
-
-      // STEP 3: Update Firebase profile independently.
-
-      void updateProfile(newUser, {
-        displayName: fullName.trim(),
-      }).then(() => {
-      }).catch((profileError) => {
-        console.error(
-          "KizzPay profile update failed:",
-          profileError
-        );
-      });
-
-      // STEP 4: Save customer information to Firestore.
-
-      void setDoc(doc(db, "users", newUser.uid), {
+      // STEP 2: Save the customer profile before opening the verification page.
+      // The profile is required by the application's account and authorization flows.
+      await setDoc(doc(db, "users", newUser.uid), {
         uid: newUser.uid,
         fullName: fullName.trim(),
         email: email.trim().toLowerCase(),
@@ -241,29 +219,33 @@ export function SignupForm() {
         role: "customer",
         emailVerified: false,
         createdAt: new Date().toISOString(),
-      }).then(() => {
-      }).catch((firestoreError) => {
-        console.error(
-          "KizzPay Firestore save failed:",
-          firestoreError
-        );
       });
 
-      // STEP 5: Send verification email independently.
+      // STEP 3: Update the Firebase display name.
+      // A display-name failure should not prevent the saved account from continuing.
+      try {
+        await updateProfile(newUser, {
+          displayName: fullName.trim(),
+        });
+      } catch (profileError) {
+        console.error("KizzPay profile display-name update failed:", profileError);
+      }
 
-      void sendEmailVerification(newUser).then(() => {
-      }).catch((emailError) => {
-        console.error(
-          "KizzPay verification email failed:",
-          emailError
-        );
-      });
+      // STEP 4: Send the verification email before navigating.
+      // If sending fails, the verification page still offers a resend action.
+      try {
+        await sendEmailVerification(newUser);
+      } catch (emailError) {
+        console.error("KizzPay verification email failed:", emailError);
+      }
+
+      // STEP 5: All required account data is saved; continue to verification.
+      router.replace("/verify-email");
 
     } catch (err) {
       console.error("KizzPay signup failed:", err);
-
       setError(getErrorMessage(err));
-
+    } finally {
       setLoading(false);
     }
   }
