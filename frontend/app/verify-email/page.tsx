@@ -98,6 +98,11 @@ export default function VerifyEmailPage() {
 
       const verified = refreshedUser.emailVerified;
 
+      // Refresh the ID token so the backend receives the updated email_verified claim.
+      if (verified) {
+        await refreshedUser.getIdToken(true);
+      }
+
       setEmailVerified(verified);
 
       if (verified) {
