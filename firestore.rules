@@ -8,7 +8,7 @@ service cloud.firestore {
         && request.resource.data.uid == userId
         && request.resource.data.role == 'customer'
         && request.resource.data.phone is string
-        && request.resource.data.phone.matches('^0[789][01][0-9]{8}
+        && request.resource.data.phone.matches('^0[789][0-9]{9}
           'uid', 'fullName', 'email', 'phone', 'role', 'emailVerified', 'createdAt'
         ]);
       // Customers may edit only basic profile fields. Verification, role,
@@ -19,7 +19,7 @@ service cloud.firestore {
         && request.resource.data.role == resource.data.role
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['phone'])
           || (request.resource.data.phone is string
-            && request.resource.data.phone.matches('^0[789][01][0-9]{8}
+            && request.resource.data.phone.matches('^0[789][0-9]{9}
           'fullName', 'phone', 'photoURL', 'updatedAt'
         ]);
       allow delete: if false;
