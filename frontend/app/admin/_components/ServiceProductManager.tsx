@@ -2,7 +2,7 @@
 import {useCallback,useEffect,useState,type FormEvent} from "react";
 import Link from "next/link";
 import {useRouter} from "next/navigation";
-import {addDoc,collection,deleteDoc,doc,getDoc,getDocs,serverTimestamp,updateDoc} from "firebase/firestore";
+import {addDoc,collection,deleteDoc,deleteField,doc,getDoc,getDocs,serverTimestamp,setDoc,updateDoc} from "firebase/firestore";
 import {signOut} from "firebase/auth";
 import {ArrowLeft,Save,ShieldCheck,Trash2,X,Package} from "lucide-react";
 import {auth,db} from "@/lib/firebase";
@@ -13,11 +13,50 @@ const kinds:{value:Kind;label:string}[]=[{value:"gift_cards",label:"Gift Cards"}
 const blank={service:"gift_cards" as Kind,name:"",description:"",imageUrl:"",category:"",price:0,currency:"NGN",metadata:"",sortOrder:0,active:false};
 export default function AdminServiceProductsPage({ serviceKind }: { serviceKind: Kind }){
  const {user,loading}=useAuth();const router=useRouter();const [checking,setChecking]=useState(true);const [authorized,setAuthorized]=useState(false);const [items,setItems]=useState<Item[]>([]);const [form,setForm]=useState(blank);const [editing,setEditing]=useState<string|null>(null);const [notice,setNotice]=useState("");const [saving,setSaving]=useState(false);
- const load=useCallback(async()=>{const snap=await getDocs(collection(db,"serviceProducts"));setItems(snap.docs.map(d=>({id:d.id,...d.data()} as Item)).sort((a,b)=>a.sortOrder-b.sortOrder));},[]);
+ const load=useCallback(async()=>{
+  const [productsSnap, privateSnap] = await Promise.all([
+    getDocs(collection(db,"serviceProducts")),
+    getDocs(collection(db,"privateServiceProductConfig")),
+  ]);
+  const privateConfig = new Map(privateSnap.docs.map((item)=>[item.id,item.data()]));
+  // One-time migration: move legacy metadata out of public-read product docs.
+  for (const productDoc of productsSnap.docs) {
+    const data = productDoc.data();
+    if (typeof data.metadata === "string" && data.metadata.trim()) {
+      await setDoc(doc(db,"privateServiceProductConfig",productDoc.id), {
+        ...(privateConfig.get(productDoc.id) || {}),
+        metadata: data.metadata,
+        updatedAt: serverTimestamp(),
+      }, { merge: true });
+      privateConfig.set(productDoc.id, { ...(privateConfig.get(productDoc.id) || {}), metadata: data.metadata });
+      await updateDoc(doc(db,"serviceProducts",productDoc.id), { metadata: deleteField() });
+    }
+  }
+  setItems(productsSnap.docs.map(d=>({
+    id:d.id,
+    ...d.data(),
+    metadata:String(privateConfig.get(d.id)?.metadata || ""),
+  } as Item)).sort((a,b)=>a.sortOrder-b.sortOrder));
+},[]);
  useEffect(()=>{let live=true;async function verify(){if(loading)return;if(!user){router.replace("/admin/login");return;}try{const p=await getDoc(doc(db,"users",user.uid));if(!p.exists()||p.data().role!=="admin"){await signOut(auth);router.replace("/admin/login");return;}if(live){setAuthorized(true);try{await load()}catch(e){console.error(e);setNotice("Could not read product records. Check Firestore permissions.")}}}catch(e){console.error(e);if(live)setNotice("Could not verify admin access.")}finally{if(live)setChecking(false)}}verify();return()=>{live=false}},[user,loading,router,load]);
  function reset(){setForm({...blank,service:serviceKind});setEditing(null)}
- async function save(e:FormEvent){e.preventDefault();setSaving(true);try{const payload={...form,service:serviceKind,name:form.name.trim(),updatedAt:serverTimestamp()};if(editing)await updateDoc(doc(db,"serviceProducts",editing),payload);else await addDoc(collection(db,"serviceProducts"),{...payload,createdAt:serverTimestamp()});reset();await load();setNotice("Product saved. The matching customer page and its independent promotion carousel will use this record.")}catch(e){console.error(e);setNotice("Could not save product. Check administrator Firestore permissions.")}finally{setSaving(false)}}
- async function remove(item:Item){if(!window.confirm("Delete "+item.name+"?"))return;try{await deleteDoc(doc(db,"serviceProducts",item.id));await load();setNotice("Product deleted.")}catch(e){console.error(e);setNotice("Could not delete product.")}}
+ async function save(e:FormEvent){
+  e.preventDefault();setSaving(true);
+  try{
+    const { metadata, ...publicForm } = form;
+    const payload={...publicForm,service:serviceKind,name:form.name.trim(),updatedAt:serverTimestamp()};
+    let productId=editing;
+    if(editing) await updateDoc(doc(db,"serviceProducts",editing),payload);
+    else {
+      const created=await addDoc(collection(db,"serviceProducts"),{...payload,createdAt:serverTimestamp()});
+      productId=created.id;
+    }
+    if(metadata.trim()) await setDoc(doc(db,"privateServiceProductConfig",productId!),{metadata:metadata.trim(),updatedAt:serverTimestamp()},{merge:true});
+    else if(productId) await deleteDoc(doc(db,"privateServiceProductConfig",productId)).catch(()=>undefined);
+    reset();await load();setNotice("Product saved. Private configuration is stored separately from the public catalogue.")
+  }catch(e){console.error(e);setNotice("Could not save product. Check administrator Firestore permissions.")}finally{setSaving(false)}
+}
+ async function remove(item:Item){if(!window.confirm("Delete "+item.name+"?"))return;try{await Promise.all([deleteDoc(doc(db,"serviceProducts",item.id)),deleteDoc(doc(db,"privateServiceProductConfig",item.id)).catch(()=>undefined)]);await load();setNotice("Product deleted.")}catch(e){console.error(e);setNotice("Could not delete product.")}}
  function edit(item:Item){setEditing(item.id);setForm({service:serviceKind,name:item.name,description:item.description||"",imageUrl:item.imageUrl||"",category:item.category||"",price:Number(item.price||0),currency:item.currency||"NGN",metadata:item.metadata||"",sortOrder:Number(item.sortOrder||0),active:Boolean(item.active)});window.scrollTo({top:0,behavior:"smooth"})}
  if(loading||checking)return <main className="kp-portal-loading">Verifying secure admin access...</main>;
  if(!authorized)return <main className="kp-portal-loading">{notice||"Unable to verify administrator access."}</main>;
