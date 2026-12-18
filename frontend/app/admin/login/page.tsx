@@ -39,7 +39,7 @@ export default function AdminLoginPage() {
     try {
       const credential = await signInWithEmailAndPassword(auth, email.trim(), password);
       const profile = await getDoc(doc(db, "users", credential.user.uid));
-      if (!profile.exists() || profile.data().role !== "admin") {
+      if (!profile.exists() || profile.data().role !== "admin" || !user.emailVerified) {
         await signOut(auth);
         setError("This account does not have administrator access.");
         return;
