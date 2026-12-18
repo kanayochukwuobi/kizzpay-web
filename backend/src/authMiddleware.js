@@ -8,16 +8,18 @@ function getBearerToken(req) {
   return match?.[1]?.trim() || null;
 }
 
-function isConfigurationError(error) {
-  return error?.code === "FIREBASE_ADMIN_NOT_CONFIGURED";
-}
-
 export async function requireFirebaseAuth(req, res, next) {
   const token = getBearerToken(req);
   if (!token) return res.status(401).json({ error: "Authentication is required." });
 
   try {
     getFirebaseAdminApp();
+  } catch (error) {
+    console.error("Firebase Admin SDK initialization failed:", error?.message);
+    return res.status(503).json({ error: "Secure authentication is not configured correctly." });
+  }
+
+  try {
     const decodedToken = await getAuth().verifyIdToken(token, true);
     if (decodedToken.email_verified !== true) {
       return res.status(403).json({ error: "Please verify your email address first." });
@@ -25,10 +27,6 @@ export async function requireFirebaseAuth(req, res, next) {
     req.firebaseUser = decodedToken;
     return next();
   } catch (error) {
-    if (isConfigurationError(error)) {
-      console.error("Firebase Admin authentication is not configured.");
-      return res.status(503).json({ error: "Secure authentication is temporarily unavailable." });
-    }
     console.warn("Firebase ID token verification failed:", error?.code || error?.message);
     return res.status(401).json({ error: "Your session is invalid or has expired. Please sign in again." });
   }
