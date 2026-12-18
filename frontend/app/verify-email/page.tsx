@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
 import { signOut, sendEmailVerification } from "firebase/auth";
-import { doc, updateDoc } from "firebase/firestore";
 import {
   ArrowRight,
   CheckCircle2,
@@ -15,7 +14,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 
-import { auth, db } from "@/lib/firebase";
+import { auth } from "@/lib/firebase";
 import { useAuth } from "@/components/AuthProvider";
 
 export default function VerifyEmailPage() {
@@ -53,17 +52,6 @@ export default function VerifyEmailPage() {
 
     return () => clearTimeout(timeout);
   }, [emailVerified, user, router]);
-
-  // Keep the Firestore verification status synchronized.
-  useEffect(() => {
-    if (!user) return;
-
-    updateDoc(doc(db, "users", user.uid), {
-      emailVerified: user.emailVerified,
-    }).catch((error) => {
-      console.warn("Could not update verification status:", error);
-    });
-  }, [user]);
 
   // Resend the verification email.
   async function resend() {
@@ -113,17 +101,6 @@ export default function VerifyEmailPage() {
       setEmailVerified(verified);
 
       if (verified) {
-        try {
-          await updateDoc(doc(db, "users", refreshedUser.uid), {
-            emailVerified: true,
-          });
-        } catch (error) {
-          console.warn(
-            "Firestore verification update failed:",
-            error
-          );
-        }
-
         setMessage(
           "Your email has been successfully verified. Opening your dashboard..."
         );
