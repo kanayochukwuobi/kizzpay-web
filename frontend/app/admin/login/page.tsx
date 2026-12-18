@@ -23,7 +23,8 @@ export default function AdminLoginPage() {
       if (loading || !user) return;
       try {
         const profile = await getDoc(doc(db, "users", user.uid));
-        if (!cancelled && profile.exists() && profile.data().role === "admin") router.replace("/admin");
+        await user.reload();
+        if (!cancelled && profile.exists() && profile.data().role === "admin" && user.emailVerified) router.replace("/admin");
       } catch (err) {
         console.error("Could not verify admin session:", err);
       }
@@ -38,8 +39,9 @@ export default function AdminLoginPage() {
     setSubmitting(true);
     try {
       const credential = await signInWithEmailAndPassword(auth, email.trim(), password);
+      await credential.user.reload();
       const profile = await getDoc(doc(db, "users", credential.user.uid));
-      if (!profile.exists() || profile.data().role !== "admin" || !user.emailVerified) {
+      if (!profile.exists() || profile.data().role !== "admin" || !credential.user.emailVerified) {
         await signOut(auth);
         setError("This account does not have administrator access.");
         return;
