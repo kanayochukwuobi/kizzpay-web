@@ -30,7 +30,7 @@ export default function ServiceProductPage({kind}:{kind:Kind}){
  useEffect(()=>{if(!user&&!loading)router.replace("/login")},[user,loading,router]);
  useEffect(()=>{if(promos.length<2)return;const t=window.setInterval(()=>setPromoIndex(i=>(i+1)%promos.length),5000);return()=>window.clearInterval(t)},[promos.length]);
  const filtered=useMemo(()=>products.filter(p=>(p.name+" "+p.description+" "+p.category).toLowerCase().includes(search.toLowerCase())),[products,search]);
- if(loading||!user)return <main className="kp-sp-loading">Loading {c.title}...</main>;
+ if(loading||!user)return <main className="kp-sp-loading" style={{background:theme==="dark"?"#080f20":"#f3f6ff",color:theme==="dark"?"#a4b0c7":"#65718a",minHeight:"100vh",display:"grid",placeItems:"center",fontSize:13,fontWeight:650}}>Loading {c.title}...</main>;
  return <main className="kp-sp-page" data-theme={theme}>
  <header className="kp-sp-header"><Link href="/dashboard/services" aria-label="Back to services"><ArrowLeft size={19}/></Link><div><h1>{c.title}</h1></div><Link className="kp-sp-history" href={`/dashboard/services/history?service=${kind}`}>History</Link></header>
  <div className="kp-sp-content">
