@@ -160,6 +160,7 @@ export function SignupForm() {
 
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
 
@@ -174,6 +175,13 @@ export function SignupForm() {
     // Validate full name
     if (fullName.trim().length < 2) {
       setError("Please enter your full name.");
+      return;
+    }
+
+    // Nigerian local phone format for initial registration. SMS verification will be added later.
+    const normalizedPhone = phone.replace(/[\s()-]/g, "");
+    if (!/^0[789][01][0-9]{8}$/.test(normalizedPhone)) {
+      setError("Enter a valid Nigerian phone number, for example 08012345678.");
       return;
     }
 
@@ -229,6 +237,7 @@ export function SignupForm() {
         uid: newUser.uid,
         fullName: fullName.trim(),
         email: email.trim().toLowerCase(),
+        phone: normalizedPhone,
         role: "customer",
         emailVerified: false,
         createdAt: new Date().toISOString(),
@@ -303,6 +312,24 @@ export function SignupForm() {
             required
           />
         </div>
+
+        <label htmlFor="signup-phone">Phone number</label>
+
+        <div className="auth-input-wrap">
+          <input
+            id="signup-phone"
+            type="tel"
+            inputMode="numeric"
+            placeholder="08012345678"
+            value={phone}
+            onChange={(event) => setPhone(event.target.value.replace(/[^0-9\s()-]/g, ""))}
+            autoComplete="tel-national"
+            maxLength={14}
+            aria-describedby="signup-phone-hint"
+            required
+          />
+        </div>
+        <p className="password-hint" id="signup-phone-hint">Enter your Nigerian phone number. SMS verification will be introduced later.</p>
 
         <label htmlFor="signup-password">Password</label>
 
