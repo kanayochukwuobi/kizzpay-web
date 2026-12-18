@@ -2,40 +2,72 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Clock3 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { ArrowLeft, Clock3, Grid2X2 } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
+import "./history.css";
+
+const serviceNames: Record<string, string> = {
+  games: "Games",
+  gift_cards: "Gift Cards",
+  foreign_numbers: "Foreign Numbers",
+  cable_tv: "Cable TV",
+  electricity: "Electricity",
+};
+
+const serviceRoutes: Record<string, string> = {
+  games: "/dashboard/services/games",
+  gift_cards: "/dashboard/services/gift-cards",
+  foreign_numbers: "/dashboard/services/foreign-numbers",
+  cable_tv: "/dashboard/services/cable-tv",
+  electricity: "/dashboard/services/electricity",
+};
 
 export default function ServiceHistoryPage() {
   const { user, loading } = useAuth();
+  const router = useRouter();
   const [service, setService] = useState("all");
-  useEffect(() => { const value = new URLSearchParams(window.location.search).get("service"); if (value) setService(value); }, []);
-  const serviceNames: Record<string, string> = { games: "Games", gift_cards: "Gift Cards", foreign_numbers: "Foreign Numbers", cable_tv: "Cable TV", electricity: "Electricity" };
-  const title = serviceNames[service] || "All Services";
   const [theme, setTheme] = useState<"light" | "dark">("light");
 
   useEffect(() => {
-    const sync = () => setTheme(localStorage.getItem("kizzpay-dashboard-theme") === "dark" ? "dark" : "light");
-    sync();
-    window.addEventListener("storage", sync);
-    window.addEventListener("kizzpay-theme-change", sync);
+    const value = new URLSearchParams(window.location.search).get("service") || "all";
+    setService(value);
+  }, []);
+
+  useEffect(() => {
+    const syncTheme = () => setTheme(localStorage.getItem("kizzpay-dashboard-theme") === "dark" ? "dark" : "light");
+    syncTheme();
+    window.addEventListener("storage", syncTheme);
+    window.addEventListener("kizzpay-theme-change", syncTheme);
     return () => {
-      window.removeEventListener("storage", sync);
-      window.removeEventListener("kizzpay-theme-change", sync);
+      window.removeEventListener("storage", syncTheme);
+      window.removeEventListener("kizzpay-theme-change", syncTheme);
     };
   }, []);
 
-  if (loading || !user) return <main className="kp-service-history-page" data-theme={theme} style={{background:theme==="dark"?"#080f20":"#f3f6ff",color:theme==="dark"?"#a4b0c7":"#65718a",minHeight:"100vh",display:"grid",placeItems:"center",fontSize:13,fontWeight:650}}>Loading history...</main>;
+  useEffect(() => {
+    if (!loading && !user) router.replace("/login");
+  }, [loading, user, router]);
+
+  const serviceName = serviceNames[service] || "All Services";
+  const backHref = serviceRoutes[service] || "/dashboard/services";
+
+  if (loading || !user) {
+    return <main data-theme={theme} className="kp-service-history-page kp-service-history-loading">Loading {serviceName.toLowerCase()} history...</main>;
+  }
 
   return (
-    <main className="kp-service-history-page" data-theme={theme}>
-      <header>
-        <Link href="/dashboard/services" aria-label="Back to services"><ArrowLeft size={19} /></Link>
-        <h1>{title} History</h1>
+    <main data-theme={theme} className="kp-service-history-page">
+      <header className="kp-service-history-header">
+        <Link href={backHref} aria-label={`Back to ${serviceName}`}><ArrowLeft size={20} /></Link>
+        <div><span>{service === "all" ? "KIZZPAY SERVICES" : serviceName.toUpperCase()}</span><h1>{serviceName} history</h1></div>
       </header>
-      <section>
-        <span><Clock3 size={23} /></span>
-        <h2>Transactions will appear here</h2>
-        <p>Your {title.toLowerCase()} transactions will appear here once transaction recording is connected.</p>
+      <section className="kp-service-history-empty">
+        <span className="kp-service-history-empty-icon"><Clock3 size={28} /></span>
+        <h2>No {serviceName === "All Services" ? "service" : serviceName} transactions yet</h2>
+        <p>Your completed {serviceName.toLowerCase()} transactions will appear here, separately from your other KizzPay activity.</p>
+        <Link href={backHref}><Grid2X2 size={16} /> Back to {serviceName === "All Services" ? "Services" : serviceName}</Link>
+        <small>Purchase history will appear here when transaction recording is connected.</small>
       </section>
     </main>
   );
