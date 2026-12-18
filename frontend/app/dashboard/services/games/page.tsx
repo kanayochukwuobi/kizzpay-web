@@ -74,7 +74,7 @@ export default function GamesPage() {
     return () => window.clearInterval(timer);
   }, [promotions.length]);
 
-  if (loading || !user) return <main className="kp-games-loading">Loading Games...</main>;
+  if (loading || !user) return <main className="kp-games-loading" style={{ background: theme === "dark" ? "#080f20" : "#f3f6ff", color: theme === "dark" ? "#a4b0c7" : "#65718a", minHeight: "100vh", display: "grid", placeItems: "center", fontSize: 13, fontWeight: 650 }}>Loading Games...</main>;
 
   return (
     <main className="kp-games-page" data-theme={theme}>
