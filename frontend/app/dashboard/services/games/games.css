@@ -52,3 +52,49 @@
 .kp-games-loading{min-height:100vh;display:grid;place-items:center;background:#f3f6ff;color:#7c8497;font-size:12px}
 @media(min-width:601px){.kp-games-page{max-width:600px;margin:0 auto;box-shadow:0 0 50px #14285a0f}}
 @media(max-width:600px){.kp-games-content{width:calc(100% - 28px);gap:13px}.kp-games-panel{padding:14px;border-radius:16px}.kp-games-promo{min-height:94px}.kp-games-grid,.kp-games-pack-grid{gap:8px}}
+
+
+/* Match the Airtime page reference and prevent phone-width overflow. */
+.kp-games-page,.kp-games-page *{box-sizing:border-box}
+.kp-games-page{width:100%;max-width:100%;overflow-x:clip;padding-bottom:24px}
+.kp-games-header{width:100%;max-width:560px;height:50px;padding:0 12px;grid-template-columns:30px minmax(0,1fr) auto;column-gap:8px}
+.kp-games-header>a:first-child{width:30px;height:34px;justify-self:start;color:var(--g-ink)}
+.kp-games-header>div{min-width:0}
+.kp-games-header h1{font-size:15px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kp-games-history{min-width:0;min-height:32px;display:flex;align-items:center;justify-content:flex-end;padding:7px 0 7px 8px;font-size:12px;line-height:1;white-space:nowrap;color:#1749c9}
+.kp-games-page[data-theme="dark"] .kp-games-history{color:#9fc0ff}
+.kp-games-content{width:calc(100% - 24px);max-width:520px;min-width:0;gap:13px;padding:0 0 12px}
+.kp-games-promo{width:100%;min-width:0;min-height:150px;padding:16px 18px;border-radius:0 0 20px 20px}
+.kp-games-promo h2{max-width:78%;font-size:24px;line-height:1.16;letter-spacing:-.6px}
+.kp-games-promo p{max-width:205px;font-size:11px;line-height:1.4}
+.kp-games-panel{width:100%;min-width:0;margin:0;padding:14px;border-radius:18px;overflow:hidden}
+.kp-games-section-title{gap:11px;margin-bottom:13px}
+.kp-games-section-title>span{width:43px;height:43px;flex:0 0 43px;border-radius:13px}
+.kp-games-section-title>span svg{width:19px;height:19px}
+.kp-games-section-title h2{font-size:15px;letter-spacing:-.2px}
+.kp-games-section-title p{font-size:10px;line-height:1.35}
+.kp-games-search,.kp-games-input{width:100%;min-width:0;height:54px;margin-bottom:12px;padding:7px 10px;border-radius:14px}
+.kp-games-search input,.kp-games-input input{min-width:0;font-size:14px}
+.kp-games-grid,.kp-games-pack-grid{width:100%;min-width:0;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.kp-games-grid button,.kp-games-pack-grid button{min-width:0;padding:9px;border-radius:12px}
+.kp-games-art{width:100%;min-width:0;aspect-ratio:1.65}
+.kp-games-grid b,.kp-games-pack-grid b{max-width:100%;font-size:11px;overflow-wrap:anywhere}
+.kp-games-pack-grid small{font-size:9px;overflow-wrap:anywhere}
+.kp-games-hint{font-size:10px;line-height:1.45}
+.kp-games-summary-box{min-width:0;padding:12px;border-radius:13px}
+.kp-games-summary-box>div{min-width:0;font-size:10px}
+.kp-games-summary-box b{min-width:0;max-width:65%;overflow-wrap:anywhere}
+.kp-games-submit{min-width:0;height:50px;margin-top:15px;border-radius:13px;font-size:13px}
+@media(min-width:761px){
+ .kp-games-page{max-width:100%;padding-bottom:34px}
+ .kp-games-header{width:min(calc(100% - 48px),760px);height:58px;padding:0 2px;grid-template-columns:34px minmax(0,1fr) auto;gap:10px}
+ .kp-games-content{width:min(calc(100% - 48px),760px);max-width:760px;gap:18px;padding-bottom:24px}
+ .kp-games-promo{min-height:190px;padding:26px 28px;border-radius:0 0 28px 28px}
+ .kp-games-promo h2{font-size:30px}
+ .kp-games-promo p{font-size:13px;max-width:360px}
+ .kp-games-panel{padding:22px;border-radius:24px}
+ .kp-games-section-title h2{font-size:17px}
+ .kp-games-section-title p{font-size:12px}
+ .kp-games-grid,.kp-games-pack-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+ .kp-games-art{aspect-ratio:1.9}
+}
