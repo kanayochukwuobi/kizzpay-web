@@ -194,7 +194,6 @@ export function SignupForm() {
     try {
       // STEP 1: Create Firebase authentication account
 
-      console.log("KizzPay: Creating account...");
 
       const credential = await createUserWithEmailAndPassword(
         auth,
@@ -204,8 +203,6 @@ export function SignupForm() {
 
       const newUser = credential.user;
 
-      console.log("KizzPay: Account created successfully.");
-      console.log("KizzPay UID:", newUser.uid);
 
       // STEP 2: Stop signup loading and redirect immediately.
       // Other account setup operations run independently.
@@ -219,7 +216,6 @@ export function SignupForm() {
       void updateProfile(newUser, {
         displayName: fullName.trim(),
       }).then(() => {
-        console.log("KizzPay: User profile updated.");
       }).catch((profileError) => {
         console.error(
           "KizzPay profile update failed:",
@@ -237,7 +233,6 @@ export function SignupForm() {
         emailVerified: false,
         createdAt: new Date().toISOString(),
       }).then(() => {
-        console.log("KizzPay: Customer information saved.");
       }).catch((firestoreError) => {
         console.error(
           "KizzPay Firestore save failed:",
@@ -248,7 +243,6 @@ export function SignupForm() {
       // STEP 5: Send verification email independently.
 
       void sendEmailVerification(newUser).then(() => {
-        console.log("KizzPay: Verification email sent.");
       }).catch((emailError) => {
         console.error(
           "KizzPay verification email failed:",
