@@ -1,12 +1,17 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, Clock3 } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 
 export default function ServiceHistoryPage() {
   const { user, loading } = useAuth();
+  const searchParams = useSearchParams();
+  const service = searchParams.get("service") || "all";
+  const serviceNames: Record<string, string> = { games: "Games", gift_cards: "Gift Cards", foreign_numbers: "Foreign Numbers", cable_tv: "Cable TV", electricity: "Electricity" };
+  const title = serviceNames[service] || "All Services";
   const [theme, setTheme] = useState<"light" | "dark">("light");
 
   useEffect(() => {
@@ -26,12 +31,12 @@ export default function ServiceHistoryPage() {
     <main className="kp-service-history-page" data-theme={theme}>
       <header>
         <Link href="/dashboard/services" aria-label="Back to services"><ArrowLeft size={19} /></Link>
-        <h1>Service History</h1>
+        <h1>{title} History</h1>
       </header>
       <section>
         <span><Clock3 size={23} /></span>
         <h2>Transactions will appear here</h2>
-        <p>Your service transaction history will be available here once transaction recording is connected.</p>
+        <p>Your {title.toLowerCase()} transactions will appear here once transaction recording is connected.</p>
       </section>
     </main>
   );
