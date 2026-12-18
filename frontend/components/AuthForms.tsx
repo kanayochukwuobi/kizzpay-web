@@ -419,6 +419,9 @@ export function LoginForm() {
       if (!credential.user.emailVerified) {
         router.replace("/verify-email");
       } else {
+        // Refresh the ID token so its email_verified claim is current.
+        await credential.user.getIdToken(true);
+
         router.replace("/dashboard");
       }
 
