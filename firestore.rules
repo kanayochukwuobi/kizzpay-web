@@ -6,11 +6,19 @@ service cloud.firestore {
       allow create: if request.auth != null
         && request.auth.uid == userId
         && request.resource.data.uid == userId
-        && request.resource.data.role == 'customer';
+        && request.resource.data.role == 'customer'
+        && request.resource.data.keys().hasOnly([
+          'uid', 'fullName', 'email', 'role', 'emailVerified', 'createdAt'
+        ]);
+      // Customers may edit only basic profile fields. Verification, role,
+      // identity/KYC, wallet and security fields are server-controlled.
       allow update: if request.auth != null
         && request.auth.uid == userId
         && request.resource.data.uid == resource.data.uid
-        && request.resource.data.role == resource.data.role;
+        && request.resource.data.role == resource.data.role
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'fullName', 'phone', 'photoURL', 'updatedAt'
+        ]);
       allow delete: if false;
     }
 
@@ -43,6 +51,14 @@ service cloud.firestore {
     match /serviceProducts/{productId} {
       allow read: if true;
       allow create, update, delete: if request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+
+    // Private provider configuration must never be readable by customers.
+    match /privateServiceProductConfig/{productId} {
+      allow read, create, update, delete: if request.auth != null
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
     }
