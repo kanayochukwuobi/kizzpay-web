@@ -130,7 +130,7 @@ export default function MoreServicesPage() {
   }
 
   if (loading || !user) {
-    return <main className="kp-services-loading"><span className="kp-services-loader" />Loading your services...</main>;
+    return <main className="kp-services-loading" style={{ background: "#f3f6ff", color: "#65718a", minHeight: "100vh", display: "grid", placeContent: "center", justifyItems: "center", gap: 12, fontSize: 13, fontWeight: 650 }}><span className="kp-services-loader" style={{ borderColor: "#d8e3fb", borderTopColor: "#1749c9" }} />Loading your services...</main>;
   }
 
   const currentPromotion = promotions[activePromotion] ?? null;
@@ -188,7 +188,7 @@ export default function MoreServicesPage() {
         </div>
 
         {catalogueLoading ? (
-          <div className="kp-catalogue-promo-empty">Loading services...</div>
+          <div className="kp-catalogue-promo-empty" role="status" aria-live="polite" style={{ color: theme === "dark" ? "#a4b0c7" : "#65718a", background: theme === "dark" ? "#101d34" : "#ffffff", padding: "22px 16px", borderRadius: 16, textAlign: "center", fontSize: 13, fontWeight: 650 }}>Loading services...</div>
         ) : groups.length === 0 ? (
           <div className="kp-catalogue-promo-empty">The service catalogue is being prepared. Please check back soon.</div>
         ) : <div className="kp-catalogue-groups">
