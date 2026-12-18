@@ -9,7 +9,36 @@ const FIREBASE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID;
 
 app.use(helmet());
 app.use(cors({ origin: process.env.FRONTEND_URL || "http://localhost:3000" }));
-app.use(express.json({ limit: "1mb" }));
+app.use(express.json({ limit: "256kb" }));
+app.disable("x-powered-by");
+
+// Per-IP API throttling for this single backend instance.
+// Use a shared store such as Redis when running multiple instances.
+const apiRequestCounts = new Map();
+const API_WINDOW_MS = 60_000;
+const API_MAX_REQUESTS = 120;
+app.use("/api", (req, res, next) => {
+  const now = Date.now();
+  const key = req.ip || req.socket.remoteAddress || "unknown";
+  let entry = apiRequestCounts.get(key);
+  if (!entry || now - entry.startedAt >= API_WINDOW_MS) {
+    entry = { startedAt: now, count: 0 };
+    apiRequestCounts.set(key, entry);
+  }
+  entry.count += 1;
+  if (apiRequestCounts.size > 10_000) {
+    for (const [ip, item] of apiRequestCounts) {
+      if (now - item.startedAt >= API_WINDOW_MS) apiRequestCounts.delete(ip);
+    }
+  }
+  res.set("RateLimit-Limit", String(API_MAX_REQUESTS));
+  res.set("RateLimit-Remaining", String(Math.max(0, API_MAX_REQUESTS - entry.count)));
+  if (entry.count > API_MAX_REQUESTS) {
+    res.set("Retry-After", String(Math.max(1, Math.ceil((entry.startedAt + API_WINDOW_MS - now) / 1000))));
+    return res.status(429).json({ error: "Too many requests. Please try again shortly." });
+  }
+  next();
+});
 
 app.get("/api/health", (_req, res) => {
   res.json({ status: "ok", service: "KizzPay API", timestamp: new Date().toISOString() });
@@ -159,7 +188,7 @@ app.get("/api/service-products", async (req, res) => {
   try {
     const products = (await readFirestoreCollection("serviceProducts")).map((document) => {
       const { id, value } = mapFirestoreDocument(document);
-      return { id, service: value("service") || "", name: value("name") || "", description: value("description") || "", imageUrl: value("imageUrl") || "", category: value("category") || "", price: Number(value("price") || 0), currency: value("currency") || "NGN", metadata: value("metadata") || "", sortOrder: Number(value("sortOrder") ?? 0), active: value("active") === true };
+      return { id, service: value("service") || "", name: value("name") || "", description: value("description") || "", imageUrl: value("imageUrl") || "", category: value("category") || "", price: Number(value("price") || 0), currency: value("currency") || "NGN", sortOrder: Number(value("sortOrder") ?? 0), active: value("active") === true };
     }).filter((item) => item.service === service && item.name && item.active)
       .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
     return res.set("Cache-Control", "no-store").json({ products });
