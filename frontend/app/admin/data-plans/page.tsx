@@ -10,7 +10,7 @@ import { useAuth } from "@/components/AuthProvider";
 
 type Network = { id: string; name: string; code: string };
 type PlanStatus = "active" | "disabled";
-type Plan = { id: string; name: string; networkId: string; networkCode: string; networkName: string; dataAmount: string; validity: string; price: number; category: string; categoryOrder: number; description: string; featured: boolean; sortOrder: number; status: PlanStatus };
+type Plan = { id: string; name: string; networkId: string; networkCode: string; networkName: string; dataAmount: string; validity: string; price: number; category: string; categoryLabel?: string; categoryOrder: number; description: string; featured: boolean; sortOrder: number; status: PlanStatus };
 type PlanForm = Omit<Plan, "id"> & { categoryLabel: string };
 const blank: PlanForm = { name: "", networkId: "", networkCode: "", networkName: "", dataAmount: "", validity: "", price: 0, category: "", categoryOrder: 0, categoryLabel: "", description: "", featured: false, sortOrder: 0, status: "active" };
 
