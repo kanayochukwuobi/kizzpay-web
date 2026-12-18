@@ -16,7 +16,7 @@ import {
   sendPasswordResetEmail,
 } from "firebase/auth";
 
-import { doc, setDoc } from "firebase/firestore";
+import { doc, getDoc, setDoc } from "firebase/firestore";
 
 import {
   ArrowRight,
@@ -160,6 +160,7 @@ export function SignupForm() {
 
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
 
@@ -192,69 +193,30 @@ export function SignupForm() {
     setLoading(true);
 
     try {
-      // STEP 1: Create Firebase authentication account
-
-      console.log("KizzPay: Creating account...");
-
+      // Create the Authentication account, then finish the shared profile
+      // and verification setup before allowing the customer to continue.
       const credential = await createUserWithEmailAndPassword(
         auth,
         email.trim(),
         password
       );
-
       const newUser = credential.user;
 
-      console.log("KizzPay: Account created successfully.");
-      console.log("KizzPay UID:", newUser.uid);
+      await updateProfile(newUser, { displayName: fullName.trim() });
 
-      // STEP 2: Stop signup loading and redirect immediately.
-      // Other account setup operations run independently.
-
-      setLoading(false);
-
-      router.replace("/verify-email");
-
-      // STEP 3: Update Firebase profile independently.
-
-      void updateProfile(newUser, {
-        displayName: fullName.trim(),
-      }).then(() => {
-        console.log("KizzPay: User profile updated.");
-      }).catch((profileError) => {
-        console.error(
-          "KizzPay profile update failed:",
-          profileError
-        );
-      });
-
-      // STEP 4: Save customer information to Firestore.
-
-      void setDoc(doc(db, "users", newUser.uid), {
+      await setDoc(doc(db, "users", newUser.uid), {
         uid: newUser.uid,
         fullName: fullName.trim(),
+        name: fullName.trim(),
         email: email.trim().toLowerCase(),
+        phone: phone.trim(),
         role: "customer",
         emailVerified: false,
         createdAt: new Date().toISOString(),
-      }).then(() => {
-        console.log("KizzPay: Customer information saved.");
-      }).catch((firestoreError) => {
-        console.error(
-          "KizzPay Firestore save failed:",
-          firestoreError
-        );
       });
 
-      // STEP 5: Send verification email independently.
-
-      void sendEmailVerification(newUser).then(() => {
-        console.log("KizzPay: Verification email sent.");
-      }).catch((emailError) => {
-        console.error(
-          "KizzPay verification email failed:",
-          emailError
-        );
-      });
+      await sendEmailVerification(newUser);
+      router.replace("/verify-email");
 
     } catch (err) {
       console.error("KizzPay signup failed:", err);
@@ -306,6 +268,24 @@ export function SignupForm() {
             value={email}
             onChange={(event) => setEmail(event.target.value)}
             autoComplete="email"
+            required
+          />
+        </div>
+
+        <label htmlFor="signup-phone">Phone number</label>
+
+        <div className="auth-input-wrap">
+          <User size={16} />
+          <input
+            id="signup-phone"
+            type="tel"
+            placeholder="+234 801 234 5678"
+            value={phone}
+            onChange={(event) => setPhone(event.target.value)}
+            autoComplete="tel"
+            inputMode="tel"
+            pattern="^\\+?[0-9\\s()-]{10,20}$"
+            title="Enter a valid phone number, preferably with country code."
             required
           />
         </div>
@@ -394,6 +374,27 @@ export function LoginForm() {
       );
 
       await credential.user.reload();
+
+      // Repair older accounts whose Authentication record exists but whose
+      // Firestore customer profile was not saved during an earlier signup.
+      const profileRef = doc(db, "users", credential.user.uid);
+      const profileSnapshot = await getDoc(profileRef);
+      if (!profileSnapshot.exists()) {
+        const fallbackName =
+          credential.user.displayName?.trim() ||
+          credential.user.email?.split("@")[0] ||
+          "KizzPay customer";
+        await setDoc(profileRef, {
+          uid: credential.user.uid,
+          fullName: fallbackName,
+          name: fallbackName,
+          email: (credential.user.email || "").trim().toLowerCase(),
+          phone: "",
+          role: "customer",
+          emailVerified: credential.user.emailVerified,
+          createdAt: new Date().toISOString(),
+        });
+      }
 
       if (!credential.user.emailVerified) {
         router.replace("/verify-email");
