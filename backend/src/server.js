@@ -2,6 +2,7 @@ import "dotenv/config";
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
+import { requireAdmin, requireFirebaseAuth } from "./authMiddleware.js";
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -38,6 +39,20 @@ app.use("/api", (req, res, next) => {
     return res.status(429).json({ error: "Too many requests. Please try again shortly." });
   }
   next();
+});
+
+// Authenticated diagnostic endpoint: verifies Firebase ID tokens server-side.
+app.get("/api/auth/me", requireFirebaseAuth, (req, res) => {
+  res.set("Cache-Control", "no-store").json({
+    uid: req.firebaseUser.uid,
+    email: req.firebaseUser.email || null,
+    emailVerified: req.firebaseUser.email_verified === true,
+  });
+});
+
+// Admin diagnostic endpoint: also checks the trusted users/{uid}.role record.
+app.get("/api/admin/auth-check", requireFirebaseAuth, requireAdmin, (_req, res) => {
+  res.set("Cache-Control", "no-store").json({ authorized: true, role: "admin" });
 });
 
 app.get("/api/health", (_req, res) => {
