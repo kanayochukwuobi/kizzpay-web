@@ -47,7 +47,7 @@ import {
   X,
 } from "lucide-react";
 
-import { auth, db } from "@/lib/firebase";
+import { auth } from "@/lib/firebase";
 import { useAuth } from "@/components/AuthProvider";
 
 type QuickService = { id: string; name: string; icon: typeof Smartphone; href: string; status: "active" | "coming_soon" | "disabled" };
