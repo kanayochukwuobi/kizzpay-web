@@ -8,7 +8,6 @@ import {
   signOut,
   sendEmailVerification,
 } from "firebase/auth";
-import { doc, updateDoc } from "firebase/firestore";
 import {
   LayoutDashboard,
   Phone,
@@ -227,16 +226,6 @@ useEffect(() => {
     }
   }, [loading, user, router]);
 
-  useEffect(() => {
-    if (!user) return;
-
-    updateDoc(doc(db, "users", user.uid), {
-      emailVerified: user.emailVerified,
-    }).catch((error) => {
-      console.warn("Could not update verification status:", error);
-    });
-  }, [user]);
-
   async function resendVerification() {
     if (!user) return;
 
@@ -276,14 +265,6 @@ useEffect(() => {
       setEmailVerified(verified);
 
       if (verified) {
-        try {
-          await updateDoc(doc(db, "users", refreshedUser.uid), {
-            emailVerified: true,
-          });
-        } catch (error) {
-          console.warn("Firestore verification update failed:", error);
-        }
-
         setMessage("Your email has been successfully verified.");
       } else {
         setMessage(
