@@ -10,7 +10,7 @@ import { useAuth } from "@/components/AuthProvider";
 import {
   Activity, ArrowRight, BarChart3, Bell, ChevronRight, CircleHelp,
   Gift, LayoutDashboard, LogOut, Megaphone, Package, Settings, Gamepad2,
-  RadioTower, ShieldCheck, Users, WalletCards, Database
+  RadioTower, ShieldCheck, Users, WalletCards, Database, Tv, Phone, Zap
 } from "lucide-react";
 
 type Overview = { services: number; activeServices: number; promotions: number; activePromotions: number };
@@ -20,7 +20,10 @@ const modules = [
   { href: "/admin/airtime-networks", title: "Airtime networks", description: "Manage network names, logos, order and customer availability.", icon: RadioTower, tag: "Available" },
   { href: "/admin/data-plans", title: "Mobile data plans", description: "Manage network-specific data bundles, categories, prices and availability.", icon: Database, tag: "Available" },
   { href: "/admin/games", title: "Games catalogue", description: "Manage game artwork, player ID fields and game top-up packs.", icon: Gamepad2, tag: "Available" },
-  { href: "/admin/service-products", title: "Service products", description: "Manage Gift Cards, Foreign Numbers, Cable TV and Electricity options.", icon: Package, tag: "Available" },
+  { href: "/admin/gift-cards", title: "Gift Cards", description: "Manage gift card products, denominations, prices and artwork.", icon: Gift, tag: "Available" },
+  { href: "/admin/foreign-numbers", title: "Foreign Numbers", description: "Manage international number options and prices.", icon: Phone, tag: "Available" },
+  { href: "/admin/cable-tv", title: "Cable TV", description: "Manage TV providers, subscription options and prices.", icon: Tv, tag: "Available" },
+  { href: "/admin/electricity", title: "Electricity", description: "Manage electricity providers, meter options and prices.", icon: Zap, tag: "Available" },
   { href: "#users", title: "User management", description: "A dedicated user directory and account controls.", icon: Users, tag: "Coming next", disabled: true },
   { href: "#transactions", title: "Transactions", description: "Review transaction records when payment processing is connected.", icon: WalletCards, tag: "Not connected", disabled: true },
   { href: "#reports", title: "Reports & analytics", description: "Platform performance and operational reporting.", icon: BarChart3, tag: "Coming next", disabled: true },
@@ -106,7 +109,10 @@ export default function AdminDashboardPage() {
         <Link href="/admin/airtime-networks" className="kp-portal-nav-item"><RadioTower size={18} /> Airtime networks</Link>
         <Link href="/admin/data-plans" className="kp-portal-nav-item"><Database size={18} /> Data plans</Link>
         <Link href="/admin/games" className="kp-portal-nav-item"><Gamepad2 size={18} /> Games</Link>
-        <Link href="/admin/service-products" className="kp-portal-nav-item"><Package size={18} /> Service products</Link>
+        <Link href="/admin/gift-cards" className="kp-portal-nav-item"><Gift size={18} /> Gift Cards</Link>
+        <Link href="/admin/foreign-numbers" className="kp-portal-nav-item"><Phone size={18} /> Foreign Numbers</Link>
+        <Link href="/admin/cable-tv" className="kp-portal-nav-item"><Tv size={18} /> Cable TV</Link>
+        <Link href="/admin/electricity" className="kp-portal-nav-item"><Zap size={18} /> Electricity</Link>
         <div className="kp-portal-nav-label">PLATFORM</div>
         <span className="kp-portal-nav-item muted"><Users size={18} /> Users <small>SOON</small></span>
         <span className="kp-portal-nav-item muted"><WalletCards size={18} /> Transactions <small>SOON</small></span>
