@@ -215,7 +215,12 @@ export function SignupForm() {
         createdAt: new Date().toISOString(),
       });
 
-      await sendEmailVerification(newUser);
+      try {
+        await sendEmailVerification(newUser);
+      } catch (verificationError) {
+        // The verification page offers a resend action if this first attempt fails.
+        console.error("KizzPay verification email could not be sent:", verificationError);
+      }
       router.replace("/verify-email");
 
     } catch (err) {
