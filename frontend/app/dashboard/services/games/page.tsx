@@ -80,8 +80,8 @@ export default function GamesPage() {
     <main className="kp-games-page" data-theme={theme}>
       <header className="kp-games-header">
         <Link href="/dashboard/services" aria-label="Back to services"><ArrowLeft size={22} /></Link>
-        <div><h1>Games</h1><p>Top up your favorite games</p></div>
-        <span className="kp-games-header-icon"><Gamepad2 size={28} /></span>
+        <div><h1>Games</h1></div>
+        <Link className="kp-games-history" href="/dashboard/transactions">History</Link>
       </header>
 
       <div className="kp-games-content">
