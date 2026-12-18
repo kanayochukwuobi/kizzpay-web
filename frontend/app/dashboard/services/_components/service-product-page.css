@@ -101,3 +101,11 @@
  .kp-sp-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
  .kp-sp-grid img,.kp-sp-product-icon{aspect-ratio:1.9}
 }
+
+
+/* Keep History action identical to Airtime in both themes. */
+.kp-sp-header .kp-sp-history{min-width:0;min-height:32px;padding:7px 0 7px 8px;border:0;border-radius:0;background:transparent;color:#1749c9;font-size:12px;font-weight:800;line-height:1;text-decoration:none}
+.kp-sp-page[data-theme="dark"] .kp-sp-header .kp-sp-history{color:#9fc0ff}
+.kp-sp-page .kp-sp-header .kp-sp-history:focus-visible{outline:2px solid #1749c9;outline-offset:3px;border-radius:4px}
+.kp-sp-page .kp-sp-empty{color:var(--sp-muted)}
+.kp-sp-page[data-theme="dark"] .kp-sp-empty{color:#a4b0c7}
