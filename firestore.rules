@@ -7,8 +7,266 @@ service cloud.firestore {
         && request.auth.uid == userId
         && request.resource.data.uid == userId
         && request.resource.data.role == 'customer'
+        && request.resource.data.phone is string
+        && request.resource.data.phone.matches('^0[789][01][0-9]{8}
+          'uid', 'fullName', 'email', 'phone', 'role', 'emailVerified', 'createdAt'
+        ]);
+      // Customers may edit only basic profile fields. Verification, role,
+      // identity/KYC, wallet and security fields are server-controlled.
+      allow update: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.role == resource.data.role
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['phone'])
+          || (request.resource.data.phone is string
+            && request.resource.data.phone.matches('^0[789][01][0-9]{8}
+          'fullName', 'phone', 'photoURL', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Customer catalogue is public-read; only trusted admins may edit it.
+    match /serviceCatalog/{serviceId} {
+      allow read: if true;
+      allow create, update, delete: if request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+        && request.auth.token.email_verified == true;
+    }
+
+    // Airtime network options are configured by administrators and read by customers.
+    match /airtimeNetworks/{networkId} {
+      allow read: if true;
+      allow create, update, delete: if request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+        && request.auth.token.email_verified == true;
+    }
+
+
+    // Data plans are readable by customers; only administrators can manage bundles and prices.
+    match /dataPlans/{planId} {
+      allow read: if true;
+      allow create, update, delete: if request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+        && request.auth.token.email_verified == true;
+    }
+
+    // Shared product catalogue for Gift Cards, Foreign Numbers, Cable TV and Electricity.
+    match /serviceProducts/{productId} {
+      allow read: if true;
+      allow create, update, delete: if request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+        && request.auth.token.email_verified == true;
+    }
+
+
+    // Private provider configuration must never be readable by customers.
+    match /privateServiceProductConfig/{productId} {
+      allow read, create, update, delete: if request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+        && request.auth.token.email_verified == true;
+    }
+
+    // Games and game packs are public-read for the customer catalogue; only admins can manage them.
+    match /games/{gameId} {
+      allow read: if true;
+      allow create, update, delete: if request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+        && request.auth.token.email_verified == true;
+    }
+
+    match /gamePacks/{packId} {
+      allow read: if true;
+      allow create, update, delete: if request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+        && request.auth.token.email_verified == true;
+    }
+
+    // Public read powers the customer carousel; only verified admins can manage banners.
+    match /promotions/{promotionId} {
+      allow read: if true;
+      allow create, update, delete: if request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+        && request.auth.token.email_verified == true;
+    }
+  }
+})
         && request.resource.data.keys().hasOnly([
-          'uid', 'fullName', 'email', 'role', 'emailVerified', 'createdAt'
+          'uid', 'fullName', 'email', 'phone', 'role', 'emailVerified', 'createdAt'
+        ]);
+      // Customers may edit only basic profile fields. Verification, role,
+      // identity/KYC, wallet and security fields are server-controlled.
+      allow update: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.role == resource.data.role
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'fullName', 'phone', 'photoURL', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Customer catalogue is public-read; only trusted admins may edit it.
+    match /serviceCatalog/{serviceId} {
+      allow read: if true;
+      allow create, update, delete: if request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+        && request.auth.token.email_verified == true;
+    }
+
+    // Airtime network options are configured by administrators and read by customers.
+    match /airtimeNetworks/{networkId} {
+      allow read: if true;
+      allow create, update, delete: if request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+        && request.auth.token.email_verified == true;
+    }
+
+
+    // Data plans are readable by customers; only administrators can manage bundles and prices.
+    match /dataPlans/{planId} {
+      allow read: if true;
+      allow create, update, delete: if request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+        && request.auth.token.email_verified == true;
+    }
+
+    // Shared product catalogue for Gift Cards, Foreign Numbers, Cable TV and Electricity.
+    match /serviceProducts/{productId} {
+      allow read: if true;
+      allow create, update, delete: if request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+        && request.auth.token.email_verified == true;
+    }
+
+
+    // Private provider configuration must never be readable by customers.
+    match /privateServiceProductConfig/{productId} {
+      allow read, create, update, delete: if request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+        && request.auth.token.email_verified == true;
+    }
+
+    // Games and game packs are public-read for the customer catalogue; only admins can manage them.
+    match /games/{gameId} {
+      allow read: if true;
+      allow create, update, delete: if request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+        && request.auth.token.email_verified == true;
+    }
+
+    match /gamePacks/{packId} {
+      allow read: if true;
+      allow create, update, delete: if request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+        && request.auth.token.email_verified == true;
+    }
+
+    // Public read powers the customer carousel; only verified admins can manage banners.
+    match /promotions/{promotionId} {
+      allow read: if true;
+      allow create, update, delete: if request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+        && request.auth.token.email_verified == true;
+    }
+  }
+})))
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'fullName', 'phone', 'photoURL', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Customer catalogue is public-read; only trusted admins may edit it.
+    match /serviceCatalog/{serviceId} {
+      allow read: if true;
+      allow create, update, delete: if request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+        && request.auth.token.email_verified == true;
+    }
+
+    // Airtime network options are configured by administrators and read by customers.
+    match /airtimeNetworks/{networkId} {
+      allow read: if true;
+      allow create, update, delete: if request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+        && request.auth.token.email_verified == true;
+    }
+
+
+    // Data plans are readable by customers; only administrators can manage bundles and prices.
+    match /dataPlans/{planId} {
+      allow read: if true;
+      allow create, update, delete: if request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+        && request.auth.token.email_verified == true;
+    }
+
+    // Shared product catalogue for Gift Cards, Foreign Numbers, Cable TV and Electricity.
+    match /serviceProducts/{productId} {
+      allow read: if true;
+      allow create, update, delete: if request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+        && request.auth.token.email_verified == true;
+    }
+
+
+    // Private provider configuration must never be readable by customers.
+    match /privateServiceProductConfig/{productId} {
+      allow read, create, update, delete: if request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+        && request.auth.token.email_verified == true;
+    }
+
+    // Games and game packs are public-read for the customer catalogue; only admins can manage them.
+    match /games/{gameId} {
+      allow read: if true;
+      allow create, update, delete: if request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+        && request.auth.token.email_verified == true;
+    }
+
+    match /gamePacks/{packId} {
+      allow read: if true;
+      allow create, update, delete: if request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+        && request.auth.token.email_verified == true;
+    }
+
+    // Public read powers the customer carousel; only verified admins can manage banners.
+    match /promotions/{promotionId} {
+      allow read: if true;
+      allow create, update, delete: if request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+        && request.auth.token.email_verified == true;
+    }
+  }
+})
+        && request.resource.data.keys().hasOnly([
+          'uid', 'fullName', 'email', 'phone', 'role', 'emailVerified', 'createdAt'
         ]);
       // Customers may edit only basic profile fields. Verification, role,
       // identity/KYC, wallet and security fields are server-controlled.
