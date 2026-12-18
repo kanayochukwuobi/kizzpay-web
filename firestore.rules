@@ -27,7 +27,8 @@ service cloud.firestore {
       allow read: if true;
       allow create, update, delete: if request.auth != null
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+        && request.auth.token.email_verified == true;
     }
 
     // Airtime network options are configured by administrators and read by customers.
@@ -35,7 +36,8 @@ service cloud.firestore {
       allow read: if true;
       allow create, update, delete: if request.auth != null
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+        && request.auth.token.email_verified == true;
     }
 
 
@@ -44,7 +46,8 @@ service cloud.firestore {
       allow read: if true;
       allow create, update, delete: if request.auth != null
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+        && request.auth.token.email_verified == true;
     }
 
     // Shared product catalogue for Gift Cards, Foreign Numbers, Cable TV and Electricity.
@@ -52,7 +55,8 @@ service cloud.firestore {
       allow read: if true;
       allow create, update, delete: if request.auth != null
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+        && request.auth.token.email_verified == true;
     }
 
 
@@ -60,7 +64,8 @@ service cloud.firestore {
     match /privateServiceProductConfig/{productId} {
       allow read, create, update, delete: if request.auth != null
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+        && request.auth.token.email_verified == true;
     }
 
     // Games and game packs are public-read for the customer catalogue; only admins can manage them.
@@ -68,14 +73,16 @@ service cloud.firestore {
       allow read: if true;
       allow create, update, delete: if request.auth != null
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+        && request.auth.token.email_verified == true;
     }
 
     match /gamePacks/{packId} {
       allow read: if true;
       allow create, update, delete: if request.auth != null
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+        && request.auth.token.email_verified == true;
     }
 
     // Public read powers the customer carousel; only verified admins can manage banners.
@@ -83,7 +90,8 @@ service cloud.firestore {
       allow read: if true;
       allow create, update, delete: if request.auth != null
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+        && request.auth.token.email_verified == true;
     }
   }
 }
