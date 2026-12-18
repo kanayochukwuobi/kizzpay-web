@@ -180,7 +180,7 @@ export function SignupForm() {
 
     // Nigerian local phone format for initial registration. SMS verification will be added later.
     const normalizedPhone = phone.replace(/[\s()-]/g, "");
-    if (!/^0[789][01][0-9]{8}$/.test(normalizedPhone)) {
+    if (!/^0[789][0-9]{9}$/.test(normalizedPhone)) {
       setError("Enter a valid Nigerian phone number, for example 08012345678.");
       return;
     }
