@@ -45,6 +45,8 @@ import {
   Plus,
   Minus,
   X,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 
 import { auth } from "@/lib/firebase";
@@ -85,6 +87,7 @@ export default function DashboardPage() {
   const [emailVerified, setEmailVerified] = useState(false);
   const [spendBalanceMinor, setSpendBalanceMinor] = useState<number | null>(null);
   const [spendBalanceLoading, setSpendBalanceLoading] = useState(false);
+  const [balanceVisible, setBalanceVisible] = useState(true);
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [message, setMessage] = useState("");
@@ -97,8 +100,6 @@ export default function DashboardPage() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [activeMobileTab, setActiveMobileTab] = useState("home");
-  const [activitySearch, setActivitySearch] = useState("");
-  const [pageSize, setPageSize] = useState("10");
   const [quickServices, setQuickServices] = useState<QuickService[]>(fallbackQuickServices);
   const [serviceCatalogueLoaded, setServiceCatalogueLoaded] = useState(false);
   const [preferredServiceNames, setPreferredServiceNames] = useState<string[]>([]);
@@ -710,7 +711,12 @@ useEffect(() => {
             <div className="kp-balance-copy">
               
               <h1>Good day, {firstName}</h1>
-              <p>{spendBalanceLoading ? "Loading wallet balance..." : spendBalanceMinor !== null ? new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(spendBalanceMinor / 100) : "Wallet balance unavailable"}</p>
+              <div className="kp-balance-value-row">
+                <p>{!balanceVisible ? "••••••••" : spendBalanceLoading ? "Loading wallet balance..." : spendBalanceMinor !== null ? new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(spendBalanceMinor / 100) : "Wallet balance unavailable"}</p>
+                <button type="button" className="kp-balance-visibility" onClick={() => setBalanceVisible((visible) => !visible)} aria-label={balanceVisible ? "Hide balance" : "Show balance"} title={balanceVisible ? "Hide balance" : "Show balance"}>
+                  {balanceVisible ? <Eye size={18} /> : <EyeOff size={18} />}
+                </button>
+              </div>
             </div>
 
             <div className="kp-balance-actions">
@@ -730,7 +736,12 @@ useEffect(() => {
             <div className="kp-mobile-wallet-copy">
               
               <p>Good day, {firstName}</p>
-              <h2>{spendBalanceLoading ? "Loading wallet balance..." : spendBalanceMinor !== null ? new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(spendBalanceMinor / 100) : "Wallet balance unavailable"}</h2>
+              <div className="kp-mobile-balance-value-row">
+                <h2>{!balanceVisible ? "••••••••" : spendBalanceLoading ? "Loading wallet balance..." : spendBalanceMinor !== null ? new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(spendBalanceMinor / 100) : "Wallet balance unavailable"}</h2>
+                <button type="button" className="kp-mobile-balance-visibility" onClick={() => setBalanceVisible((visible) => !visible)} aria-label={balanceVisible ? "Hide balance" : "Show balance"} title={balanceVisible ? "Hide balance" : "Show balance"}>
+                  {balanceVisible ? <Eye size={19} /> : <EyeOff size={19} />}
+                </button>
+              </div>
             </div>
 
             <div className="kp-wallet-art" aria-hidden="true">
@@ -951,87 +962,6 @@ useEffect(() => {
                   )}
                 </div>
               ) : <p className="kp-promo-empty">New KizzPay offers will appear here.</p>}
-            </div>
-          </section>
-
-          {/* RECENT ACTIVITY */}
-          <section className="kp-panel kp-activity-panel" id="activity">
-            <div className="kp-activity-heading">
-              <div>
-                <h2 className="kp-desktop-activity-title">Recent activity</h2>
-<h2 className="kp-mobile-activity-title">Recent Transactions</h2>
-<p className="kp-desktop-activity-description">
-  Wallet credits and debits from your account.
-</p>
-              </div>
-
-              <div className="kp-activity-tools">
-                <label className="kp-activity-search">
-                  <Search size={17} />
-                  <input
-                    type="search"
-                    placeholder="Search activity"
-                    value={activitySearch}
-                    onChange={(event) => setActivitySearch(event.target.value)}
-                  />
-                  {activitySearch && (
-                    <button
-                      onClick={() => setActivitySearch("")}
-                      aria-label="Clear search"
-                    >
-                      <X size={14} />
-                    </button>
-                  )}
-                </label>
-
-                <select
-                  value={pageSize}
-                  onChange={(event) => setPageSize(event.target.value)}
-                  aria-label="Rows per page"
-                >
-                  <option value="10">10 / page</option>
-                  <option value="20">20 / page</option>
-                  <option value="50">50 / page</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="kp-activity-table-wrap">
-              <table className="kp-activity-table">
-                <thead>
-                  <tr>
-                    <th>DATE</th>
-                    <th>TYPE</th>
-                    <th>AMOUNT</th>
-                    <th>TITLE</th>
-                    <th>STATUS</th>
-                    <th>REFERENCE</th>
-                  </tr>
-                </thead>
-              </table>
-
-              <div className="kp-empty-activity">
-                <span><History size={24} /></span>
-                <b>
-  {activitySearch
-    ? "No matching activity"
-    : "No transactions yet"}
-</b>
-                <p>
-                  {activitySearch
-                    ? "Try another search term."
-                    : "Fund your wallet or use a service and your activity will appear here."}
-                </p>
-              </div>
-            </div>
-
-            <div className="kp-table-footer">
-              <span>Showing 0 of 0 activities</span>
-              <div>
-                <button disabled aria-label="Previous page"><ChevronLeft size={17} /></button>
-                <span>1</span>
-                <button disabled aria-label="Next page"><ChevronRight size={17} /></button>
-              </div>
             </div>
           </section>
 
