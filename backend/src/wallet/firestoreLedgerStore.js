@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { createLedgerTransaction } from "./ledgerModel.js";
 
 function hash(value) {
   return createHash("sha256").update(value).digest("hex");
@@ -47,12 +48,13 @@ export function createFirestoreLedgerStore({ db, serverTimestamp }) {
   return Object.freeze({
     async post(transactionRecord) {
       validateTransactionRecord(transactionRecord);
+      const validatedRecord = createLedgerTransaction(transactionRecord);
 
       const ledgerId = buildLedgerDocumentId(
-        transactionRecord.ownerUid,
-        transactionRecord.idempotencyKey,
+        validatedRecord.ownerUid,
+        validatedRecord.idempotencyKey,
       );
-      const fingerprint = hash(JSON.stringify(transactionRecord));
+      const fingerprint = hash(JSON.stringify(validatedRecord));
       const ledgerRef = db.collection("walletLedger").doc(ledgerId);
 
       return db.runTransaction(async (firestoreTransaction) => {
@@ -74,13 +76,13 @@ export function createFirestoreLedgerStore({ db, serverTimestamp }) {
         }
 
         const storedRecord = {
-          ...transactionRecord,
-          entries: transactionRecord.entries.map((entry) => ({ ...entry })),
+          ...validatedRecord,
+          entries: validatedRecord.entries.map((entry) => ({ ...entry })),
         };
 
         firestoreTransaction.create(ledgerRef, {
-          ownerUid: transactionRecord.ownerUid,
-          idempotencyKey: transactionRecord.idempotencyKey,
+          ownerUid: validatedRecord.ownerUid,
+          idempotencyKey: validatedRecord.idempotencyKey,
           fingerprint,
           transaction: storedRecord,
           postedAt: serverTimestamp(),
