@@ -141,6 +141,35 @@ test("rejects reuse of an idempotency key for a different transaction", async ()
   assert.equal(documents.size, 1);
 });
 
+test("revalidates journal balance before writing to Firestore", async () => {
+  const { db, documents } = makeFakeFirestore();
+  const store = createFirestoreLedgerStore({ db, serverTimestamp: () => "SERVER_TIMESTAMP" });
+  const invalid = {
+    ...makeTransaction(),
+    entries: [
+      {
+        accountKind: "wallet",
+        accountId: "spend_NGN",
+        ownerUid: "customer-1",
+        walletType: "spend",
+        currency: "NGN",
+        direction: "debit",
+        amountMinor: 25000,
+      },
+      {
+        accountKind: "system",
+        systemAccount: "service_clearing",
+        currency: "NGN",
+        direction: "credit",
+        amountMinor: 24000,
+      },
+    ],
+  };
+
+  await assert.rejects(() => store.post(invalid), /must balance/);
+  assert.equal(documents.size, 0);
+});
+
 test("rejects invalid Firestore dependencies and unvalidated records", async () => {
   assert.throws(() => createFirestoreLedgerStore({ db: {}, serverTimestamp: () => 1 }), /Firestore Admin/);
   const { db } = makeFakeFirestore();
