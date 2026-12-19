@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { ArrowDownLeft, ArrowLeft, ArrowUpRight, CheckCircle2, Clock3, ReceiptText } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
-import "./history.css";
+import "../history.css";
 
 type Transaction = { id: string; type: string; description: string; walletType: string; currency: string; direction: "credit" | "debit"; amountMinor: number; createdAt: string; status: string };
 const label = (value: string) => value.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
