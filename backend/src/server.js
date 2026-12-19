@@ -59,6 +59,41 @@ app.get("/api/admin/auth-check", requireFirebaseAuth, requireAdmin, (_req, res) 
   res.set("Cache-Control", "no-store").json({ authorized: true, role: "admin" });
 });
 
+// Wallet availability is controlled by administrators. Missing settings default
+// to locked so unfinished wallet functionality is never exposed accidentally.
+app.get("/api/platform/features", async (_req, res) => {
+  try {
+    const db = getFirestore(getFirebaseAdminApp());
+    const snapshot = await db.collection("platformSettings").doc("features").get();
+    const available = snapshot.exists && snapshot.data()?.walletAvailable === true;
+    return res.set("Cache-Control", "no-store").json({ walletAvailable: available, walletStatus: available ? "available" : "coming_soon" });
+  } catch (error) {
+    console.error("Platform feature settings read failed:", error?.message);
+    return res.status(503).json({ error: "Platform settings are temporarily unavailable." });
+  }
+});
+
+app.put("/api/admin/platform/features", requireFirebaseAuth, requireAdmin, async (req, res) => {
+  if (typeof req.body?.walletAvailable !== "boolean") {
+    return res.status(400).json({ error: "walletAvailable must be a boolean." });
+  }
+  try {
+    const db = getFirestore(getFirebaseAdminApp());
+    await db.collection("platformSettings").doc("features").set({
+      walletAvailable: req.body.walletAvailable,
+      updatedAt: new Date().toISOString(),
+      updatedBy: req.firebaseUser.uid,
+    }, { merge: true });
+    return res.set("Cache-Control", "no-store").json({
+      walletAvailable: req.body.walletAvailable,
+      walletStatus: req.body.walletAvailable ? "available" : "coming_soon",
+    });
+  } catch (error) {
+    console.error("Platform feature settings update failed:", error?.message);
+    return res.status(500).json({ error: "Unable to update platform settings." });
+  }
+});
+
 app.get("/api/health", (_req, res) => {
   res.json({ status: "ok", service: "KizzPay API", timestamp: new Date().toISOString() });
 });
