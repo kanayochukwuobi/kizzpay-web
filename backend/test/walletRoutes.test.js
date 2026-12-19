@@ -88,6 +88,39 @@ test("transaction history returns only the selected wallet's safe transaction su
   assert.equal("ownerUid" in body.transactions[0], false);
 });
 
+
+test("unified history returns all wallet activity newest first for the authenticated owner", async () => {
+  const records = [
+    makeRecord("older", "customer-a", "spend", "NGN", "debit", 12000, "2026-12-18T10:00:00.000Z"),
+    makeRecord("newer", "customer-a", "spend", "NGN", "credit", 50000, "2026-12-19T10:00:00.000Z"),
+    makeRecord("private", "customer-b", "spend", "NGN", "credit", 90000, "2026-12-20T10:00:00.000Z"),
+  ];
+  const response = await request(makeApp({ records }), "/api/wallets/history");
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.deepEqual(body.transactions.map((item) => item.id), ["newer", "older"]);
+  assert.equal(body.transactions[0].direction, "credit");
+  assert.equal(body.transactions[0].amountMinor, 50000);
+  assert.equal("ownerUid" in body.transactions[0], false);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+});
+
+test("unified history details only return a transaction owned by the signed-in customer", async () => {
+  const records = [makeRecord("owned-record", "customer-a", "spend", "NGN", "debit", 12000, "2026-12-18T10:00:00.000Z")];
+  const response = await request(makeApp({ records }), "/api/wallets/history/owned-record");
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.transaction.id, "owned-record");
+  assert.equal(body.transaction.amountMinor, 12000);
+  assert.equal("ownerUid" in body.transaction, false);
+});
+
+test("unified history does not reveal another customer's transaction", async () => {
+  const records = [makeRecord("private-record", "customer-b", "spend", "NGN", "credit", 12000, "2026-12-18T10:00:00.000Z")];
+  const response = await request(makeApp({ records }), "/api/wallets/history/private-record");
+  assert.equal(response.status, 404);
+});
+
 test("rejects unsupported wallet and currency combinations", async () => {
   const response = await request(makeApp(), "/api/wallets/spend/USD/transactions");
   assert.equal(response.status, 400);
