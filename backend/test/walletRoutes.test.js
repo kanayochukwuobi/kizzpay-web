@@ -38,6 +38,7 @@ function makeApp({ uid = "customer-a", records = [], fail = false } = {}) {
 async function request(app, path) {
   const server = app.listen(0);
   try {
+    await new Promise((resolve) => server.once("listening", resolve));
     const address = server.address();
     return await fetch(`http://127.0.0.1:${address.port}${path}`);
   } finally {
