@@ -46,7 +46,7 @@ Wallet entries carry the wallet owner, wallet type, currency, and account ID. Sy
 
 The pure model freezes the returned transaction and entry objects to discourage accidental mutation in application code. This is not a substitute for database-level append-only permissions.
 
-## Persistence requirements (not implemented yet)
+## Production persistence requirements
 
 When the ledger is connected to Firestore:
 
@@ -62,7 +62,7 @@ When the ledger is connected to Firestore:
 
 ## Current scope
 
-This is a pure domain-model foundation only. It does not create Firestore accounts, expose wallet APIs, accept deposits, process withdrawals, or move real funds. Idempotency is described and validated as input here, but enforcement requires the future atomic persistence layer.
+The pure domain model and an isolated Firestore ledger writer are implemented. The writer has unit tests using a fake Firestore transaction, but it has not been connected to the live Firebase project or an Express route. It does not create wallet accounts, expose wallet APIs, accept deposits, process withdrawals, or move real funds. Production requirements below still need to be completed before any live financial operation.
 
 
 ## Firestore persistence foundation
