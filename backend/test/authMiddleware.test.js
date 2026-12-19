@@ -1,0 +1,151 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createAuthMiddleware } from "../src/authMiddleware.js";
+
+function createResponse() {
+  return {
+    statusCode: 200,
+    body: undefined,
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+    json(value) {
+      this.body = value;
+      return this;
+    },
+  };
+}
+
+async function invoke(handler, { authorization, uid = "customer-uid" } = {}) {
+  const req = {
+    headers: authorization ? { authorization } : {},
+    firebaseUser: { uid },
+  };
+  const res = createResponse();
+  let nextCalled = false;
+  await handler(req, res, () => {
+    nextCalled = true;
+  });
+  return { req, res, nextCalled };
+}
+
+function createHarness(overrides = {}) {
+  const dependencies = {
+    initializeAdmin() {},
+    async verifyIdToken(token) {
+      if (token !== "valid-token") throw new Error("invalid token");
+      return { uid: "customer-uid", email_verified: true };
+    },
+    async getUserProfile(uid) {
+      return {
+        exists: uid === "admin-uid" || uid === "customer-uid",
+        data: () => ({ role: uid === "admin-uid" ? "admin" : "customer" }),
+      };
+    },
+    ...overrides,
+  };
+  return createAuthMiddleware(dependencies);
+}
+
+test("rejects requests without a bearer token", async () => {
+  const middleware = createHarness();
+  const { res, nextCalled } = await invoke(middleware.requireFirebaseAuth);
+  assert.equal(res.statusCode, 401);
+  assert.deepEqual(res.body, { error: "Authentication is required." });
+  assert.equal(nextCalled, false);
+});
+
+test("rejects an invalid Firebase ID token", async () => {
+  const middleware = createHarness();
+  const { res, nextCalled } = await invoke(middleware.requireFirebaseAuth, {
+    authorization: "Bearer invalid-token",
+  });
+  assert.equal(res.statusCode, 401);
+  assert.match(res.body.error, /session is invalid or has expired/i);
+  assert.equal(nextCalled, false);
+});
+
+test("rejects a valid token when the email is not verified", async () => {
+  const middleware = createHarness({
+    async verifyIdToken() {
+      return { uid: "customer-uid", email_verified: false };
+    },
+  });
+  const { res, nextCalled } = await invoke(middleware.requireFirebaseAuth, {
+    authorization: "Bearer valid-token",
+  });
+  assert.equal(res.statusCode, 403);
+  assert.deepEqual(res.body, { error: "Please verify your email address first." });
+  assert.equal(nextCalled, false);
+});
+
+test("allows a verified Firebase user through authentication", async () => {
+  const middleware = createHarness();
+  const { req, res, nextCalled } = await invoke(middleware.requireFirebaseAuth, {
+    authorization: "Bearer valid-token",
+  });
+  assert.equal(res.statusCode, 200);
+  assert.equal(req.firebaseUser.uid, "customer-uid");
+  assert.equal(nextCalled, true);
+});
+
+test("rejects a user with no Firestore profile from admin access", async () => {
+  const middleware = createHarness({
+    async getUserProfile() {
+      return { exists: false, data: () => undefined };
+    },
+  });
+  const { res, nextCalled } = await invoke(middleware.requireAdmin);
+  assert.equal(res.statusCode, 403);
+  assert.deepEqual(res.body, { error: "Administrator access is required." });
+  assert.equal(nextCalled, false);
+});
+
+test("rejects a customer role from admin access", async () => {
+  const middleware = createHarness();
+  const { res, nextCalled } = await invoke(middleware.requireAdmin);
+  assert.equal(res.statusCode, 403);
+  assert.deepEqual(res.body, { error: "Administrator access is required." });
+  assert.equal(nextCalled, false);
+});
+
+test("allows an administrator role through admin authorization", async () => {
+  const middleware = createHarness();
+  const { req, res, nextCalled } = await invoke(middleware.requireAdmin, {
+    uid: "admin-uid",
+  });
+  assert.equal(res.statusCode, 200);
+  assert.equal(req.firebaseUserProfile.role, "admin");
+  assert.equal(nextCalled, true);
+});
+
+test("returns a safe service error when Firebase Admin cannot initialize", async () => {
+  const middleware = createHarness({
+    initializeAdmin() {
+      throw new Error("private configuration detail");
+    },
+  });
+  const { res, nextCalled } = await invoke(middleware.requireFirebaseAuth, {
+    authorization: "Bearer valid-token",
+  });
+  assert.equal(res.statusCode, 503);
+  assert.deepEqual(res.body, {
+    error: "Secure authentication is not configured correctly.",
+  });
+  assert.equal(nextCalled, false);
+});
+
+test("returns a safe service error when the admin profile lookup fails", async () => {
+  const middleware = createHarness({
+    async getUserProfile() {
+      throw new Error("private database detail");
+    },
+  });
+  const { res, nextCalled } = await invoke(middleware.requireAdmin);
+  assert.equal(res.statusCode, 503);
+  assert.deepEqual(res.body, {
+    error: "Administrator permissions could not be verified.",
+  });
+  assert.equal(nextCalled, false);
+});
