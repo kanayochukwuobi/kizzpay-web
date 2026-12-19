@@ -657,66 +657,32 @@ useEffect(() => {
             <h1>{firstName}</h1>
           </div> */}
 
-          {/* DESKTOP WELCOME */}
-          <section className="kp-welcome">
-            <div>
-              <h1>Good day, {fullName}</h1>
-              <p>Balances and recent activity.</p>
+          {/* DESKTOP SPENDABLE BALANCE */}
+          <section className="kp-welcome kp-balance-banner">
+            <div className="kp-balance-copy">
+              <span className="kp-balance-eyebrow">SPENDABLE BALANCE</span>
+              <h1>Good day, {firstName}</h1>
+              <p>Wallet balance unavailable</p>
             </div>
 
-            <button className="kp-fund-button" disabled title="Wallet funding is not connected yet">
-              <Wallet size={18} />
-              Fund account
-            </button>
+            <div className="kp-balance-actions">
+              <button className="kp-fund-button" disabled title="Wallet funding is not connected yet">
+                <Wallet size={18} />
+                Fund Wallet
+              </button>
+              <button className="kp-withdraw-button" disabled title="Withdrawals are not connected yet">
+                <ArrowRight size={18} />
+                Withdraw
+              </button>
+            </div>
           </section>
 
-          {/* DESKTOP SUMMARY CARDS */}
-          <section className="kp-summary-grid">
-            <article className="kp-summary-card">
-              <div>
-                <span>USD balance</span>
-                <div className="kp-summary-icon"><Wallet size={20} /></div>
-              </div>
-              <strong>—</strong>
-              <small>Wallet integration pending</small>
-            </article>
-
-            <article className="kp-summary-card">
-              <div>
-                <span>NGN balance</span>
-                <div className="kp-summary-icon"><Wallet size={20} /></div>
-              </div>
-              <strong>—</strong>
-              <small>Wallet integration pending</small>
-            </article>
-
-            <article className="kp-summary-card">
-              <div>
-                <span>Purchased numbers</span>
-                <div className="kp-summary-icon"><Phone size={20} /></div>
-              </div>
-              <strong>—</strong>
-              <small>Account data not connected</small>
-            </article>
-
-            <article className="kp-summary-card">
-              <div>
-                <span>Purchased accounts</span>
-                <div className="kp-summary-icon"><Users size={20} /></div>
-              </div>
-              <strong>—</strong>
-              <small>Account data not connected</small>
-            </article>
-          </section>
-
-          {/* MOBILE WALLET CARD */}
+          {/* MOBILE SPENDABLE BALANCE */}
           <section className="kp-mobile-wallet" id="wallet">
             <div className="kp-mobile-wallet-copy">
-              <span>MY WALLET</span>
-              <p>Good day,</p>
-              <h2>{firstName}</h2>
-              <strong>—</strong>
-              <small>Wallet balance unavailable</small>
+              <span>SPENDABLE BALANCE</span>
+              <p>Good day, {firstName}</p>
+              <h2>Wallet balance unavailable</h2>
             </div>
 
             <div className="kp-wallet-art" aria-hidden="true">
