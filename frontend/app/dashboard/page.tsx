@@ -54,6 +54,7 @@ import { useAuth } from "@/components/AuthProvider";
 
 type QuickService = { id: string; name: string; icon: typeof Smartphone; href: string; status: "active" | "coming_soon" | "disabled" };
 type WalletAccountSummary = { walletType: "spend" | "savings"; currency: "NGN" | "USD" | "GBP"; balanceMinor: number; status: string };
+type LatestTransaction = { id: string; type: string; description: string; currency: string; direction: "credit" | "debit"; amountMinor: number; createdAt: string; status: string };
 const moreServicesShortcut: QuickService = { id: "more-services", name: "More Services", icon: Grid3X3, href: "/dashboard/services", status: "active" };
 const fallbackQuickServices: QuickService[] = [
   { id: "airtime", name: "Airtime", icon: Smartphone, href: "/dashboard/services/airtime", status: "active" },
@@ -88,6 +89,7 @@ export default function DashboardPage() {
   const [spendBalanceMinor, setSpendBalanceMinor] = useState<number | null>(null);
   const [spendBalanceLoading, setSpendBalanceLoading] = useState(false);
   const [balanceVisible, setBalanceVisible] = useState(true);
+  const [latestTransaction, setLatestTransaction] = useState<LatestTransaction | null>(null);
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [message, setMessage] = useState("");
@@ -215,6 +217,34 @@ export default function DashboardPage() {
     }
 
     loadSpendBalance();
+    return () => { cancelled = true; };
+  }, [user, emailVerified]);
+
+
+  useEffect(() => {
+    if (!user || !emailVerified) {
+      setLatestTransaction(null);
+      return;
+    }
+    let cancelled = false;
+    async function loadLatestTransaction() {
+      try {
+        const token = await user!.getIdToken();
+        const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+        const response = await fetch(`${apiBase}/api/wallets/history`, {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: "no-store",
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Unable to load latest transaction.");
+        const records = Array.isArray(data.transactions) ? data.transactions : [];
+        if (!cancelled) setLatestTransaction(records[0] || null);
+      } catch (error) {
+        console.warn("Dashboard latest transaction could not be loaded:", error);
+        if (!cancelled) setLatestTransaction(null);
+      }
+    }
+    loadLatestTransaction();
     return () => { cancelled = true; };
   }, [user, emailVerified]);
 
@@ -731,6 +761,17 @@ useEffect(() => {
             </div>
           </section>
 
+          {latestTransaction && (
+            <Link href="/dashboard/history" className="kp-latest-transaction kp-latest-transaction-desktop">
+              <span className={latestTransaction.direction === "credit" ? "kp-latest-transaction-icon credit" : "kp-latest-transaction-icon debit"}>
+                {latestTransaction.direction === "credit" ? <ArrowRight size={17} /> : <ArrowRight size={17} />}
+              </span>
+              <span className="kp-latest-transaction-copy"><b>Latest transaction</b><small>{latestTransaction.description.replaceAll("_", " ")}</small></span>
+              <strong className={latestTransaction.direction}>{latestTransaction.direction === "credit" ? "+" : "−"}{new Intl.NumberFormat("en-NG", { style: "currency", currency: latestTransaction.currency, minimumFractionDigits: 2 }).format(latestTransaction.amountMinor / 100)}</strong>
+              <span className="kp-latest-transaction-link">Transactions <ArrowRight size={14} /></span>
+            </Link>
+          )}
+
           {/* MOBILE SPENDABLE BALANCE */}
           <section className="kp-mobile-wallet" id="wallet">
             <div className="kp-mobile-wallet-copy">
@@ -760,6 +801,17 @@ useEffect(() => {
               </button>
             </div>
           </section>
+
+          {latestTransaction && (
+            <Link href="/dashboard/history" className="kp-latest-transaction kp-latest-transaction-mobile">
+              <span className={latestTransaction.direction === "credit" ? "kp-latest-transaction-icon credit" : "kp-latest-transaction-icon debit"}>
+                {latestTransaction.direction === "credit" ? <ArrowRight size={17} /> : <ArrowRight size={17} />}
+              </span>
+              <span className="kp-latest-transaction-copy"><b>{latestTransaction.description.replaceAll("_", " ")}</b><small>{new Date(latestTransaction.createdAt).toLocaleString("en-NG", { dateStyle: "medium", timeStyle: "short" })}</small></span>
+              <strong className={latestTransaction.direction}>{latestTransaction.direction === "credit" ? "+" : "−"}{new Intl.NumberFormat("en-NG", { style: "currency", currency: latestTransaction.currency, minimumFractionDigits: 2 }).format(latestTransaction.amountMinor / 100)}</strong>
+              <span className="kp-latest-transaction-chevron"><ArrowRight size={16} /></span>
+            </Link>
+          )}
 
           {/* QUICK ACTIONS + PROMOTIONS */}
           <section className="kp-feature-grid">
@@ -1089,7 +1141,7 @@ useEffect(() => {
   </Link>
 
   <Link
-    href="#activity"
+    href="/dashboard/history"
     className={activeMobileTab === "history" ? "active" : ""}
     onClick={() => setActiveMobileTab("history")}
     aria-current={activeMobileTab === "history" ? "page" : undefined}
