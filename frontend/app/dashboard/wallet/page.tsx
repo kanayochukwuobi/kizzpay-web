@@ -48,6 +48,8 @@ export default function WalletPage() {
   const { user, loading } = useAuth();
   const router = useRouter();
   const [theme, setTheme] = useState<"light" | "dark">("light");
+  const [walletAvailable, setWalletAvailable] = useState(false);
+  const [featureLoading, setFeatureLoading] = useState(true);
   const [wallets, setWallets] = useState<WalletAccount[]>([]);
   const [transactions, setTransactions] = useState<WalletTransaction[]>([]);
   const [selectedWallet, setSelectedWallet] = useState<WalletType>("spend");
@@ -125,7 +127,7 @@ export default function WalletPage() {
     }
     loadHistory();
     return () => { cancelled = true; };
-  }, [user, selectedWallet, selectedCurrency]);
+  }, [user, walletAvailable, selectedWallet, selectedCurrency]);
 
   const spendWallet = wallets.find((wallet) => wallet.walletType === "spend" && wallet.currency === "NGN");
   const savingsWallets = useMemo(
@@ -152,6 +154,24 @@ export default function WalletPage() {
     setSelectedWallet("savings");
     setSelectedCurrency(currency);
     scrollToHistory();
+  }
+
+  if (loading || !user || featureLoading) {
+    return <main className="kp-loading"><div className="kp-loading-mark">K</div><span>Loading Wallet...</span></main>;
+  }
+
+  if (!walletAvailable) {
+    return (
+      <main className="kp-dashboard kp-wallet-page" data-theme={theme} style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: 24 }}>
+        <section style={{ width: "min(100%, 520px)", textAlign: "center", padding: "48px 30px", borderRadius: 24, background: "var(--admin-card, #fff)", border: "1px solid var(--line, #e8ebf3)", boxShadow: "0 20px 60px rgba(10,35,90,.08)" }}>
+          <span style={{ width: 72, height: 72, margin: "0 auto 22px", display: "grid", placeItems: "center", borderRadius: 22, background: "rgba(7,91,255,.09)", color: "#075bff" }}><LockKeyhole size={32} /></span>
+          <span style={{ color: "#075bff", fontSize: 11, fontWeight: 800, letterSpacing: ".16em" }}>KIZZPAY WALLET</span>
+          <h1 style={{ margin: "12px 0", fontSize: 30 }}>Wallet Coming Soon</h1>
+          <p style={{ margin: "0 auto 26px", maxWidth: 370, color: "var(--muted, #69718a)", lineHeight: 1.7 }}>We’re preparing the KizzPay Wallet experience. It will be available here once it’s ready.</p>
+          <Link href="/dashboard" style={{ display: "inline-flex", alignItems: "center", gap: 9, padding: "12px 18px", borderRadius: 12, background: "#075bff", color: "#fff", fontWeight: 700 }}><ArrowLeft size={17} /> Back to dashboard</Link>
+        </section>
+      </main>
+    );
   }
 
   if (loading || (!user && !error)) {
