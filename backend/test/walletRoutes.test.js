@@ -12,7 +12,7 @@ function makeRecord(id, ownerUid, walletType, currency, direction, amountMinor, 
       currency,
       createdAt,
       entries: [
-        { accountKind: "wallet", ownerUid, walletType, currency, direction, amountMinor },
+        { accountKind: "wallet", accountId: `${walletType}_${currency}`, ownerUid, walletType, currency, direction, amountMinor },
         { accountKind: "system", currency, direction: direction === "debit" ? "credit" : "debit", amountMinor },
       ],
     },
