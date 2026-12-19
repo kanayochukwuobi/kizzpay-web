@@ -660,7 +660,7 @@ useEffect(() => {
           {/* DESKTOP SPENDABLE BALANCE */}
           <section className="kp-welcome kp-balance-banner">
             <div className="kp-balance-copy">
-              <span className="kp-balance-eyebrow">SPENDABLE BALANCE</span>
+              
               <h1>Good day, {firstName}</h1>
               <p>Wallet balance unavailable</p>
             </div>
@@ -680,7 +680,7 @@ useEffect(() => {
           {/* MOBILE SPENDABLE BALANCE */}
           <section className="kp-mobile-wallet" id="wallet">
             <div className="kp-mobile-wallet-copy">
-              <span>SPENDABLE BALANCE</span>
+              
               <p>Good day, {firstName}</p>
               <h2>Wallet balance unavailable</h2>
             </div>
