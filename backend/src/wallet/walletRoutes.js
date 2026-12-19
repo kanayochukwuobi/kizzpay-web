@@ -31,6 +31,30 @@ function safeTransactionSummary(record, walletType, currency) {
   };
 }
 
+
+function safeUnifiedTransaction(record) {
+  const transaction = record.transaction;
+  if (!transaction || !Array.isArray(transaction.entries)) return null;
+  const walletEntry = transaction.entries.find((entry) =>
+    entry.accountKind === "wallet"
+    && entry.ownerUid === record.ownerUid
+    && typeof entry.walletType === "string"
+    && typeof entry.currency === "string"
+  );
+  if (!walletEntry) return null;
+  return {
+    id: record.id,
+    type: transaction.transactionType,
+    description: transaction.transactionType.replaceAll("_", " "),
+    walletType: walletEntry.walletType,
+    currency: walletEntry.currency,
+    direction: walletEntry.direction,
+    amountMinor: walletEntry.amountMinor,
+    createdAt: transaction.createdAt,
+    status: "posted",
+  };
+}
+
 export function createWalletRouter({ requireFirebaseAuth, walletReadStore }) {
   if (typeof requireFirebaseAuth !== "function") {
     throw new TypeError("Wallet routes require Firebase authentication middleware.");
@@ -66,6 +90,39 @@ export function createWalletRouter({ requireFirebaseAuth, walletReadStore }) {
     } catch (error) {
       console.error("Wallet summary request failed:", error);
       return res.status(500).json({ error: "Unable to load your wallets right now." });
+    }
+  });
+
+
+  // Unified customer history: one row per posted ledger transaction, newest first.
+  router.get("/history", async (req, res) => {
+    try {
+      const ownerUid = req.firebaseUser.uid;
+      const records = await walletReadStore.listOwnerTransactions(ownerUid);
+      const transactions = records
+        .filter((record) => record.ownerUid === ownerUid)
+        .map(safeUnifiedTransaction)
+        .filter(Boolean)
+        .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+      return res.set("Cache-Control", "no-store").json({ transactions });
+    } catch (error) {
+      console.error("Unified transaction history request failed:", error);
+      return res.status(500).json({ error: "Unable to load your transaction history right now." });
+    }
+  });
+
+  router.get("/history/:id", async (req, res) => {
+    try {
+      const ownerUid = req.firebaseUser.uid;
+      const records = await walletReadStore.listOwnerTransactions(ownerUid);
+      const record = records.find((item) => item.ownerUid === ownerUid && item.id === req.params.id);
+      if (!record) return res.status(404).json({ error: "Transaction not found." });
+      const transaction = safeUnifiedTransaction(record);
+      if (!transaction) return res.status(404).json({ error: "Transaction not found." });
+      return res.set("Cache-Control", "no-store").json({ transaction });
+    } catch (error) {
+      console.error("Transaction detail request failed:", error);
+      return res.status(500).json({ error: "Unable to load this transaction right now." });
     }
   });
 
