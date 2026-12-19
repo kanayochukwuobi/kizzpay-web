@@ -3,6 +3,10 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import { requireAdmin, requireFirebaseAuth } from "./authMiddleware.js";
+import { getFirestore } from "firebase-admin/firestore";
+import { getFirebaseAdminApp } from "./firebaseAdmin.js";
+import { createFirestoreWalletReadStore } from "./wallet/firestoreWalletReadStore.js";
+import { createWalletRouter } from "./wallet/walletRoutes.js";
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -348,6 +352,20 @@ app.get("/api/data-plans", async (req, res) => {
     return res.status(500).json({ error: "Unable to load data plans." });
   }
 });
+
+
+// Read-only customer wallet APIs. Authentication supplies the UID; clients
+// cannot choose another owner or write wallet balances through these routes.
+const walletReadStore = {
+  async listOwnerTransactions(ownerUid) {
+    const db = getFirestore(getFirebaseAdminApp());
+    return createFirestoreWalletReadStore({ db }).listOwnerTransactions(ownerUid);
+  },
+};
+app.use("/api/wallets", createWalletRouter({
+  requireFirebaseAuth,
+  walletReadStore,
+}));
 
 app.use((req, res) => res.status(404).json({ error: "Route not found" }));
 app.listen(PORT, () => console.log(`KizzPay API running at http://localhost:${PORT}`));
