@@ -10,7 +10,7 @@ function validateTransactionRecord(record) {
     throw new TypeError("A validated ledger transaction is required.");
   }
   if (typeof record.ownerUid !== "string" || !record.ownerUid.trim()) {
-    throw new TypeError("Ledger transaction owner is required.");
+    throw new TypeError("A validated ledger transaction owner is required.");
   }
   if (typeof record.idempotencyKey !== "string" || record.idempotencyKey.length < 8) {
     throw new TypeError("Ledger transaction idempotency key is required.");
