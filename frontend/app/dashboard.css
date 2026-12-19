@@ -3680,3 +3680,26 @@
     height: 48px;
   }
 }
+
+
+/* Compact latest-transaction strip beneath the balance card */
+.kp-latest-transaction{min-height:62px;display:flex;align-items:center;gap:12px;padding:11px 15px;margin:-7px 0 22px;border:1px solid var(--kp-border);border-radius:14px;background:var(--kp-surface);color:var(--kp-text);text-decoration:none;box-shadow:var(--kp-shadow);transition:border-color .2s,transform .2s}
+.kp-latest-transaction:hover{border-color:var(--kp-accent);transform:translateY(-1px)}
+.kp-latest-transaction-icon{width:34px;height:34px;flex:0 0 auto;display:grid;place-items:center;border-radius:50%;background:rgba(24,177,112,.13);color:#15965a}
+.kp-latest-transaction-icon.debit{background:rgba(214,107,54,.12);color:#d66b36}
+.kp-latest-transaction-copy{min-width:0;flex:1;display:grid;gap:4px}
+.kp-latest-transaction-copy b{font-size:11px;font-weight:800;text-transform:capitalize}
+.kp-latest-transaction-copy small{overflow:hidden;color:var(--kp-muted);font-size:10px;text-overflow:ellipsis;white-space:nowrap;text-transform:capitalize}
+.kp-latest-transaction>strong{font-size:11px;white-space:nowrap}
+.kp-latest-transaction>strong.credit{color:#15965a}
+.kp-latest-transaction>strong.debit{color:#d66b36}
+.kp-latest-transaction-link{display:flex;align-items:center;gap:5px;color:var(--kp-muted);font-size:10px;font-weight:750;white-space:nowrap}
+.kp-latest-transaction-mobile{display:none}
+@media(max-width:760px){
+ .kp-latest-transaction-desktop{display:none}
+ .kp-latest-transaction-mobile{display:flex;min-height:58px;margin:10px 0 0;padding:10px 11px;border-radius:13px;box-shadow:none}
+ .kp-latest-transaction-mobile .kp-latest-transaction-copy b{font-size:11px}
+ .kp-latest-transaction-mobile .kp-latest-transaction-copy small{font-size:9px}
+ .kp-latest-transaction-mobile>strong{font-size:10px}
+ .kp-latest-transaction-chevron{display:grid;place-items:center;color:var(--kp-muted)}
+}
