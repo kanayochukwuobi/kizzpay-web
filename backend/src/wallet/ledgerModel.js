@@ -126,6 +126,9 @@ export function createLedgerTransaction({
     normalizedEntries.filter((entry) => entry.accountKind === "wallet").map((entry) => entry.walletType),
   );
 
+  if (walletTypes.size === 0) {
+    throw new TypeError("A customer ledger transaction must include at least one wallet entry.");
+  }
   if (walletTypes.size > 1) {
     throw new TypeError("A ledger transaction cannot mix spend and savings wallets.");
   }
