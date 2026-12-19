@@ -62,6 +62,18 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
     }
 
+    // Wallet records are private. All client access is denied; the trusted
+    // backend uses the Firebase Admin SDK and exposes narrowly scoped APIs.
+    // This prevents customers and browser code from writing balances or
+    // modifying/deleting posted ledger records.
+    match /walletAccounts/{accountId} {
+      allow read, write: if false;
+    }
+
+    match /walletLedger/{ledgerId} {
+      allow read, write: if false;
+    }
+
     // Service catalogue shown to customers.
     match /serviceCatalog/{serviceId} {
       allow read: if true;
