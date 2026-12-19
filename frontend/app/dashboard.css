@@ -3581,3 +3581,20 @@
     line-height: 1.35;
   }
 }
+
+
+/* Compact dashboard balance cards */
+.kp-balance-banner {
+  min-height: 150px;
+  margin-bottom: 19px;
+  padding: 22px 26px;
+}
+.kp-balance-copy { display:flex; flex-direction:column; gap:3px; }
+.kp-balance-banner .kp-balance-copy h1 { margin:0 0 3px; }
+.kp-balance-actions { gap:9px; }
+.kp-balance-actions .kp-fund-button,
+.kp-withdraw-button { min-height:44px; padding:0 17px; }
+@media (max-width:760px) {
+  .kp-mobile-wallet { min-height:228px; }
+  .kp-mobile-wallet-copy h2 { margin-top:3px; }
+}
