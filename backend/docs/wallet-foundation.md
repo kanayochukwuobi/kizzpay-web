@@ -29,17 +29,37 @@ The account identifier is scoped to its owner and uses `spend_NGN`, `savings_NGN
 
 All amounts must be supplied to the domain layer as decimal strings and stored as integer minor units. Do not use JavaScript floating-point values for monetary calculations.
 
-## Security and ledger rules for the next implementation stages
+## Ledger model
 
-1. The client must never write wallet balances or ledger entries directly.
-2. All balance-changing operations must be authenticated and authorized on the backend.
-3. Use an append-only transaction ledger; do not treat a client-provided balance as authoritative.
-4. Give each provider event and financial operation a unique idempotency/reference key so retries cannot credit or debit twice.
-5. Verify provider transactions server-side and reconcile provider records against the internal ledger.
-6. Keep spend and savings account types separate in every ledger entry.
-7. Currency conversion must record both source and destination amounts, the quoted rate, fees, quote expiry, and customer confirmation.
-8. Do not activate real-money deposits, withdrawals, custody, or transfers until the appropriate regulated provider, permissions, KYC/AML controls, and operational reconciliation are in place.
+The pure journal model lives in `src/wallet/ledgerModel.js`.
+
+Each journal transaction:
+
+- Has an owner, transaction type, unique idempotency key, currency, and timestamp.
+- Contains at least two entries, with positive integer minor-unit amounts.
+- Uses debit and credit entries whose totals balance exactly.
+- Is restricted to one currency per journal transaction.
+- Cannot mix spend and savings wallet entries.
+- Can include a customer wallet account and a corresponding system clearing account.
+
+Wallet entries carry the wallet owner, wallet type, currency, and account ID. System entries identify a named system account and currency. The balance helper calculates a wallet balance from its matching credits and debits; entries for another wallet type or currency do not affect it.
+
+The pure model freezes the returned transaction and entry objects to discourage accidental mutation in application code. This is not a substitute for database-level append-only permissions.
+
+## Persistence requirements (not implemented yet)
+
+When the ledger is connected to Firestore:
+
+1. Write the journal transaction and its entries atomically in a Firestore transaction or equivalent.
+2. Enforce idempotency with a unique, server-controlled document key or equivalent transaction-safe constraint. A check-then-write sequence outside an atomic transaction is not sufficient.
+3. Only trusted backend code may create ledger entries or update any cached balance.
+4. Never accept a client-supplied balance as authoritative. Derive balances from ledger entries or maintain a cached balance updated atomically with the journal.
+5. Prevent updates and deletes to posted ledger entries. Corrections should be represented by new reversing/adjustment entries with an audit trail.
+6. Verify provider events server-side and reconcile provider records against the internal ledger.
+7. Keep spend and savings account types separate in every journal transaction.
+8. A currency conversion must be represented as two separately balanced currency journals linked by one conversion reference, with the quoted rate, fees, expiry, and customer confirmation recorded.
+9. Do not activate real-money deposits, withdrawals, custody, or transfers until the appropriate regulated provider, permissions, KYC/AML controls, and operational reconciliation are in place.
 
 ## Current scope
 
-This is a domain-model foundation only. It does not create Firestore accounts, expose wallet APIs, accept deposits, process withdrawals, or move real funds. Provider integration and production ledger persistence are separate later stages.
+This is a pure domain-model foundation only. It does not create Firestore accounts, expose wallet APIs, accept deposits, process withdrawals, or move real funds. Idempotency is described and validated as input here, but enforcement requires the future atomic persistence layer.
