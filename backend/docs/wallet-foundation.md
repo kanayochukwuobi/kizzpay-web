@@ -63,3 +63,18 @@ When the ledger is connected to Firestore:
 ## Current scope
 
 This is a pure domain-model foundation only. It does not create Firestore accounts, expose wallet APIs, accept deposits, process withdrawals, or move real funds. Idempotency is described and validated as input here, but enforcement requires the future atomic persistence layer.
+
+
+## Firestore persistence foundation
+
+The Firestore writer lives in `src/wallet/firestoreLedgerStore.js`. It writes a journal record to `walletLedger` inside a Firestore transaction. The document ID is a SHA-256 digest of the owner ID and idempotency key, so the same customer operation resolves to the same document path without exposing those values in the document ID.
+
+Before writing, the store reconstructs and validates the journal using the ledger domain model. If the same idempotency key is retried with the same transaction, it returns the existing record. Reusing that key for a different transaction is rejected as an idempotency conflict.
+
+The store is dependency-injected and has unit tests using a fake Firestore transaction. These tests do not connect to the live Firebase project. The backend must supply the Firebase Admin Firestore instance and server timestamp factory when the store is wired into an authenticated route.
+
+## Firestore client rules
+
+The root `firestore.rules` now explicitly denies browser/client reads and writes to `walletAccounts` and `walletLedger`. Trusted backend code uses the Firebase Admin SDK, which bypasses Firestore Security Rules. Any future customer wallet/history screen must read through authenticated backend endpoints, not direct client Firestore access.
+
+No wallet route is wired into the Express server yet. No wallet account documents are created and no real funds are moved.
