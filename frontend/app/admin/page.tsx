@@ -10,11 +10,12 @@ import { useAuth } from "@/components/AuthProvider";
 import {
   Activity, ArrowRight, BarChart3, Bell, ChevronRight, CircleHelp,
   Gift, LayoutDashboard, LogOut, Megaphone, Package, Settings, Gamepad2,
-  RadioTower, ShieldCheck, Users, WalletCards, Database, Tv, Phone, Zap
+  RadioTower, ShieldCheck, Users, WalletCards, Database, Tv, Phone, Zap, LockKeyhole
 } from "lucide-react";
 
 type Overview = { services: number; activeServices: number; promotions: number; activePromotions: number };
 const modules = [
+  { href: "/admin/feature-controls", title: "Feature controls", description: "Control which platform areas customers can access.", icon: LockKeyhole, tag: "Available" },
   { href: "/admin/services", title: "Service catalogue", description: "Add, organise and control the services customers see.", icon: Package, tag: "Available" },
   { href: "/admin/promotions", title: "Promotion banners", description: "Create campaigns and manage the dashboard carousel.", icon: Megaphone, tag: "Available" },
   { href: "/admin/airtime-networks", title: "Airtime networks", description: "Manage network names, logos, order and customer availability.", icon: RadioTower, tag: "Available" },
@@ -105,6 +106,7 @@ export default function AdminDashboardPage() {
         <div className="kp-portal-nav-label">WORKSPACE</div>
         <Link href="/admin" className="kp-portal-nav-item active"><LayoutDashboard size={18} /> Overview</Link>
         <Link href="/admin/services" className="kp-portal-nav-item"><Package size={18} /> Services</Link>
+        <Link href="/admin/feature-controls" className="kp-portal-nav-item"><LockKeyhole size={18} /> Feature controls</Link>
         <Link href="/admin/promotions" className="kp-portal-nav-item"><Megaphone size={18} /> Promotions</Link>
         <Link href="/admin/airtime-networks" className="kp-portal-nav-item"><RadioTower size={18} /> Airtime networks</Link>
         <Link href="/admin/data-plans" className="kp-portal-nav-item"><Database size={18} /> Data plans</Link>
