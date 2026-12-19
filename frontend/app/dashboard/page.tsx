@@ -40,6 +40,8 @@ import {
   ShieldCheck,
   Sparkles,
   ArrowRight,
+  ArrowDownLeft,
+  ArrowUpRight,
   Pencil,
   Lock,
   Plus,
@@ -764,7 +766,7 @@ useEffect(() => {
           {latestTransaction && (
             <Link href="/dashboard/history" className="kp-latest-transaction kp-latest-transaction-desktop">
               <span className={latestTransaction.direction === "credit" ? "kp-latest-transaction-icon credit" : "kp-latest-transaction-icon debit"}>
-                {latestTransaction.direction === "credit" ? <ArrowRight size={17} /> : <ArrowRight size={17} />}
+                {latestTransaction.direction === "credit" ? <ArrowDownLeft size={17} /> : <ArrowUpRight size={17} />}
               </span>
               <span className="kp-latest-transaction-copy"><b>Latest transaction</b><small>{latestTransaction.description.replaceAll("_", " ")}</small></span>
               <strong className={latestTransaction.direction}>{latestTransaction.direction === "credit" ? "+" : "−"}{new Intl.NumberFormat("en-NG", { style: "currency", currency: latestTransaction.currency, minimumFractionDigits: 2 }).format(latestTransaction.amountMinor / 100)}</strong>
