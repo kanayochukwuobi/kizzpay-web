@@ -7,7 +7,7 @@ import { getFirebaseAdminApp } from "./firebaseAdmin.js";
 export function createAuthMiddleware({ initializeAdmin, verifyIdToken, getUserProfile }) {
   async function requireFirebaseAuth(req, res, next) {
     const header = req.headers.authorization || "";
-    const match = header.match(/^Bearer\\s+(.+)$/i);
+    const match = header.match(/^Bearer\s+(.+)$/i);
     const token = match?.[1]?.trim() || null;
 
     if (!token) {
