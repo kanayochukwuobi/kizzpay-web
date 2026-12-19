@@ -3598,3 +3598,85 @@
   .kp-mobile-wallet { min-height:228px; }
   .kp-mobile-wallet-copy h2 { margin-top:3px; }
 }
+
+
+/* Dashboard balance visibility and compact mobile card */
+.kp-balance-value-row,
+.kp-mobile-balance-value-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.kp-balance-value-row p,
+.kp-mobile-balance-value-row h2 {
+  margin: 0;
+}
+.kp-balance-visibility,
+.kp-mobile-balance-visibility {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid rgba(255,255,255,.28);
+  border-radius: 50%;
+  background: rgba(255,255,255,.12);
+  color: inherit;
+  cursor: pointer;
+}
+.kp-mobile-balance-value-row {
+  position: relative;
+  z-index: 3;
+  gap: 9px;
+  margin-top: 3px;
+}
+.kp-mobile-balance-value-row h2 {
+  max-width: calc(100% - 44px);
+  overflow-wrap: anywhere;
+}
+.kp-mobile-wallet {
+  min-height: 180px;
+}
+.kp-mobile-wallet-copy p {
+  margin-top: 5px;
+}
+.kp-mobile-wallet-copy h2 {
+  max-width: 100%;
+}
+.kp-mobile-wallet .kp-wallet-art {
+  top: 20px;
+  right: 16px;
+  width: 92px;
+  height: 92px;
+  opacity: .55;
+}
+.kp-mobile-wallet .kp-wallet-art > svg {
+  width: 56px;
+  height: 56px;
+}
+.kp-mobile-wallet .kp-wallet-actions button {
+  min-height: 42px;
+}
+@media (max-width: 760px) {
+  .kp-mobile-wallet {
+    min-height: 180px;
+    padding: 17px 17px 14px;
+    border-radius: 19px;
+  }
+  .kp-mobile-wallet-copy p {
+    margin: 7px 0 4px;
+  }
+  .kp-mobile-balance-value-row h2 {
+    font-size: 19px;
+  }
+  .kp-mobile-wallet .kp-wallet-art {
+    top: 15px;
+    right: 13px;
+    width: 78px;
+    height: 78px;
+  }
+  .kp-mobile-wallet .kp-wallet-art > svg {
+    width: 48px;
+    height: 48px;
+  }
+}
