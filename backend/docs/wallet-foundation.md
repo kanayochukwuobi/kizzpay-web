@@ -78,3 +78,15 @@ The store is dependency-injected and has unit tests using a fake Firestore trans
 The root `firestore.rules` now explicitly denies browser/client reads and writes to `walletAccounts` and `walletLedger`. Trusted backend code uses the Firebase Admin SDK, which bypasses Firestore Security Rules. Any future customer wallet/history screen must read through authenticated backend endpoints, not direct client Firestore access.
 
 No wallet route is wired into the Express server yet. No wallet account documents are created and no real funds are moved.
+
+
+## Authenticated read-only wallet API
+
+The backend mounts the customer wallet router at `/api/wallets`. Every route first passes through Firebase ID-token authentication and email-verification checks. The customer UID is taken exclusively from `req.firebaseUser.uid`; there is no request parameter for selecting another owner.
+
+- `GET /api/wallets` returns the Spend NGN wallet and Savings NGN/USD/GBP wallets. Balances are calculated from the customer's posted ledger entries in integer minor units.
+- `GET /api/wallets/:walletType/:currency/transactions` returns up to 50 recent summaries for the selected wallet. Internal system-account entries and other customers' records are not returned.
+
+These endpoints are read-only. They do not create wallet account documents, post ledger entries, accept deposits, process withdrawals, or initiate transfers. The account status remains `pending_provider_setup`.
+
+The current reader loads the authenticated customer's ledger records to calculate balances and select history. This is suitable for the development foundation and must be replaced with a paginated/aggregated read strategy before production-scale use. Firestore client access to wallet collections remains denied; only the authenticated backend uses the Admin SDK.
