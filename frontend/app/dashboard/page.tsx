@@ -51,6 +51,7 @@ import { auth } from "@/lib/firebase";
 import { useAuth } from "@/components/AuthProvider";
 
 type QuickService = { id: string; name: string; icon: typeof Smartphone; href: string; status: "active" | "coming_soon" | "disabled" };
+type WalletAccountSummary = { walletType: "spend" | "savings"; currency: "NGN" | "USD" | "GBP"; balanceMinor: number; status: string };
 const moreServicesShortcut: QuickService = { id: "more-services", name: "More Services", icon: Grid3X3, href: "/dashboard/services", status: "active" };
 const fallbackQuickServices: QuickService[] = [
   { id: "airtime", name: "Airtime", icon: Smartphone, href: "/dashboard/services/airtime", status: "active" },
@@ -82,6 +83,8 @@ export default function DashboardPage() {
   const router = useRouter();
 
   const [emailVerified, setEmailVerified] = useState(false);
+  const [spendBalanceMinor, setSpendBalanceMinor] = useState<number | null>(null);
+  const [spendBalanceLoading, setSpendBalanceLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [message, setMessage] = useState("");
@@ -168,6 +171,51 @@ export default function DashboardPage() {
   useEffect(() => {
     setEmailVerified(!!user?.emailVerified);
   }, [user]);
+
+  useEffect(() => {
+    if (!user || !emailVerified) {
+      setSpendBalanceMinor(null);
+      setSpendBalanceLoading(false);
+      return;
+    }
+
+    const currentUser = user;
+    let cancelled = false;
+
+    async function loadSpendBalance() {
+      setSpendBalanceLoading(true);
+      setSpendBalanceMinor(null);
+      try {
+        const token = await currentUser.getIdToken();
+        const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+        const response = await fetch(`${apiBase}/api/wallets`, {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: "no-store",
+        });
+        const data = await response.json();
+        if (!response.ok) {
+          throw new Error(data.error || "Unable to load wallet balance.");
+        }
+
+        const spendWallet = (Array.isArray(data.wallets) ? data.wallets : [])
+          .find((wallet: WalletAccountSummary) => wallet.walletType === "spend" && wallet.currency === "NGN");
+
+        if (!spendWallet || !Number.isSafeInteger(spendWallet.balanceMinor) || spendWallet.balanceMinor < 0) {
+          throw new Error("Spend balance is not available.");
+        }
+
+        if (!cancelled) setSpendBalanceMinor(spendWallet.balanceMinor);
+      } catch (error) {
+        console.warn("Dashboard spend balance could not be loaded:", error);
+        if (!cancelled) setSpendBalanceMinor(null);
+      } finally {
+        if (!cancelled) setSpendBalanceLoading(false);
+      }
+    }
+
+    loadSpendBalance();
+    return () => { cancelled = true; };
+  }, [user, emailVerified]);
 
   useEffect(() => {
     let cancelled = false;
@@ -662,7 +710,7 @@ useEffect(() => {
             <div className="kp-balance-copy">
               
               <h1>Good day, {firstName}</h1>
-              <p>Wallet balance unavailable</p>
+              <p>{spendBalanceLoading ? "Loading wallet balance..." : spendBalanceMinor !== null ? new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(spendBalanceMinor / 100) : "Wallet balance unavailable"}</p>
             </div>
 
             <div className="kp-balance-actions">
@@ -682,7 +730,7 @@ useEffect(() => {
             <div className="kp-mobile-wallet-copy">
               
               <p>Good day, {firstName}</p>
-              <h2>Wallet balance unavailable</h2>
+              <h2>{spendBalanceLoading ? "Loading wallet balance..." : spendBalanceMinor !== null ? new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(spendBalanceMinor / 100) : "Wallet balance unavailable"}</h2>
             </div>
 
             <div className="kp-wallet-art" aria-hidden="true">
