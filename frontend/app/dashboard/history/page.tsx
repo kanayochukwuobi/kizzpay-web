@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowDownLeft, ArrowLeft, ArrowUpRight, CheckCircle2, ChevronDown, Download, Filter, FileText, Percent, ReceiptText } from "lucide-react";
+import { ArrowDownLeft, ArrowLeft, ArrowUpRight, CheckCircle2, ChevronDown, Download, Filter, FileText, Percent, ReceiptText, X } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import "./history.css";
 
@@ -53,6 +53,14 @@ export default function TransactionHistoryPage() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [walletFilter, setWalletFilter] = useState("all");
   const [showMoreFilters, setShowMoreFilters] = useState(false);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [draftType, setDraftType] = useState("all");
+  const [draftStatus, setDraftStatus] = useState("all");
+  const [draftWallet, setDraftWallet] = useState("all");
+  const [startDate, setStartDate] = useState(() => `${new Date().getFullYear()}-01-01`);
+  const [endDate, setEndDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [minAmount, setMinAmount] = useState("");
+  const [maxAmount, setMaxAmount] = useState("");
   const [showAnalysis, setShowAnalysis] = useState(false);
   const [selectedMonth, setSelectedMonth] = useState("");
 
@@ -95,11 +103,17 @@ export default function TransactionHistoryPage() {
   const types = useMemo(() => Array.from(new Set(transactions.map((item) => item.type).filter(Boolean))).sort(), [transactions]);
   const wallets = useMemo(() => Array.from(new Set(transactions.map((item) => item.walletType).filter(Boolean))).sort(), [transactions]);
   const monthTransactions = useMemo(() => transactions.filter((item) => monthKey(item.createdAt) === selectedMonth), [transactions, selectedMonth]);
-  const filtered = useMemo(() => monthTransactions.filter((item) =>
-    (typeFilter === "all" || item.type === typeFilter) &&
-    (statusFilter === "all" || item.status.toLowerCase() === statusFilter) &&
-    (walletFilter === "all" || item.walletType === walletFilter)
-  ), [monthTransactions, typeFilter, statusFilter, walletFilter]);
+  const filtered = useMemo(() => monthTransactions.filter((item) => {
+    const date = new Date(item.createdAt);
+    const amount = item.amountMinor / 100;
+    return (typeFilter === "all" || item.type === typeFilter) &&
+      (statusFilter === "all" || item.status.toLowerCase() === statusFilter) &&
+      (walletFilter === "all" || item.walletType === walletFilter) &&
+      (!startDate || date >= new Date(startDate + "T00:00:00")) &&
+      (!endDate || date <= new Date(endDate + "T23:59:59")) &&
+      (minAmount === "" || amount >= Number(minAmount)) &&
+      (maxAmount === "" || amount <= Number(maxAmount));
+  }), [monthTransactions, typeFilter, statusFilter, walletFilter, startDate, endDate, minAmount, maxAmount]);
   const currency = monthTransactions[0]?.currency || "NGN";
   const incoming = monthTransactions.filter((item) => item.direction === "credit" && item.currency === currency).reduce((sum, item) => sum + item.amountMinor, 0);
   const outgoing = monthTransactions.filter((item) => item.direction === "debit" && item.currency === currency).reduce((sum, item) => sum + item.amountMinor, 0);
@@ -128,10 +142,28 @@ export default function TransactionHistoryPage() {
       <section className="kp-history-filters" aria-label="Transaction filters">
         <label><span className="sr-only">Transaction type</span><select value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)}><option value="all">All Types</option>{types.map((type) => <option value={type} key={type}>{title(type)}</option>)}</select><ChevronDown size={15} /></label>
         <label><span className="sr-only">Transaction status</span><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="all">All Status</option><option value="successful">Successful</option><option value="pending">Pending</option><option value="failed">Failed</option><option value="reversed">Reversed</option></select><ChevronDown size={15} /></label>
-        <button className={showMoreFilters ? "kp-history-filter-button active" : "kp-history-filter-button"} onClick={() => setShowMoreFilters((value) => !value)} aria-label="More filters"><Filter size={21} /></button>
+        <button className={filterOpen ? "kp-history-filter-button active" : "kp-history-filter-button"} onClick={() => { setDraftType(typeFilter); setDraftStatus(statusFilter); setDraftWallet(walletFilter); setFilterOpen(true); }} aria-label="Open filters"><Filter size={21} /></button>
       </section>
 
-      {showMoreFilters && <section className="kp-history-extra-filter"><label>Account<select value={walletFilter} onChange={(event) => setWalletFilter(event.target.value)}><option value="all">All Accounts</option>{wallets.map((wallet) => <option key={wallet} value={wallet}>{title(wallet)}</option>)}</select></label></section>}
+      {filterOpen && <div className="kp-filter-backdrop" onClick={() => setFilterOpen(false)}>
+        <section className="kp-filter-sheet" role="dialog" aria-modal="true" aria-labelledby="kp-filter-title" onClick={(event) => event.stopPropagation()}>
+          <div className="kp-filter-sheet-heading"><h2 id="kp-filter-title">Filters</h2><button onClick={() => setFilterOpen(false)} aria-label="Close filters"><X size={22} /></button></div>
+          <div className="kp-filter-scroll">
+            <section className="kp-filter-section"><h3>All Types</h3><div className="kp-filter-chips">
+              <button className={draftType === "all" ? "selected" : ""} onClick={() => setDraftType("all")}>All Categories</button>
+              {types.slice(0, showMoreFilters ? types.length : 8).map((type) => <button key={type} className={draftType === type ? "selected" : ""} onClick={() => setDraftType(type)}>{title(type)}</button>)}
+              {types.length > 8 && <button onClick={() => setShowMoreFilters((value) => !value)}>{showMoreFilters ? "Show Less" : "Show More"} <ChevronDown size={14} /></button>}
+            </div></section>
+            <section className="kp-filter-section"><h3>Status</h3><div className="kp-filter-chips">
+              {[["all","All Status"],["successful","Successful"],["pending","Pending"],["failed","Failed"],["to_be_paid","To be paid"],["reversed","Reversed"]].map(([value,label]) => <button key={value} className={draftStatus === value ? "selected" : ""} onClick={() => setDraftStatus(value)}>{label}</button>)}
+            </div></section>
+            <section className="kp-filter-section"><h3>Time Range</h3><div className="kp-filter-range"><input aria-label="Start date" type="date" value={startDate} onChange={(event) => setStartDate(event.target.value)} /><span>–</span><input aria-label="End date" type="date" value={endDate} onChange={(event) => setEndDate(event.target.value)} /></div></section>
+            <section className="kp-filter-section"><h3>Amount</h3><div className="kp-filter-range"><input aria-label="Minimum amount" type="number" min="0" placeholder="Min Amount" value={minAmount} onChange={(event) => setMinAmount(event.target.value)} /><span>–</span><input aria-label="Maximum amount" type="number" min="0" placeholder="Max Amount" value={maxAmount} onChange={(event) => setMaxAmount(event.target.value)} /></div></section>
+            <section className="kp-filter-section"><h3>Account</h3><div className="kp-filter-chips">{[["all","All Accounts"],...wallets.map((wallet) => [wallet,title(wallet)])].map(([value,label]) => <button key={value} className={draftWallet === value ? "selected" : ""} onClick={() => setDraftWallet(value)}>{label}</button>)}</div></section>
+          </div>
+          <div className="kp-filter-actions"><button className="reset" onClick={() => { setDraftType("all"); setDraftStatus("all"); setDraftWallet("all"); setStartDate(""); setEndDate(""); setMinAmount(""); setMaxAmount(""); }}>Reset</button><button className="apply" onClick={() => { setTypeFilter(draftType); setStatusFilter(draftStatus); setWalletFilter(draftWallet); setFilterOpen(false); }}>Apply</button></div>
+        </section>
+      </div>}
 
       <section className="kp-history-month-card">
         <div className="kp-history-month-heading">
