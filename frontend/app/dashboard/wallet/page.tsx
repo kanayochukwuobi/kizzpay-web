@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -55,6 +55,7 @@ export default function WalletPage() {
   const [walletsLoading, setWalletsLoading] = useState(true);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [error, setError] = useState("");
+  const historySectionRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     const syncTheme = () => {
@@ -137,14 +138,20 @@ export default function WalletPage() {
     wallet.walletType === selectedWallet && wallet.currency === selectedCurrency
   );
 
+  function scrollToHistory() {
+    historySectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
   function selectSpend() {
     setSelectedWallet("spend");
     setSelectedCurrency("NGN");
+    scrollToHistory();
   }
 
   function selectSavings(currency: Currency) {
     setSelectedWallet("savings");
     setSelectedCurrency(currency);
+    scrollToHistory();
   }
 
   if (loading || (!user && !error)) {
@@ -214,7 +221,7 @@ export default function WalletPage() {
             </div>
           </section>
 
-          <section className="kp-wallet-history-panel">
+          <section ref={historySectionRef} className="kp-wallet-history-panel" id="wallet-account-activity">
             <div className="kp-wallet-history-heading">
               <div>
                 <span className="kp-wallet-eyebrow">ACCOUNT ACTIVITY</span>
