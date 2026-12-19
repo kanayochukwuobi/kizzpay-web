@@ -100,11 +100,12 @@ export default function WalletPage() {
 
   useEffect(() => {
     if (!user) return;
+    const currentUser = user;
     let cancelled = false;
     async function loadHistory() {
       setHistoryLoading(true);
       try {
-        const token = await user.getIdToken();
+        const token = await currentUser.getIdToken();
         const response = await fetch(
           `${apiBase}/api/wallets/${selectedWallet}/${selectedCurrency}/transactions`,
           { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" }
