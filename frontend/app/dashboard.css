@@ -3496,3 +3496,88 @@
  .kp-wallet-notice{padding:12px;font-size:10px}
  .kp-wallet-footer-link{justify-content:center}
 }
+
+
+/* DASHBOARD SPENDABLE BALANCE */
+.kp-balance-banner {
+  min-height: 176px;
+  margin-bottom: 24px;
+  padding: 27px 30px;
+  background:
+    radial-gradient(ellipse at 88% 15%, rgba(37, 112, 255, .18), transparent 38%),
+    linear-gradient(115deg, var(--kp-surface), var(--kp-surface-2));
+}
+
+.kp-balance-copy {
+  min-width: 0;
+}
+
+.kp-balance-eyebrow {
+  display: block;
+  margin-bottom: 10px;
+  color: var(--kp-accent);
+  font-size: 10px;
+  font-weight: 850;
+  letter-spacing: 1.35px;
+}
+
+.kp-balance-banner .kp-balance-copy h1 {
+  margin-bottom: 7px;
+}
+
+.kp-balance-banner .kp-balance-copy p {
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.kp-balance-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 11px;
+}
+
+.kp-balance-actions .kp-fund-button,
+.kp-withdraw-button {
+  min-height: 48px;
+  padding: 0 20px;
+  border-radius: 12px;
+  cursor: not-allowed;
+}
+
+.kp-balance-actions .kp-fund-button:disabled,
+.kp-withdraw-button:disabled {
+  opacity: .72;
+}
+
+.kp-withdraw-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  border: 1px solid var(--kp-border);
+  background: var(--kp-surface);
+  color: var(--kp-text);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.kp-mobile-wallet-copy h2 {
+  max-width: 72%;
+  font-size: 18px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 760px) {
+  .kp-mobile-wallet {
+    min-height: 255px;
+  }
+
+  .kp-mobile-wallet-copy h2 {
+    max-width: 72%;
+    margin-top: 5px;
+    font-size: 18px;
+    line-height: 1.35;
+  }
+}
