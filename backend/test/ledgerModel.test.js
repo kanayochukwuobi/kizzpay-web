@@ -75,6 +75,15 @@ test("rejects zero, negative, fractional, and unsafe entry amounts", () => {
   }
 });
 
+test("rejects a journal transaction that contains no customer wallet entry", () => {
+  assert.throws(() => transaction({
+    entries: [
+      systemEntry({ systemAccount: "provider_clearing", direction: "debit", amountMinor: 1000 }),
+      systemEntry({ systemAccount: "service_revenue", direction: "credit", amountMinor: 1000 }),
+    ],
+  }), /at least one wallet entry/);
+});
+
 test("rejects a transaction that mixes spend and savings wallets", () => {
   assert.throws(() => transaction({
     entries: [
