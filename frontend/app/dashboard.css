@@ -3723,3 +3723,31 @@
  .kp-latest-transaction-mobile>strong{font-size:9px}
  .kp-latest-transaction-mobile .kp-latest-transaction-link{font-size:9px}
 }
+
+/* Final dashboard wallet-card and latest-activity refinements */
+.kp-balance-banner{position:relative;z-index:3;margin-bottom:0;border-radius:20px 20px 17px 17px}
+.kp-latest-transaction-desktop{position:relative;z-index:2;margin:-19px 0 25px;padding:25px 16px 10px;min-height:68px;border-radius:0 0 15px 15px}
+.kp-balance-banner .kp-balance-copy h1{font-size:clamp(22px,2vw,25px);letter-spacing:-.45px}
+.kp-balance-value-row p,.kp-mobile-balance-value-row h2{font-variant-numeric:tabular-nums;letter-spacing:-.45px;font-weight:750}
+.kp-balance-value-row p{font-size:clamp(21px,2vw,25px)}
+.kp-mobile-wallet{position:relative;z-index:3;margin-bottom:0;border-radius:20px 20px 17px 17px}
+.kp-mobile-wallet-copy>p{font-size:17px;font-weight:750;letter-spacing:-.2px}
+.kp-mobile-balance-value-row h2{font-size:23px}
+.kp-latest-transaction-mobile{position:relative;z-index:2;margin:-17px 0 20px;padding:23px 11px 9px;min-height:66px;border-radius:0 0 14px 14px;box-shadow:none}
+.kp-promo-card-link,.kp-mobile-promo-card-link{display:flex;color:inherit;text-decoration:none;cursor:pointer}
+.kp-promo-card-link:focus-visible,.kp-mobile-promo-card-link:focus-visible{outline:2px solid var(--kp-accent);outline-offset:3px}
+.kp-promo-glass{position:relative;z-index:1;width:fit-content;max-width:min(82%,440px);margin:14px;padding:14px 17px;border:1px solid rgba(255,255,255,.2);border-radius:15px;background:rgba(7,20,48,.56);backdrop-filter:blur(13px);-webkit-backdrop-filter:blur(13px);box-shadow:0 8px 28px rgba(0,0,0,.16)}
+.kp-promo-glass h3{margin:0 0 6px;font-size:16px;line-height:1.25;font-weight:800;color:#fff}
+.kp-promo-glass p{margin:0;color:rgba(255,255,255,.92);font-size:12px;line-height:1.5}
+.kp-promo-art.kp-promo-card-link{align-items:center;min-height:190px}
+.kp-mobile-promo-card-link{align-items:center;min-height:176px}
+@media(max-width:760px){
+ .kp-balance-banner{margin-bottom:0}
+ .kp-latest-transaction-desktop{display:none}
+ .kp-mobile-wallet{margin-bottom:0}
+ .kp-latest-transaction-mobile{margin:-16px 0 19px;padding:22px 10px 9px}
+ .kp-mobile-wallet-copy>p{font-size:18px}
+ .kp-mobile-balance-value-row h2{font-size:22px}
+ .kp-mobile-promo-card-link{min-height:176px}
+ .kp-promo-glass{max-width:88%;margin:12px;padding:12px 14px}
+}
