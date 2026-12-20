@@ -3778,3 +3778,15 @@
  .kp-promo-glass h3{font-size:15px}
  .kp-promo-glass p{font-size:11px}
 }
+
+/* Dashboard finishing touches: uppercase account name and tighter mobile service tiles. */
+.kp-greeting-name{text-transform:none}
+@media(max-width:760px){
+ .kp-mobile-service{min-height:102px;gap:8px;padding:8px 4px;border-radius:16px}
+ .kp-mobile-service span{font-size:9.5px;line-height:1.25}
+ .kp-mobile-service svg{width:21px;height:21px}
+ .kp-mobile-service-grid{gap:9px}
+}
+/* The backend promotion artwork should display without the legacy directional dark wash. */
+.kp-mobile-promo-art.kp-mobile-promo-card-link::after{content:none!important;display:none!important}
+.kp-mobile-promo-art.kp-mobile-promo-card-link::before{content:none!important;display:none!important}
