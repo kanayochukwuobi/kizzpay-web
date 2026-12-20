@@ -1,0 +1,148 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createFirestorePaymentStore } from "../src/payments/firestorePaymentStore.js";
+
+const payment = (overrides = {}) => ({
+  reference: "kizzpay_0123456789abcdef0123456789abcdef",
+  ownerUid: "customer-a",
+  amountMinor: 250000,
+  currency: "NGN",
+  status: "pending",
+  createdAt: "2026-12-20T10:00:00.000Z",
+  ...overrides,
+});
+
+function makeFakeFirestore() {
+  const documents = new Map();
+  const collection = {
+    doc(id) {
+      const path = `walletPayments/${id}`;
+      return {
+        path,
+        async create(value) {
+          if (documents.has(path)) {
+            const error = new Error("Document already exists.");
+            error.code = 6;
+            throw error;
+          }
+          documents.set(path, { ...value });
+        },
+        async get() {
+          const value = documents.get(path);
+          return { exists: value !== undefined, data: () => value && { ...value } };
+        },
+      };
+    },
+  };
+  const db = {
+    collection(name) {
+      assert.equal(name, "walletPayments");
+      return collection;
+    },
+    async runTransaction(callback) {
+      const updates = [];
+      const transaction = {
+        async get(ref) {
+          const value = documents.get(ref.path);
+          return { exists: value !== undefined, data: () => value && { ...value } };
+        },
+        update(ref, patch) {
+          updates.push({ path: ref.path, patch });
+        },
+      };
+      const result = await callback(transaction);
+      for (const update of updates) {
+        documents.set(update.path, { ...documents.get(update.path), ...update.patch });
+      }
+      return result;
+    },
+  };
+  return { db, documents };
+}
+
+function makeStore() {
+  const fake = makeFakeFirestore();
+  const store = createFirestorePaymentStore({
+    db: fake.db,
+    serverTimestamp: () => "SERVER_TIMESTAMP",
+  });
+  return { ...fake, store };
+}
+
+test("persists a pending payment with a hashed document ID", async () => {
+  const { store, documents } = makeStore();
+  const result = await store.create(payment());
+
+  assert.equal(result.status, "pending");
+  assert.equal(documents.size, 1);
+  const [stored] = documents.values();
+  assert.equal(stored.ownerUid, "customer-a");
+  assert.equal(stored.ledgerId, null);
+  assert.equal(stored.updatedAt, "SERVER_TIMESTAMP");
+  assert.doesNotMatch([...documents.keys()][0], /customer-a|0123456789/);
+});
+
+test("retrieves a payment by reference and returns null when missing", async () => {
+  const { store } = makeStore();
+  await store.create(payment());
+  assert.equal((await store.get(payment().reference)).ownerUid, "customer-a");
+  assert.equal(await store.get("kizzpay_ffffffffffffffffffffffffffffffff"), null);
+});
+
+test("rejects duplicate payment references without overwriting the original", async () => {
+  const { store, documents } = makeStore();
+  await store.create(payment());
+  await assert.rejects(() => store.create(payment({ amountMinor: 900000 })), { code: 6 });
+  assert.equal([...documents.values()][0].amountMinor, 250000);
+});
+
+test("validates payment records and Firestore dependencies", async () => {
+  assert.throws(() => createFirestorePaymentStore({ db: {}, serverTimestamp: () => 1 }), /Firestore Admin/);
+  const { db } = makeFakeFirestore();
+  assert.throws(() => createFirestorePaymentStore({ db, serverTimestamp: null }), /timestamp factory/);
+
+  const { store } = makeStore();
+  await assert.rejects(() => store.create(payment({ amountMinor: 0 })), /positive integer/);
+  await assert.rejects(() => store.create(payment({ currency: "USD" })), /pending NGN/);
+  await assert.rejects(() => store.get("invalid-reference"), /valid payment reference/);
+});
+
+test("marks a payment credited once and permits an identical retry", async () => {
+  const { store, documents } = makeStore();
+  await store.create(payment());
+
+  const first = await store.markCredited(payment().reference, "customer-a", "ledger-123");
+  const retry = await store.markCredited(payment().reference, "customer-a", "ledger-123");
+
+  assert.equal(first.status, "credited");
+  assert.equal(retry.status, "already_credited");
+  const [stored] = documents.values();
+  assert.equal(stored.status, "credited");
+  assert.equal(stored.ledgerId, "ledger-123");
+  assert.equal(stored.creditedAt, "SERVER_TIMESTAMP");
+});
+
+test("prevents cross-owner payment status changes", async () => {
+  const { store, documents } = makeStore();
+  await store.create(payment());
+  await assert.rejects(
+    () => store.markCredited(payment().reference, "customer-b", "ledger-123"),
+    { code: "PAYMENT_NOT_FOUND" },
+  );
+  assert.equal([...documents.values()][0].status, "pending");
+});
+
+test("rejects conflicting ledger IDs and missing payments", async () => {
+  const { store } = makeStore();
+  await store.create(payment());
+  await store.markCredited(payment().reference, "customer-a", "ledger-123");
+
+  await assert.rejects(
+    () => store.markCredited(payment().reference, "customer-a", "ledger-456"),
+    { code: "PAYMENT_LEDGER_CONFLICT" },
+  );
+  await assert.rejects(
+    () => store.markCredited("kizzpay_ffffffffffffffffffffffffffffffff", "customer-a", "ledger-123"),
+    { code: "PAYMENT_NOT_FOUND" },
+  );
+});
