@@ -51,7 +51,9 @@ test("wallet funding initializes an owner-bound NGN payment", async () => {
 
 test("wallet funding rejects invalid amounts and amounts below the minimum", async () => {
   const { service, payments } = makeHarness();
-  await assert.rejects(service.initialize({ ownerUid: "customer-a", amount: "0" }), /non-negative money amount/);
+  await assert.rejects(service.initialize({ ownerUid: "customer-a", amount: "0" }), {
+    code: "PAYMENT_AMOUNT_TOO_SMALL",
+  });
   await assert.rejects(service.initialize({ ownerUid: "customer-a", amount: "50" }), {
     code: "PAYMENT_AMOUNT_TOO_SMALL",
   });
