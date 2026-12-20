@@ -26,8 +26,11 @@ const monthKey = (value: string) => {
   return Number.isNaN(date.getTime()) ? "unknown" : `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
 };
 const monthName = (key: string) => {
-  if (key === "unknown") return "Date unavailable";
-  const [year, month] = key.split("-").map(Number);
+  const match = /^(\\d{4})-(\\d{2})$/.exec(key);
+  if (!match) return "Date unavailable";
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  if (!Number.isInteger(year) || month < 1 || month > 12) return "Date unavailable";
   return new Intl.DateTimeFormat("en-NG", { month: "short", year: "numeric" }).format(new Date(year, month - 1, 1));
 };
 const dateLabel = (value: string) => {
@@ -62,7 +65,7 @@ export default function TransactionHistoryPage() {
   const [minAmount, setMinAmount] = useState("");
   const [maxAmount, setMaxAmount] = useState("");
   const [showAnalysis, setShowAnalysis] = useState(false);
-  const [selectedMonth, setSelectedMonth] = useState("");
+  const [selectedMonth, setSelectedMonth] = useState(() => monthKey(new Date().toISOString()));
 
   useEffect(() => {
     const sync = () => setTheme(localStorage.getItem("kizzpay-dashboard-theme") === "light" ? "light" : "dark");
