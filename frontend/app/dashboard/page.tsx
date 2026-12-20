@@ -742,7 +742,7 @@ useEffect(() => {
           <section className="kp-welcome kp-balance-banner">
             <div className="kp-balance-copy">
               
-              <h1>Good day, <span className="kp-greeting-name">{firstName}</span></h1>
+              <h1>Good day, <span className="kp-greeting-name">{firstName.toUpperCase()}</span></h1>
               <div className="kp-balance-value-row">
                 <p>{!balanceVisible ? "••••••••" : spendBalanceLoading ? "Loading wallet balance..." : spendBalanceMinor !== null ? `₦${new Intl.NumberFormat("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(spendBalanceMinor / 100)}` : "Wallet balance unavailable"}</p>
                 <button type="button" className="kp-balance-visibility" onClick={() => setBalanceVisible((visible) => !visible)} aria-label={balanceVisible ? "Hide balance" : "Show balance"} title={balanceVisible ? "Hide balance" : "Show balance"}>
@@ -779,7 +779,7 @@ useEffect(() => {
           <section className="kp-mobile-wallet" id="wallet">
             <div className="kp-mobile-wallet-copy">
               
-              <p>Good day, {firstName}</p>
+              <p>Good day, {firstName.toUpperCase()}</p>
               <div className="kp-mobile-balance-value-row">
                 <h2>{!balanceVisible ? "••••••••" : spendBalanceLoading ? "Loading wallet balance..." : spendBalanceMinor !== null ? `₦${new Intl.NumberFormat("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(spendBalanceMinor / 100)}` : "Wallet balance unavailable"}</h2>
                 <button type="button" className="kp-mobile-balance-visibility" onClick={() => setBalanceVisible((visible) => !visible)} aria-label={balanceVisible ? "Hide balance" : "Show balance"} title={balanceVisible ? "Hide balance" : "Show balance"}>
