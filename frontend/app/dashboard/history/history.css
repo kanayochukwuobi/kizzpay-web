@@ -149,3 +149,8 @@
  .kp-filter-actions{gap:9px;padding:10px 16px max(12px,env(safe-area-inset-bottom))}
  .kp-filter-actions button{height:48px;font-size:13px}
 }
+
+/* Keep transaction direction accents on-brand in both themes. */
+.kp-history-icon.debit{background:rgba(77,141,255,.13);color:var(--history-blue)}
+.kp-history-icon.special{background:color-mix(in srgb,var(--history-blue) 12%,var(--history-panel));color:var(--history-blue)}
+.kp-history-amount>b.credit,.kp-history-amount>b.debit{color:var(--history-blue)}
