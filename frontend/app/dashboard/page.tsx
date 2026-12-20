@@ -742,7 +742,7 @@ useEffect(() => {
           <section className="kp-welcome kp-balance-banner">
             <div className="kp-balance-copy">
               
-              <h1>Good day, {firstName}</h1>
+              <h1>Good day, <span className="kp-greeting-name">{firstName}</span></h1>
               <div className="kp-balance-value-row">
                 <p>{!balanceVisible ? "••••••••" : spendBalanceLoading ? "Loading wallet balance..." : spendBalanceMinor !== null ? `₦${new Intl.NumberFormat("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(spendBalanceMinor / 100)}` : "Wallet balance unavailable"}</p>
                 <button type="button" className="kp-balance-visibility" onClick={() => setBalanceVisible((visible) => !visible)} aria-label={balanceVisible ? "Hide balance" : "Show balance"} title={balanceVisible ? "Hide balance" : "Show balance"}>
@@ -859,7 +859,7 @@ useEffect(() => {
                   aria-label={currentPromotion.linkUrl ? `Open ${currentPromotion.title}` : currentPromotion.title}
                   onTouchStart={handlePromoTouchStart}
                   onTouchEnd={handlePromoTouchEnd}
-                  style={currentPromotion.imageUrl ? { backgroundImage: `linear-gradient(90deg, rgba(4,18,54,.62), rgba(5,30,78,.24)), url("${currentPromotion.imageUrl}")` } : undefined}
+                  style={currentPromotion.imageUrl ? { backgroundImage: `url("${currentPromotion.imageUrl}")` } : undefined}
                 >
                   <div className="kp-promo-copy kp-promo-glass">
                     <h3>{currentPromotion.title}</h3>
@@ -1004,7 +1004,7 @@ useEffect(() => {
                 aria-label={currentPromotion.linkUrl ? `Open ${currentPromotion.title}` : currentPromotion.title}
                 onTouchStart={handlePromoTouchStart}
                 onTouchEnd={handlePromoTouchEnd}
-                style={currentPromotion.imageUrl ? { backgroundImage: `linear-gradient(90deg, rgba(4,18,54,.62), rgba(5,30,78,.24)), url("${currentPromotion.imageUrl}")` } : undefined}
+                style={currentPromotion.imageUrl ? { backgroundImage: `url("${currentPromotion.imageUrl}")` } : undefined}
               >
                 <div className="kp-mobile-promo-copy kp-promo-glass">
                   <h3>{currentPromotion.title}</h3>
