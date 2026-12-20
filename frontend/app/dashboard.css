@@ -3798,3 +3798,40 @@
  .kp-latest-transaction-mobile{margin-bottom:12px}
  .kp-mobile-section-heading{margin-bottom:12px}
 }
+
+/* Refined balance typography: separate currency mark, amount and visibility control. */
+.kp-balance-number,.kp-mobile-balance-value-row .kp-balance-number{display:inline-flex;align-items:baseline;gap:9px;white-space:nowrap;letter-spacing:-.35px}
+.kp-currency-symbol{display:inline-block;margin-right:3px;font-size:.78em;font-weight:650;opacity:.92}
+.kp-balance-value-row{gap:17px}
+.kp-mobile-balance-value-row{gap:17px}
+.kp-balance-visibility,.kp-mobile-balance-visibility{margin-left:3px}
+.kp-balance-visibility{width:36px;height:36px}
+.kp-mobile-balance-visibility{width:38px;height:38px}
+.kp-balance-hidden{letter-spacing:3px}
+.kp-mobile-balance-value-row .kp-balance-hidden{letter-spacing:3px}
+
+/* Promotional copy: restrained top-left glass panel, leaving the artwork visible. */
+.kp-promo-art.kp-promo-card-link,.kp-mobile-promo-card-link{align-items:flex-start;justify-content:flex-start}
+.kp-promo-glass{
+ align-self:flex-start;
+ margin:15px auto 0 15px;
+ width:fit-content;
+ max-width:min(72%,380px);
+ padding:13px 16px;
+ border:1px solid rgba(255,255,255,.3);
+ border-radius:14px;
+ background:rgba(8,24,52,.42);
+ -webkit-backdrop-filter:blur(16px) saturate(135%);
+ backdrop-filter:blur(16px) saturate(135%);
+ box-shadow:0 8px 26px rgba(4,15,35,.16),inset 0 1px 0 rgba(255,255,255,.18);
+}
+.kp-promo-glass:before{background:linear-gradient(135deg,rgba(255,255,255,.12),transparent 70%);opacity:.65}
+.kp-promo-glass h3{margin:0 0 5px;font-size:16px;line-height:1.3;letter-spacing:-.2px}
+.kp-promo-glass p{font-size:11px;line-height:1.55;max-width:34ch}
+@media(max-width:760px){
+ .kp-mobile-balance-value-row{gap:16px}
+ .kp-mobile-balance-visibility{margin-left:4px}
+ .kp-promo-glass{align-self:flex-start;margin:13px auto 0 13px;max-width:min(78%,330px);padding:12px 14px}
+ .kp-promo-glass h3{font-size:15px}
+ .kp-promo-glass p{font-size:11px;line-height:1.5}
+}
