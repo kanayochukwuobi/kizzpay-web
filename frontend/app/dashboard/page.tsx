@@ -749,7 +749,7 @@ useEffect(() => {
                 </button>
               </div>
               <div className="kp-balance-value-row">
-                {!balanceVisible ? <p className="kp-balance-hidden">••••••••</p> : spendBalanceLoading ? <p>Loading wallet balance...</p> : spendBalanceMinor !== null ? <p className="kp-balance-number"><span className="kp-currency-symbol">₦</span><span>{new Intl.NumberFormat("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(spendBalanceMinor / 100)}</span></p> : <p>Wallet balance unavailable</p>}
+                {!balanceVisible ? <p className="kp-balance-hidden">••••••</p> : spendBalanceLoading ? <p>Loading wallet balance...</p> : spendBalanceMinor !== null ? <p className="kp-balance-number"><span className="kp-currency-symbol">₦</span><span>{new Intl.NumberFormat("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(spendBalanceMinor / 100)}</span></p> : <p>Wallet balance unavailable</p>}
               </div>
             </div>
 
@@ -788,7 +788,7 @@ useEffect(() => {
                 </button>
               </div>
               <div className="kp-mobile-balance-value-row">
-                {!balanceVisible ? <h2 className="kp-balance-hidden">••••••••</h2> : spendBalanceLoading ? <h2>Loading wallet balance...</h2> : spendBalanceMinor !== null ? <h2 className="kp-balance-number"><span className="kp-currency-symbol">₦</span><span>{new Intl.NumberFormat("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(spendBalanceMinor / 100)}</span></h2> : <h2>Wallet balance unavailable</h2>}
+                {!balanceVisible ? <h2 className="kp-balance-hidden">••••••</h2> : spendBalanceLoading ? <h2>Loading wallet balance...</h2> : spendBalanceMinor !== null ? <h2 className="kp-balance-number"><span className="kp-currency-symbol">₦</span><span>{new Intl.NumberFormat("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(spendBalanceMinor / 100)}</span></h2> : <h2>Wallet balance unavailable</h2>}
               </div>
             </div>
 
