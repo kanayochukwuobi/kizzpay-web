@@ -764,12 +764,15 @@ useEffect(() => {
           </section>
 
           <Link href="/dashboard/history" className="kp-latest-transaction kp-latest-transaction-desktop">
-            <span className={latestTransaction ? (latestTransaction.direction === "credit" ? "kp-latest-transaction-icon credit" : "kp-latest-transaction-icon debit") : "kp-latest-transaction-icon"}>
-              {latestTransaction ? (latestTransaction.direction === "credit" ? <ArrowDownLeft size={16} /> : <ArrowUpRight size={16} />) : <History size={16} />}
+            <span className={latestTransaction ? `kp-latest-transaction-icon ${latestTransaction.direction}` : "kp-latest-transaction-icon"}>
+              {latestTransaction ? (latestTransaction.direction === "credit" ? <ArrowDownLeft size={17} /> : <ArrowUpRight size={17} />) : <History size={17} />}
             </span>
-            <span className="kp-latest-transaction-copy"><b>{latestTransaction ? "Latest transaction" : "Transaction history"}</b><small>{latestTransaction ? latestTransaction.description.replaceAll("_", " ") : "Your latest activity will appear here."}</small></span>
+            <span className="kp-latest-transaction-copy">
+              <b>{latestTransaction ? latestTransaction.description.replaceAll("_", " ") : "Transaction history"}</b>
+              <small>{latestTransaction ? `${latestTransaction.status.replaceAll("_", " ")} · ${new Date(latestTransaction.createdAt).toLocaleString("en-NG", { dateStyle: "medium", timeStyle: "short" })}` : "Your latest activity will appear here."}</small>
+            </span>
             {latestTransaction && <strong className={latestTransaction.direction}>{latestTransaction.direction === "credit" ? "+" : "−"}{new Intl.NumberFormat("en-NG", { style: "currency", currency: latestTransaction.currency, minimumFractionDigits: 2 }).format(latestTransaction.amountMinor / 100)}</strong>}
-            <span className="kp-latest-transaction-link">History <ArrowRight size={14} /></span>
+            <span className="kp-latest-transaction-link">Transactions <ArrowRight size={14} /></span>
           </Link>
 
           {/* MOBILE SPENDABLE BALANCE */}
@@ -803,12 +806,15 @@ useEffect(() => {
           </section>
 
           <Link href="/dashboard/history" className="kp-latest-transaction kp-latest-transaction-mobile">
-            <span className={latestTransaction ? (latestTransaction.direction === "credit" ? "kp-latest-transaction-icon credit" : "kp-latest-transaction-icon debit") : "kp-latest-transaction-icon"}>
-              {latestTransaction ? <ArrowRight size={16} /> : <History size={16} />}
+            <span className={latestTransaction ? `kp-latest-transaction-icon ${latestTransaction.direction}` : "kp-latest-transaction-icon"}>
+              {latestTransaction ? (latestTransaction.direction === "credit" ? <ArrowDownLeft size={17} /> : <ArrowUpRight size={17} />) : <History size={17} />}
             </span>
-            <span className="kp-latest-transaction-copy"><b>{latestTransaction ? latestTransaction.description.replaceAll("_", " ") : "Transaction history"}</b><small>{latestTransaction ? new Date(latestTransaction.createdAt).toLocaleString("en-NG", { dateStyle: "medium", timeStyle: "short" }) : "Your latest activity will appear here."}</small></span>
+            <span className="kp-latest-transaction-copy">
+              <b>{latestTransaction ? latestTransaction.description.replaceAll("_", " ") : "Transaction history"}</b>
+              <small>{latestTransaction ? `${latestTransaction.status.replaceAll("_", " ")} · ${new Date(latestTransaction.createdAt).toLocaleString("en-NG", { dateStyle: "medium", timeStyle: "short" })}` : "Your latest activity will appear here."}</small>
+            </span>
             {latestTransaction && <strong className={latestTransaction.direction}>{latestTransaction.direction === "credit" ? "+" : "−"}{new Intl.NumberFormat("en-NG", { style: "currency", currency: latestTransaction.currency, minimumFractionDigits: 2 }).format(latestTransaction.amountMinor / 100)}</strong>}
-            <span className="kp-latest-transaction-chevron"><ArrowRight size={16} /></span>
+            <span className="kp-latest-transaction-link">Transactions <ArrowRight size={14} /></span>
           </Link>
 
           {/* QUICK ACTIONS + PROMOTIONS */}
