@@ -3835,3 +3835,29 @@
  .kp-promo-glass h3{font-size:15px}
  .kp-promo-glass p{font-size:11px;line-height:1.5}
 }
+
+/* Balance visibility belongs beside the greeting; use a clear reveal/conceal eye icon. */
+.kp-greeting-line,.kp-mobile-greeting-line{display:flex;align-items:center;gap:11px;width:fit-content}
+.kp-greeting-line h1{margin:0!important}
+.kp-mobile-greeting-line p{margin:11px 0 2px!important}
+.kp-greeting-visibility{
+ width:32px;height:32px;flex:0 0 auto;
+ display:inline-grid;place-items:center;
+ border:1px solid rgba(255,255,255,.28);
+ border-radius:50%;
+ background:rgba(255,255,255,.13);
+ color:inherit;cursor:pointer;
+ transition:background .18s ease,transform .18s ease;
+}
+.kp-greeting-visibility:hover{background:rgba(255,255,255,.23);transform:scale(1.04)}
+.kp-balance-value-row{margin-top:8px}
+.kp-mobile-balance-value-row{margin-top:8px}
+.kp-balance-value-row p.kp-balance-number{font-size:clamp(27px,2.5vw,32px);font-weight:800;letter-spacing:-.7px}
+.kp-mobile-balance-value-row h2.kp-balance-number{font-size:clamp(27px,5vw,31px);font-weight:850;letter-spacing:-.7px}
+.kp-balance-hidden{font-size:28px!important;letter-spacing:4px!important}
+@media(max-width:760px){
+ .kp-mobile-greeting-line{gap:10px}
+ .kp-greeting-visibility{width:30px;height:30px}
+ .kp-mobile-balance-value-row{margin-top:9px}
+ .kp-mobile-balance-value-row h2.kp-balance-number{font-size:29px}
+}
