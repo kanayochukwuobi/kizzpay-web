@@ -744,7 +744,7 @@ useEffect(() => {
               
               <h1>Good day, <span className="kp-greeting-name">{firstName.toUpperCase()}</span></h1>
               <div className="kp-balance-value-row">
-                <p>{!balanceVisible ? "••••••••" : spendBalanceLoading ? "Loading wallet balance..." : spendBalanceMinor !== null ? `₦${new Intl.NumberFormat("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(spendBalanceMinor / 100)}` : "Wallet balance unavailable"}</p>
+                {!balanceVisible ? <p className="kp-balance-hidden">••••••••</p> : spendBalanceLoading ? <p>Loading wallet balance...</p> : spendBalanceMinor !== null ? <p className="kp-balance-number"><span className="kp-currency-symbol">₦</span><span>{new Intl.NumberFormat("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(spendBalanceMinor / 100)}</span></p> : <p>Wallet balance unavailable</p>}
                 <button type="button" className="kp-balance-visibility" onClick={() => setBalanceVisible((visible) => !visible)} aria-label={balanceVisible ? "Hide balance" : "Show balance"} title={balanceVisible ? "Hide balance" : "Show balance"}>
                   {balanceVisible ? <Eye size={18} /> : <EyeOff size={18} />}
                 </button>
@@ -781,7 +781,7 @@ useEffect(() => {
               
               <p>Good day, {firstName.toUpperCase()}</p>
               <div className="kp-mobile-balance-value-row">
-                <h2>{!balanceVisible ? "••••••••" : spendBalanceLoading ? "Loading wallet balance..." : spendBalanceMinor !== null ? `₦${new Intl.NumberFormat("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(spendBalanceMinor / 100)}` : "Wallet balance unavailable"}</h2>
+                {!balanceVisible ? <h2 className="kp-balance-hidden">••••••••</h2> : spendBalanceLoading ? <h2>Loading wallet balance...</h2> : spendBalanceMinor !== null ? <h2 className="kp-balance-number"><span className="kp-currency-symbol">₦</span><span>{new Intl.NumberFormat("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(spendBalanceMinor / 100)}</span></h2> : <h2>Wallet balance unavailable</h2>}
                 <button type="button" className="kp-mobile-balance-visibility" onClick={() => setBalanceVisible((visible) => !visible)} aria-label={balanceVisible ? "Hide balance" : "Show balance"} title={balanceVisible ? "Hide balance" : "Show balance"}>
                   {balanceVisible ? <Eye size={19} /> : <EyeOff size={19} />}
                 </button>
