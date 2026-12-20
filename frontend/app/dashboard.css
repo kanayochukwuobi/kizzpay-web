@@ -3704,14 +3704,22 @@
  .kp-latest-transaction-chevron{display:grid;place-items:center;color:var(--kp-muted)}
 }
 
-/* Keep the dashboard history preview aligned with KizzPay's blue palette. */
-.kp-latest-transaction-icon{background:rgba(77,141,255,.13);color:var(--kp-accent)}
-.kp-latest-transaction-icon.debit{background:rgba(77,141,255,.13);color:var(--kp-accent)}
-.kp-latest-transaction>strong.credit,.kp-latest-transaction>strong.debit{color:var(--kp-accent)}
-.kp-latest-transaction{min-height:54px;padding:8px 13px;gap:10px;border-radius:12px}
-.kp-latest-transaction-icon{width:30px;height:30px}
-.kp-latest-transaction-copy b{font-size:10px}
-.kp-latest-transaction-copy small{font-size:9px}
-.kp-latest-transaction>strong{font-size:10px}
-.kp-latest-transaction-link{font-size:9px}
-@media(max-width:600px){.kp-latest-transaction-mobile{min-height:50px;margin:8px 0 0;padding:8px 10px}.kp-latest-transaction-mobile .kp-latest-transaction-copy b{font-size:10px}.kp-latest-transaction-mobile .kp-latest-transaction-copy small{font-size:9px}.kp-latest-transaction-mobile>strong{font-size:9px}}
+/* OPay-inspired latest-activity row, adapted to KizzPay's blue identity. */
+.kp-latest-transaction{min-height:52px;margin:-8px 0 22px;padding:8px 15px;gap:11px;border:1px solid var(--kp-border);border-radius:0 0 15px 15px;background:var(--kp-surface);box-shadow:none}
+.kp-latest-transaction:hover{border-color:var(--kp-accent);transform:translateY(-1px)}
+.kp-latest-transaction-icon{width:30px;height:30px;flex:0 0 auto;border-radius:50%;display:grid;place-items:center;background:rgba(77,141,255,.13);color:var(--kp-accent)}
+.kp-latest-transaction-icon.credit,.kp-latest-transaction-icon.debit{background:rgba(77,141,255,.13);color:var(--kp-accent)}
+.kp-latest-transaction-copy{min-width:0;flex:1;display:grid;gap:3px}
+.kp-latest-transaction-copy b{overflow:hidden;font-size:11px;font-weight:750;text-overflow:ellipsis;white-space:nowrap;text-transform:capitalize}
+.kp-latest-transaction-copy small{overflow:hidden;color:var(--kp-muted);font-size:9px;text-overflow:ellipsis;white-space:nowrap;text-transform:capitalize}
+.kp-latest-transaction>strong{font-size:11px;white-space:nowrap;color:var(--kp-text)}
+.kp-latest-transaction-link{display:flex;align-items:center;gap:5px;color:var(--kp-muted);font-size:10px;font-weight:750;white-space:nowrap}
+.kp-latest-transaction-mobile{display:none}
+@media(max-width:760px){
+ .kp-latest-transaction-desktop{display:none}
+ .kp-latest-transaction-mobile{display:flex;min-height:50px;margin:8px 0 0;padding:8px 10px;border-radius:0 0 13px 13px}
+ .kp-latest-transaction-mobile .kp-latest-transaction-copy b{font-size:10px}
+ .kp-latest-transaction-mobile .kp-latest-transaction-copy small{font-size:9px}
+ .kp-latest-transaction-mobile>strong{font-size:9px}
+ .kp-latest-transaction-mobile .kp-latest-transaction-link{font-size:9px}
+}
