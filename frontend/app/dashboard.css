@@ -3783,8 +3783,8 @@
 /* Dashboard finishing touches: uppercase account name and tighter mobile service tiles. */
 .kp-greeting-name{text-transform:none}
 @media(max-width:760px){
- /* Reduce only the service tile containers; preserve the original icon and label scale. */
- .kp-mobile-service{min-height:104px;gap:11px;padding:8px 5px;border-radius:16px}
+ /* Slightly shorter service tile backgrounds; keep the original icon and label sizes. */
+ .kp-mobile-service{min-height:98px;gap:11px;padding:7px 5px;border-radius:16px}
  .kp-mobile-service span{font-size:10px;line-height:1.3}
  .kp-mobile-service-grid{gap:9px}
 }
@@ -3865,10 +3865,10 @@
 /* Final greeting scale: a clearer greeting with a visibility icon at matching visual weight. */
 .kp-greeting-line h1{font-size:21px!important;line-height:1.2!important;font-weight:750!important}
 .kp-mobile-greeting-line p{font-size:20px!important;line-height:1.2!important;font-weight:750!important}
-.kp-greeting-visibility{width:34px;height:34px}
-.kp-greeting-visibility svg{width:19px;height:19px;stroke-width:2}
+.kp-greeting-visibility{width:30px;height:30px}
+.kp-greeting-visibility svg{width:16px;height:16px;stroke-width:2}
 @media(max-width:760px){
  .kp-mobile-greeting-line p{font-size:20px!important}
- .kp-greeting-visibility{width:32px;height:32px}
- .kp-greeting-visibility svg{width:18px;height:18px}
+ .kp-greeting-visibility{width:29px;height:29px}
+ .kp-greeting-visibility svg{width:15px;height:15px}
 }
