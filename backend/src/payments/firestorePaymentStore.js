@@ -1,0 +1,110 @@
+import { createHash } from "node:crypto";
+
+function paymentDocumentId(reference) {
+  if (typeof reference !== "string" || !/^kizzpay_[a-f0-9]{32}$/.test(reference)) {
+    throw new TypeError("A valid payment reference is required.");
+  }
+  return createHash("sha256").update(reference).digest("hex");
+}
+
+function validatePaymentRecord(record) {
+  if (!record || typeof record !== "object" || Array.isArray(record)) {
+    throw new TypeError("A payment record is required.");
+  }
+  if (typeof record.ownerUid !== "string" || !record.ownerUid.trim()) {
+    throw new TypeError("A payment owner is required.");
+  }
+  if (typeof record.reference !== "string" || !/^kizzpay_[a-f0-9]{32}$/.test(record.reference)) {
+    throw new TypeError("A valid payment reference is required.");
+  }
+  if (!Number.isSafeInteger(record.amountMinor) || record.amountMinor <= 0) {
+    throw new TypeError("A positive integer payment amount is required.");
+  }
+  if (record.currency !== "NGN" || record.status !== "pending"
+    || typeof record.createdAt !== "string" || !Number.isFinite(Date.parse(record.createdAt))) {
+    throw new TypeError("The pending NGN payment record is invalid.");
+  }
+}
+
+/**
+ * Trusted backend-only Firestore payment store.
+ * Payment documents are immutable except for the one-way pending -> credited
+ * transition. Client Firestore rules must deny all client access to payments.
+ */
+export function createFirestorePaymentStore({ db, serverTimestamp }) {
+  if (!db || typeof db.collection !== "function" || typeof db.runTransaction !== "function") {
+    throw new TypeError("A valid Firestore Admin database instance is required.");
+  }
+  if (typeof serverTimestamp !== "function") {
+    throw new TypeError("A server timestamp factory is required.");
+  }
+
+  const collection = db.collection("walletPayments");
+
+  return Object.freeze({
+    async create(record) {
+      validatePaymentRecord(record);
+      const ref = collection.doc(paymentDocumentId(record.reference));
+      await ref.create({
+        ...record,
+        ownerUid: record.ownerUid.trim(),
+        createdAt: record.createdAt,
+        updatedAt: serverTimestamp(),
+        ledgerId: null,
+      });
+      return Object.freeze({ ...record });
+    },
+
+    async get(reference) {
+      const ref = collection.doc(paymentDocumentId(reference));
+      const snapshot = await ref.get();
+      if (!snapshot.exists) return null;
+      return Object.freeze({ ...snapshot.data() });
+    },
+
+    async markCredited(reference, ownerUid, ledgerId) {
+      if (typeof ownerUid !== "string" || !ownerUid.trim()
+        || typeof ledgerId !== "string" || !ledgerId.trim()) {
+        throw new TypeError("A payment owner and ledger ID are required.");
+      }
+      const ref = collection.doc(paymentDocumentId(reference));
+
+      return db.runTransaction(async (transaction) => {
+        const snapshot = await transaction.get(ref);
+        if (!snapshot.exists) {
+          const error = new Error("Payment was not found.");
+          error.code = "PAYMENT_NOT_FOUND";
+          throw error;
+        }
+
+        const payment = snapshot.data();
+        if (payment.ownerUid !== ownerUid.trim()) {
+          const error = new Error("Payment was not found.");
+          error.code = "PAYMENT_NOT_FOUND";
+          throw error;
+        }
+        if (payment.status === "credited") {
+          if (payment.ledgerId !== ledgerId) {
+            const error = new Error("Payment is already linked to another ledger transaction.");
+            error.code = "PAYMENT_LEDGER_CONFLICT";
+            throw error;
+          }
+          return Object.freeze({ status: "already_credited", ledgerId });
+        }
+        if (payment.status !== "pending") {
+          const error = new Error("Payment cannot be credited from its current state.");
+          error.code = "PAYMENT_STATE_CONFLICT";
+          throw error;
+        }
+
+        transaction.update(ref, {
+          status: "credited",
+          ledgerId,
+          creditedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        return Object.freeze({ status: "credited", ledgerId });
+      });
+    },
+  });
+}
