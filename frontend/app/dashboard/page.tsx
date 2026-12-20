@@ -90,7 +90,7 @@ export default function DashboardPage() {
   const [emailVerified, setEmailVerified] = useState(false);
   const [spendBalanceMinor, setSpendBalanceMinor] = useState<number | null>(null);
   const [spendBalanceLoading, setSpendBalanceLoading] = useState(false);
-  const [balanceVisible, setBalanceVisible] = useState(true);
+  const [balanceVisible, setBalanceVisible] = useState(false);
   const [latestTransaction, setLatestTransaction] = useState<LatestTransaction | null>(null);
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -744,7 +744,7 @@ useEffect(() => {
               
               <h1>Good day, {firstName}</h1>
               <div className="kp-balance-value-row">
-                <p>{!balanceVisible ? "••••••••" : spendBalanceLoading ? "Loading wallet balance..." : spendBalanceMinor !== null ? new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(spendBalanceMinor / 100) : "Wallet balance unavailable"}</p>
+                <p>{!balanceVisible ? "••••••••" : spendBalanceLoading ? "Loading wallet balance..." : spendBalanceMinor !== null ? `₦${new Intl.NumberFormat("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(spendBalanceMinor / 100)}` : "Wallet balance unavailable"}</p>
                 <button type="button" className="kp-balance-visibility" onClick={() => setBalanceVisible((visible) => !visible)} aria-label={balanceVisible ? "Hide balance" : "Show balance"} title={balanceVisible ? "Hide balance" : "Show balance"}>
                   {balanceVisible ? <Eye size={18} /> : <EyeOff size={18} />}
                 </button>
@@ -781,7 +781,7 @@ useEffect(() => {
               
               <p>Good day, {firstName}</p>
               <div className="kp-mobile-balance-value-row">
-                <h2>{!balanceVisible ? "••••••••" : spendBalanceLoading ? "Loading wallet balance..." : spendBalanceMinor !== null ? new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(spendBalanceMinor / 100) : "Wallet balance unavailable"}</h2>
+                <h2>{!balanceVisible ? "••••••••" : spendBalanceLoading ? "Loading wallet balance..." : spendBalanceMinor !== null ? `₦${new Intl.NumberFormat("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(spendBalanceMinor / 100)}` : "Wallet balance unavailable"}</h2>
                 <button type="button" className="kp-mobile-balance-visibility" onClick={() => setBalanceVisible((visible) => !visible)} aria-label={balanceVisible ? "Hide balance" : "Show balance"} title={balanceVisible ? "Hide balance" : "Show balance"}>
                   {balanceVisible ? <Eye size={19} /> : <EyeOff size={19} />}
                 </button>
@@ -850,27 +850,23 @@ useEffect(() => {
             </div>
 
             <div className="kp-panel kp-promo-panel">
-              <div className="kp-panel-heading">
-                <div>
-                  <h2>Promos &amp; offers</h2>
-                  <p>Campaigns and bonuses worth catching.</p>
-                </div>
-              </div>
-              <div
-                className="kp-promo-art kp-art-backend"
-                onTouchStart={handlePromoTouchStart}
-                onTouchEnd={handlePromoTouchEnd}
-                style={currentPromotion?.imageUrl ? { backgroundImage: `linear-gradient(90deg, rgba(4,18,54,.94), rgba(5,30,78,.42)), url("${currentPromotion.imageUrl}")` } : undefined}
-              >
-                {currentPromotion ? (
-                  <div className="kp-promo-copy">
-                    <span>{currentPromotion.label}</span>
+              {currentPromotion ? (
+                <a
+                  className="kp-promo-art kp-art-backend kp-promo-card-link"
+                  href={currentPromotion.linkUrl || undefined}
+                  target={currentPromotion.linkUrl ? "_blank" : undefined}
+                  rel={currentPromotion.linkUrl ? "noopener noreferrer" : undefined}
+                  aria-label={currentPromotion.linkUrl ? `Open ${currentPromotion.title}` : currentPromotion.title}
+                  onTouchStart={handlePromoTouchStart}
+                  onTouchEnd={handlePromoTouchEnd}
+                  style={currentPromotion.imageUrl ? { backgroundImage: `linear-gradient(90deg, rgba(4,18,54,.62), rgba(5,30,78,.24)), url("${currentPromotion.imageUrl}")` } : undefined}
+                >
+                  <div className="kp-promo-copy kp-promo-glass">
                     <h3>{currentPromotion.title}</h3>
                     <p>{currentPromotion.description}</p>
-                    {currentPromotion.linkUrl && <a href={currentPromotion.linkUrl}>{currentPromotion.action} <ArrowRight size={15} /></a>}
                   </div>
-                ) : <p className="kp-promo-empty">New KizzPay offers will appear here.</p>}
-              </div>
+                </a>
+              ) : <div className="kp-promo-art kp-art-backend"><p className="kp-promo-empty">Featured promotions will appear here.</p></div>}
             </div>
           </section>
 
@@ -998,27 +994,24 @@ useEffect(() => {
           )}
 
                     {/* MOBILE PROMOTION */}
-          <section className="kp-mobile-promo" aria-label="KizzPay featured promotions">
-            <div
-              className="kp-mobile-promo-art"
-              onTouchStart={handlePromoTouchStart}
-              onTouchEnd={handlePromoTouchEnd}
-              style={currentPromotion?.imageUrl ? { backgroundImage: `linear-gradient(90deg, rgba(4,18,54,.88), rgba(5,30,78,.30)), url("${currentPromotion.imageUrl}")` } : undefined}
-            >
-              {currentPromotion ? (
-                <div className="kp-mobile-promo-copy">
-                  <span className="kp-mobile-promo-category">{currentPromotion.label}</span>
+          <section className="kp-mobile-promo" aria-label="Featured promotion">
+            {currentPromotion ? (
+              <a
+                className="kp-mobile-promo-art kp-mobile-promo-card-link"
+                href={currentPromotion.linkUrl || undefined}
+                target={currentPromotion.linkUrl ? "_blank" : undefined}
+                rel={currentPromotion.linkUrl ? "noopener noreferrer" : undefined}
+                aria-label={currentPromotion.linkUrl ? `Open ${currentPromotion.title}` : currentPromotion.title}
+                onTouchStart={handlePromoTouchStart}
+                onTouchEnd={handlePromoTouchEnd}
+                style={currentPromotion.imageUrl ? { backgroundImage: `linear-gradient(90deg, rgba(4,18,54,.62), rgba(5,30,78,.24)), url("${currentPromotion.imageUrl}")` } : undefined}
+              >
+                <div className="kp-mobile-promo-copy kp-promo-glass">
                   <h3>{currentPromotion.title}</h3>
                   <p>{currentPromotion.description}</p>
-                  {currentPromotion.linkUrl && (
-                    <a href={currentPromotion.linkUrl}>
-                      {currentPromotion.action}
-                      <span><ArrowRight size={15} /></span>
-                    </a>
-                  )}
                 </div>
-              ) : <p className="kp-promo-empty">New KizzPay offers will appear here.</p>}
-            </div>
+              </a>
+            ) : <div className="kp-mobile-promo-art"><p className="kp-promo-empty">Featured promotions will appear here.</p></div>}
           </section>
 
           {/* ACCOUNT INFORMATION */}
