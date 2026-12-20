@@ -3861,3 +3861,14 @@
  .kp-mobile-balance-value-row{margin-top:9px}
  .kp-mobile-balance-value-row h2.kp-balance-number{font-size:29px}
 }
+
+/* Final greeting scale: a clearer greeting with a visibility icon at matching visual weight. */
+.kp-greeting-line h1{font-size:21px!important;line-height:1.2!important;font-weight:750!important}
+.kp-mobile-greeting-line p{font-size:20px!important;line-height:1.2!important;font-weight:750!important}
+.kp-greeting-visibility{width:34px;height:34px}
+.kp-greeting-visibility svg{width:19px;height:19px;stroke-width:2}
+@media(max-width:760px){
+ .kp-mobile-greeting-line p{font-size:20px!important}
+ .kp-greeting-visibility{width:32px;height:32px}
+ .kp-greeting-visibility svg{width:18px;height:18px}
+}
