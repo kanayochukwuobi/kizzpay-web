@@ -1,0 +1,148 @@
+import { randomUUID } from "node:crypto";
+import { createLedgerTransaction } from "../wallet/ledgerModel.js";
+import { parseAmountToMinorUnits } from "../wallet/walletModel.js";
+
+const PAYMENT_CURRENCY = "NGN";
+const MIN_FUNDING_MINOR = 10000; // ₦100.00
+
+function safePaymentError(message, code) {
+  const error = new Error(message);
+  error.code = code;
+  return error;
+}
+
+/**
+ * Coordinates wallet-funding payments.
+ *
+ * paymentStore contract:
+ * - create(record): persist a pending payment; reject duplicate references.
+ * - get(reference): return a payment record or null.
+ * - markCredited(reference, ownerUid, ledgerId): owner-scoped status update.
+ *
+ * The ledger writer remains the source of truth for wallet balances. Its
+ * deterministic idempotency key makes retries safe if a process stops between
+ * posting the ledger journal and marking the payment record credited.
+ */
+export function createWalletFundingService({ provider, paymentStore, ledgerStore, now = () => new Date() }) {
+  if (!provider || typeof provider.initialize !== "function" || typeof provider.verify !== "function") {
+    throw new TypeError("A payment provider is required.");
+  }
+  if (!paymentStore || typeof paymentStore.create !== "function"
+    || typeof paymentStore.get !== "function" || typeof paymentStore.markCredited !== "function") {
+    throw new TypeError("A payment store is required.");
+  }
+  if (!ledgerStore || typeof ledgerStore.post !== "function") {
+    throw new TypeError("A wallet ledger writer is required.");
+  }
+
+  return Object.freeze({
+    async initialize({ ownerUid, amount }) {
+      if (typeof ownerUid !== "string" || !ownerUid.trim()) {
+        throw new TypeError("An authenticated wallet owner is required.");
+      }
+      const amountMinor = parseAmountToMinorUnits(amount, PAYMENT_CURRENCY);
+      if (amountMinor < MIN_FUNDING_MINOR) {
+        throw safePaymentError("The minimum wallet funding amount is ₦100.00.", "PAYMENT_AMOUNT_TOO_SMALL");
+      }
+
+      const reference = `kizzpay_${randomUUID().replaceAll("-", "")}`;
+      const payment = {
+        reference,
+        ownerUid: ownerUid.trim(),
+        amountMinor,
+        currency: PAYMENT_CURRENCY,
+        status: "pending",
+        createdAt: now().toISOString(),
+      };
+
+      // Persist the owner-bound payment before returning an initialization result.
+      await paymentStore.create(payment);
+      const initialized = await provider.initialize({
+        reference,
+        amountMinor,
+        currency: PAYMENT_CURRENCY,
+        customerUid: payment.ownerUid,
+      });
+
+      return Object.freeze({
+        reference,
+        amountMinor,
+        currency: PAYMENT_CURRENCY,
+        status: initialized.status,
+        authorizationUrl: initialized.authorizationUrl ?? null,
+        message: initialized.message,
+      });
+    },
+
+    async verify({ ownerUid, reference }) {
+      if (typeof ownerUid !== "string" || !ownerUid.trim()) {
+        throw new TypeError("An authenticated wallet owner is required.");
+      }
+      if (typeof reference !== "string" || !/^kizzpay_[a-f0-9]{32}$/.test(reference)) {
+        throw new TypeError("A valid payment reference is required.");
+      }
+
+      const payment = await paymentStore.get(reference);
+      if (!payment || payment.ownerUid !== ownerUid.trim()) {
+        throw safePaymentError("Payment was not found.", "PAYMENT_NOT_FOUND");
+      }
+      if (payment.status === "credited") {
+        return Object.freeze({ reference, status: "credited", alreadyCredited: true });
+      }
+      if (payment.status !== "pending") {
+        throw safePaymentError("This payment cannot be verified in its current state.", "PAYMENT_STATE_CONFLICT");
+      }
+
+      const result = await provider.verify({
+        reference,
+        expectedAmountMinor: payment.amountMinor,
+        expectedCurrency: payment.currency,
+        expectedCustomerUid: payment.ownerUid,
+      });
+      if (result.verified !== true
+        || result.reference !== payment.reference
+        || result.amountMinor !== payment.amountMinor
+        || result.currency !== payment.currency) {
+        return Object.freeze({ reference, status: "pending", credited: false });
+      }
+
+      const timestamp = now().toISOString();
+      const ledgerRecord = createLedgerTransaction({
+        ownerUid: payment.ownerUid,
+        transactionType: "wallet_funding",
+        idempotencyKey: `payment:${payment.reference}`,
+        currency: PAYMENT_CURRENCY,
+        createdAt: timestamp,
+        entries: [
+          {
+            accountKind: "wallet",
+            accountId: "spend_NGN",
+            ownerUid: payment.ownerUid,
+            walletType: "spend",
+            currency: PAYMENT_CURRENCY,
+            direction: "credit",
+            amountMinor: payment.amountMinor,
+          },
+          {
+            accountKind: "system",
+            systemAccount: "payment_clearing",
+            currency: PAYMENT_CURRENCY,
+            direction: "debit",
+            amountMinor: payment.amountMinor,
+          },
+        ],
+      });
+
+      const posted = await ledgerStore.post(ledgerRecord);
+      await paymentStore.markCredited(reference, payment.ownerUid, posted.ledgerId);
+
+      return Object.freeze({
+        reference,
+        status: "credited",
+        credited: true,
+        amountMinor: payment.amountMinor,
+        currency: PAYMENT_CURRENCY,
+      });
+    },
+  });
+}
