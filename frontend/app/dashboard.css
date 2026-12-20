@@ -3703,3 +3703,15 @@
  .kp-latest-transaction-mobile>strong{font-size:10px}
  .kp-latest-transaction-chevron{display:grid;place-items:center;color:var(--kp-muted)}
 }
+
+/* Keep the dashboard history preview aligned with KizzPay's blue palette. */
+.kp-latest-transaction-icon{background:rgba(77,141,255,.13);color:var(--kp-accent)}
+.kp-latest-transaction-icon.debit{background:rgba(77,141,255,.13);color:var(--kp-accent)}
+.kp-latest-transaction>strong.credit,.kp-latest-transaction>strong.debit{color:var(--kp-accent)}
+.kp-latest-transaction{min-height:54px;padding:8px 13px;gap:10px;border-radius:12px}
+.kp-latest-transaction-icon{width:30px;height:30px}
+.kp-latest-transaction-copy b{font-size:10px}
+.kp-latest-transaction-copy small{font-size:9px}
+.kp-latest-transaction>strong{font-size:10px}
+.kp-latest-transaction-link{font-size:9px}
+@media(max-width:600px){.kp-latest-transaction-mobile{min-height:50px;margin:8px 0 0;padding:8px 10px}.kp-latest-transaction-mobile .kp-latest-transaction-copy b{font-size:10px}.kp-latest-transaction-mobile .kp-latest-transaction-copy small{font-size:9px}.kp-latest-transaction-mobile>strong{font-size:9px}}
