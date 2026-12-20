@@ -1,0 +1,114 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import express from "express";
+import { createWalletFundingRouter } from "../src/payments/walletFundingRoutes.js";
+
+function makeApp({ uid = "customer-a", service, authenticated = true } = {}) {
+  const app = express();
+  app.use(express.json());
+  const auth = (req, res, next) => {
+    if (!authenticated) return res.status(401).json({ error: "Authentication is required." });
+    req.firebaseUser = { uid };
+    next();
+  };
+  app.use("/api/wallet-funding", createWalletFundingRouter({
+    requireFirebaseAuth: auth,
+    fundingService: service,
+  }));
+  return app;
+}
+
+async function request(app, path, body) {
+  const server = app.listen(0);
+  try {
+    await new Promise((resolve) => server.once("listening", resolve));
+    const address = server.address();
+    return await fetch(`http://127.0.0.1:${address.port}${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
+
+test("funding initialization uses the authenticated UID and returns no-store", async () => {
+  let received;
+  const service = {
+    async initialize(input) {
+      received = input;
+      return { reference: "kizzpay_test", status: "pending", authorizationUrl: null };
+    },
+    async verify() { throw new Error("not used"); },
+  };
+  const response = await request(makeApp({ service }), "/api/wallet-funding/initialize", {
+    amount: "250.00",
+    ownerUid: "attacker-selected-user",
+  });
+  assert.equal(response.status, 201);
+  assert.deepEqual(received, { ownerUid: "customer-a", amount: "250.00" });
+  assert.equal(response.headers.get("cache-control"), "no-store");
+});
+
+test("funding initialization rejects non-string amounts", async () => {
+  const service = { async initialize() { throw new Error("must not run"); }, async verify() {} };
+  const response = await request(makeApp({ service }), "/api/wallet-funding/initialize", { amount: 250 });
+  assert.equal(response.status, 400);
+});
+
+test("funding verification is owner-scoped to the authenticated UID", async () => {
+  let received;
+  const service = {
+    async initialize() {},
+    async verify(input) {
+      received = input;
+      return { reference: input.reference, status: "credited", credited: true };
+    },
+  };
+  const response = await request(makeApp({ service }), "/api/wallet-funding/verify", {
+    reference: "kizzpay_0123456789abcdef0123456789abcdef",
+    ownerUid: "attacker-selected-user",
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(received, {
+    ownerUid: "customer-a",
+    reference: "kizzpay_0123456789abcdef0123456789abcdef",
+  });
+});
+
+test("pending verification returns HTTP 202 and does not imply a credit", async () => {
+  const service = {
+    async initialize() {},
+    async verify() { return { status: "pending", credited: false }; },
+  };
+  const response = await request(makeApp({ service }), "/api/wallet-funding/verify", { reference: "pending-ref" });
+  assert.equal(response.status, 202);
+  assert.deepEqual(await response.json(), { status: "pending", credited: false });
+});
+
+test("funding routes return not found for an owner-scoped missing payment", async () => {
+  const error = Object.assign(new Error("Payment was not found."), { code: "PAYMENT_NOT_FOUND" });
+  const service = { async initialize() {}, async verify() { throw error; } };
+  const response = await request(makeApp({ service }), "/api/wallet-funding/verify", { reference: "unknown" });
+  assert.equal(response.status, 404);
+  assert.deepEqual(await response.json(), { error: "Payment was not found." });
+});
+
+test("funding routes return a safe server error for unexpected provider failures", async () => {
+  const service = {
+    async initialize() { throw new Error("private provider response"); },
+    async verify() {},
+  };
+  const response = await request(makeApp({ service }), "/api/wallet-funding/initialize", { amount: "250.00" });
+  assert.equal(response.status, 500);
+  assert.deepEqual(await response.json(), { error: "Unable to initialize wallet funding right now." });
+});
+
+test("funding routes require the authentication middleware to authorize the request", async () => {
+  const service = { async initialize() {}, async verify() {} };
+  const response = await request(makeApp({ service, authenticated: false }), "/api/wallet-funding/verify", {
+    reference: "some-reference",
+  });
+  assert.equal(response.status, 401);
+});
