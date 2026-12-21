@@ -7,6 +7,15 @@ import { getFirestore } from "firebase-admin/firestore";
 import { getFirebaseAdminApp } from "./firebaseAdmin.js";
 import { createFirestoreWalletReadStore } from "./wallet/firestoreWalletReadStore.js";
 import { createWalletRouter } from "./wallet/walletRoutes.js";
+import { createConfiguredPaymentProvider } from "./payments/paymentProviderConfig.js";
+import {
+  createFirebaseWalletFundingComponents,
+} from "./payments/firebaseWalletFunding.js";
+import { createWalletFundingRouter } from "./payments/walletFundingRoutes.js";
+import {
+  createPaystackWebhookRouter,
+  getPaystackWebhookSecret,
+} from "./payments/paystackWebhook.js";
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -14,7 +23,13 @@ const FIREBASE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID;
 
 app.use(helmet());
 app.use(cors({ origin: process.env.FRONTEND_URL || "http://localhost:3000" }));
-app.use(express.json({ limit: "256kb" }));
+app.use(express.json({
+  limit: "256kb",
+  verify(req, _res, buffer) {
+    // Preserve exact bytes for Paystack-Signature verification before JSON parsing.
+    req.rawBody = Buffer.from(buffer);
+  },
+}));
 app.disable("x-powered-by");
 
 // Per-IP API throttling for this single backend instance.
@@ -204,10 +219,9 @@ app.get("/api/services", async (_req, res) => {
     return res.set("Cache-Control", "no-store").json({ services });
   } catch (error) {
     console.error("Service catalogue endpoint error:", error);
-    return res.status(500).json({ error: "Unable to load service catalogue." });
+    return res.status(500).json({ error: "Unable to load services." });
   }
 });
-
 
 
 async function readFirestoreCollection(collectionName) {
@@ -401,6 +415,31 @@ app.use("/api/wallets", createWalletRouter({
   requireFirebaseAuth,
   walletReadStore,
 }));
+
+// Payment processing remains disabled unless PAYMENT_PROVIDER=paystack_test.
+// The webhook endpoint is mounted only when a separate Test Mode signing
+// secret is configured. Live provider modes are deliberately unsupported.
+const paymentProvider = createConfiguredPaymentProvider();
+if (paymentProvider) {
+  const { fundingService, paymentStore } = createFirebaseWalletFundingComponents({
+    provider: paymentProvider,
+  });
+  app.use("/api/wallet-funding", createWalletFundingRouter({
+    requireFirebaseAuth,
+    fundingService,
+  }));
+
+  const webhookSecret = getPaystackWebhookSecret();
+  if (webhookSecret) {
+    app.use("/api/webhooks/paystack", createPaystackWebhookRouter({
+      webhookSecret,
+      paymentStore,
+      fundingService,
+    }));
+  } else {
+    console.warn("Paystack Test Mode webhook endpoint is disabled until PAYSTACK_WEBHOOK_SECRET is configured.");
+  }
+}
 
 app.use((req, res) => res.status(404).json({ error: "Route not found" }));
 app.listen(PORT, () => console.log(`KizzPay API running at http://localhost:${PORT}`));
