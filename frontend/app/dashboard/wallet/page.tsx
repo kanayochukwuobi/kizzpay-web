@@ -104,6 +104,12 @@ export default function WalletPage() {
     }
   }, []);
 
+  useEffect(() => {
+    if (!loading && user) {
+      loadFeatureSettings();
+    }
+  }, [loading, user, loadFeatureSettings]);
+
   const loadWallets = useCallback(async () => {
     if (!user) return;
     setWalletsLoading(true);
