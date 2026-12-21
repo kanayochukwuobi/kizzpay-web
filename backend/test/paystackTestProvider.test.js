@@ -1,0 +1,187 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createPaystackTestProvider } from "../src/payments/paystackTestProvider.js";
+
+const payment = {
+  reference: "kizzpay_0123456789abcdef0123456789abcdef",
+  amountMinor: 250000,
+  currency: "NGN",
+  customerUid: "customer-a",
+  customerEmail: "customer@example.com",
+};
+
+function jsonResponse(data, { status = 200, ok = true } = {}) {
+  return {
+    ok,
+    status,
+    async json() {
+      return { status: true, data };
+    },
+  };
+}
+
+test("Paystack adapter refuses non-Test Mode credentials", () => {
+  assert.throws(
+    () => createPaystackTestProvider({ secretKey: "sk_live_not_allowed", fetchImpl: async () => {} }),
+    /Test Mode secret key/,
+  );
+  assert.throws(
+    () => createPaystackTestProvider({ secretKey: "", fetchImpl: async () => {} }),
+    /Test Mode secret key/,
+  );
+});
+
+test("Paystack Test Mode initialization sends NGN minor units and owner metadata", async () => {
+  let captured;
+  const provider = createPaystackTestProvider({
+    secretKey: "sk_test_example123",
+    fetchImpl: async (url, options) => {
+      captured = { url, options };
+      return jsonResponse({
+        reference: payment.reference,
+        authorization_url: "https://checkout.paystack.com/test-access",
+      });
+    },
+  });
+
+  const result = await provider.initialize(payment);
+  const body = JSON.parse(captured.options.body);
+
+  assert.equal(captured.url, "https://api.paystack.co/transaction/initialize");
+  assert.equal(captured.options.method, "POST");
+  assert.equal(captured.options.headers.Authorization, "Bearer sk_test_example123");
+  assert.equal(body.email, payment.customerEmail);
+  assert.equal(body.amount, payment.amountMinor);
+  assert.equal(body.currency, "NGN");
+  assert.equal(body.reference, payment.reference);
+  assert.deepEqual(body.metadata, {
+    customer_uid: payment.customerUid,
+    kizzpay_reference: payment.reference,
+  });
+  assert.equal(result.status, "pending");
+  assert.equal(result.authorizationUrl, "https://checkout.paystack.com/test-access");
+});
+
+test("Paystack Test Mode initialization rejects missing customer email", async () => {
+  const provider = createPaystackTestProvider({
+    secretKey: "sk_test_example123",
+    fetchImpl: async () => {
+      throw new Error("must not call provider");
+    },
+  });
+  await assert.rejects(
+    provider.initialize({ ...payment, customerEmail: undefined }),
+    /verified customer email/,
+  );
+});
+
+test("Paystack verification requires successful status and exact owner, reference, amount and currency", async () => {
+  const provider = createPaystackTestProvider({
+    secretKey: "sk_test_example123",
+    fetchImpl: async (url) => {
+      assert.equal(
+        url,
+        `https://api.paystack.co/transaction/verify/${payment.reference}`,
+      );
+      return jsonResponse({
+        reference: payment.reference,
+        amount: payment.amountMinor,
+        currency: "NGN",
+        status: "success",
+        metadata: {
+          customer_uid: payment.customerUid,
+          kizzpay_reference: payment.reference,
+        },
+      });
+    },
+  });
+
+  const result = await provider.verify({
+    reference: payment.reference,
+    expectedAmountMinor: payment.amountMinor,
+    expectedCurrency: "NGN",
+    expectedCustomerUid: payment.customerUid,
+  });
+  assert.equal(result.verified, true);
+  assert.equal(result.reference, payment.reference);
+  assert.equal(result.amountMinor, payment.amountMinor);
+  assert.equal(result.currency, "NGN");
+});
+
+test("Paystack verification refuses owner, amount, currency and unsuccessful-status mismatches", async () => {
+  let transaction = {
+    reference: payment.reference,
+    amount: payment.amountMinor,
+    currency: "NGN",
+    status: "success",
+    metadata: {
+      customer_uid: "different-customer",
+      kizzpay_reference: payment.reference,
+    },
+  };
+  const provider = createPaystackTestProvider({
+    secretKey: "sk_test_example123",
+    fetchImpl: async () => jsonResponse(transaction),
+  });
+  const expected = {
+    reference: payment.reference,
+    expectedAmountMinor: payment.amountMinor,
+    expectedCurrency: "NGN",
+    expectedCustomerUid: payment.customerUid,
+  };
+
+  assert.equal((await provider.verify(expected)).verified, false);
+  transaction = {
+    ...transaction,
+    amount: payment.amountMinor + 1,
+    metadata: { customer_uid: payment.customerUid, kizzpay_reference: payment.reference },
+  };
+  assert.equal((await provider.verify(expected)).verified, false);
+  transaction = {
+    ...transaction,
+    amount: payment.amountMinor,
+    currency: "USD",
+  };
+  assert.equal((await provider.verify(expected)).verified, false);
+  transaction = {
+    ...transaction,
+    currency: "NGN",
+    status: "failed",
+  };
+  assert.equal((await provider.verify(expected)).verified, false);
+});
+
+test("Paystack provider hides network and API errors", async () => {
+  const networkFailure = createPaystackTestProvider({
+    secretKey: "sk_test_example123",
+    fetchImpl: async () => {
+      throw new Error("private network detail");
+    },
+  });
+  await assert.rejects(
+    networkFailure.verify({
+      reference: payment.reference,
+      expectedAmountMinor: payment.amountMinor,
+      expectedCurrency: "NGN",
+      expectedCustomerUid: payment.customerUid,
+    }),
+    { code: "PAYMENT_PROVIDER_UNAVAILABLE", message: "The payment provider is temporarily unavailable." },
+  );
+
+  const apiFailure = createPaystackTestProvider({
+    secretKey: "sk_test_example123",
+    fetchImpl: async () => ({
+      ok: false,
+      async json() { return { status: false, message: "private provider response" }; },
+    }),
+  });
+  await assert.rejects(
+    apiFailure.verify({
+      reference: payment.reference,
+      expectedAmountMinor: payment.amountMinor,
+      expectedCurrency: "NGN",
+      expectedCustomerUid: payment.customerUid,
+    }),
+    { code: "PAYMENT_PROVIDER_UNAVAILABLE" },
+  );
+});
