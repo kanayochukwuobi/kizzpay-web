@@ -12,12 +12,12 @@ const secret = "whsec_test_webhook_secret_1234567890";
 const nowMs = 1_800_000_000_000;
 const timestamp = Math.floor(nowMs / 1000);
 
-function makeSignature(rawBody, signedAt = timestamp) {
+function makeSignature(rawBody, signedAt = timestamp, keyId = "whk_testkey") {
   const digest = createHmac("sha512", secret)
     .update(`${signedAt}.`)
     .update(rawBody)
     .digest("hex");
-  return `t=${signedAt},v1=whk_testkey:${digest}`;
+  return `t=${signedAt},v1=${keyId}:${digest}`;
 }
 
 function makeApp({ paymentStore, fundingService, webhookSecret = secret, now = () => nowMs }) {
@@ -69,6 +69,18 @@ test("verifies the timestamped Paystack-Signature against exact raw bytes", () =
   assert.equal(verifyPaystackWebhookSignature({
     rawBody,
     signatureHeader: makeSignature(rawBody),
+    webhookSecret: secret,
+    now: () => nowMs,
+  }), true);
+});
+
+test("accepts a matching v1 signature among multiple rotation signatures", () => {
+  const rawBody = Buffer.from("{}");
+  const valid = makeSignature(rawBody);
+  const invalidDigest = "a".repeat(128);
+  assert.equal(verifyPaystackWebhookSignature({
+    rawBody,
+    signatureHeader: `${valid},v1=whk_oldkey:${invalidDigest}`,
     webhookSecret: secret,
     now: () => nowMs,
   }), true);
