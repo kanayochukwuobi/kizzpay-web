@@ -41,6 +41,7 @@ export function createWalletFundingRouter({ requireFirebaseAuth, fundingService 
       const result = await fundingService.initialize({
         ownerUid: req.firebaseUser.uid,
         amount,
+        customerEmail: req.firebaseUser.email,
       });
       return res.status(201).set("Cache-Control", "no-store").json(result);
     } catch (error) {
