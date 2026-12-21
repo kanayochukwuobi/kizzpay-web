@@ -1,13 +1,11 @@
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { getFirebaseAdminApp } from "../firebaseAdmin.js";
-import { createFirestoreLedgerStore } from "../wallet/firestoreLedgerStore.js";
-import { createFirestorePaymentStore } from "./firestorePaymentStore.js";
-import { createWalletFundingService } from "./walletFundingService.js";
+import { createFirestoreWalletFundingService } from "./firestoreWalletFunding.js";
 
 /**
- * Builds the funding service with trusted Firebase Admin persistence.
- * A real, independently verifiable provider must be injected by the caller.
- * The local test provider is deliberately not selected here.
+ * Production Firebase composition for wallet funding.
+ * The caller must explicitly inject a verified provider. This module never
+ * selects a provider or enables payment processing automatically.
  */
 export function createFirebaseWalletFundingService({ provider }) {
   if (!provider || typeof provider.initialize !== "function" || typeof provider.verify !== "function") {
@@ -15,13 +13,9 @@ export function createFirebaseWalletFundingService({ provider }) {
   }
 
   const db = getFirestore(getFirebaseAdminApp());
-  const serverTimestamp = () => FieldValue.serverTimestamp();
-  const paymentStore = createFirestorePaymentStore({ db, serverTimestamp });
-  const ledgerStore = createFirestoreLedgerStore({ db, serverTimestamp });
-
-  return createWalletFundingService({
+  return createFirestoreWalletFundingService({
+    db,
+    serverTimestamp: () => FieldValue.serverTimestamp(),
     provider,
-    paymentStore,
-    ledgerStore,
   });
 }
