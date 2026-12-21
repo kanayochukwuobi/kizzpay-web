@@ -77,6 +77,33 @@ export default function WalletPage() {
     if (!loading && !user) router.replace("/login");
   }, [loading, user, router]);
 
+  const loadFeatureSettings = useCallback(async () => {
+    setFeatureLoading(true);
+
+    try {
+      const response = await fetch(`${apiBase}/api/platform/features`, {
+        cache: "no-store",
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || "Unable to load wallet settings.");
+      }
+
+      setWalletAvailable(data.walletAvailable === true);
+    } catch (err) {
+      setWalletAvailable(false);
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to load wallet settings."
+      );
+    } finally {
+      setFeatureLoading(false);
+    }
+  }, []);
+
   const loadWallets = useCallback(async () => {
     if (!user) return;
     setWalletsLoading(true);
@@ -98,11 +125,11 @@ export default function WalletPage() {
   }, [user]);
 
   useEffect(() => {
-    if (user) loadWallets();
-  }, [user, loadWallets]);
+    if (user && walletAvailable) loadWallets();
+  }, [user, walletAvailable, loadWallets]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || !walletAvailable) return;
     const currentUser = user;
     let cancelled = false;
     async function loadHistory() {
