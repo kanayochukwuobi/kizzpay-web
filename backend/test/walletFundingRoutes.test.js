@@ -8,7 +8,7 @@ function makeApp({ uid = "customer-a", service, authenticated = true } = {}) {
   app.use(express.json());
   const auth = (req, res, next) => {
     if (!authenticated) return res.status(401).json({ error: "Authentication is required." });
-    req.firebaseUser = { uid };
+    req.firebaseUser = { uid, email: "customer@example.com" };
     next();
   };
   app.use("/api/wallet-funding", createWalletFundingRouter({
@@ -47,7 +47,7 @@ test("funding initialization uses the authenticated UID and returns no-store", a
     ownerUid: "attacker-selected-user",
   });
   assert.equal(response.status, 201);
-  assert.deepEqual(received, { ownerUid: "customer-a", amount: "250.00" });
+  assert.deepEqual(received, { ownerUid: "customer-a", amount: "250.00", customerEmail: "customer@example.com" });
   assert.equal(response.headers.get("cache-control"), "no-store");
 });
 
