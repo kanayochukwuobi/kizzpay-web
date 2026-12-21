@@ -43,7 +43,7 @@ export function verifyPaystackWebhookSignature({
       if (colon <= 0) continue;
       const keyId = value.slice(0, colon);
       const hex = value.slice(colon + 1);
-      if (/^whk_[A-Za-z0-9]+$/.test(keyId) && /^[a-f0-9]{128}$/.test(hex)) {
+      if (/^whk_[A-Za-z0-9_-]+$/.test(keyId) && /^[a-f0-9]{128}$/.test(hex)) {
         signatures.push(hex);
       }
     }
@@ -61,7 +61,7 @@ export function verifyPaystackWebhookSignature({
   }
 
   const expected = createHmac("sha512", webhookSecret)
-    .update(`${timestamp}.`)
+    .update(`${timestamps[0]}.`)
     .update(rawBody)
     .digest();
 
