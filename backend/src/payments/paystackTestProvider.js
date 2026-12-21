@@ -1,0 +1,135 @@
+/**
+ * Paystack Test Mode adapter for KizzPay wallet funding.
+ *
+ * This adapter accepts Test Mode secret keys only. It never logs credentials
+ * or provider response bodies. Live payment processing is intentionally
+ * unsupported by this module.
+ */
+
+const PAYSTACK_API = "https://api.paystack.co";
+
+function providerError() {
+  const error = new Error("The payment provider is temporarily unavailable.");
+  error.code = "PAYMENT_PROVIDER_UNAVAILABLE";
+  return error;
+}
+
+function requireTestSecret(secretKey) {
+  if (typeof secretKey !== "string" || !/^sk_test_[A-Za-z0-9]+$/.test(secretKey)) {
+    throw new TypeError("A valid Paystack Test Mode secret key is required.");
+  }
+}
+
+function validEmail(email) {
+  return typeof email === "string"
+    && email.length <= 254
+    && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+}
+
+async function readPaystackResponse(response) {
+  let payload;
+  try {
+    payload = await response.json();
+  } catch {
+    throw providerError();
+  }
+  if (!response.ok || payload?.status !== true || !payload?.data) {
+    throw providerError();
+  }
+  return payload.data;
+}
+
+export function createPaystackTestProvider({ secretKey, fetchImpl = globalThis.fetch }) {
+  requireTestSecret(secretKey);
+  if (typeof fetchImpl !== "function") {
+    throw new TypeError("A fetch implementation is required.");
+  }
+
+  async function request(path, options = {}) {
+    let response;
+    try {
+      response = await fetchImpl(`${PAYSTACK_API}${path}`, {
+        ...options,
+        headers: {
+          Authorization: `Bearer ${secretKey}`,
+          Accept: "application/json",
+          ...(options.headers || {}),
+        },
+        signal: options.signal || AbortSignal.timeout(15000),
+      });
+    } catch {
+      throw providerError();
+    }
+    return readPaystackResponse(response);
+  }
+
+  return Object.freeze({
+    name: "paystack_test",
+
+    async initialize({ reference, amountMinor, currency, customerUid, customerEmail }) {
+      if (typeof reference !== "string" || !/^kizzpay_[a-f0-9]{32}$/.test(reference)) {
+        throw new TypeError("A valid KizzPay payment reference is required.");
+      }
+      if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0 || currency !== "NGN") {
+        throw new TypeError("Paystack Test Mode requires a positive NGN amount in minor units.");
+      }
+      if (typeof customerUid !== "string" || !customerUid.trim()) {
+        throw new TypeError("An authenticated customer is required.");
+      }
+      if (!validEmail(customerEmail)) {
+        throw new TypeError("A verified customer email is required for Paystack checkout.");
+      }
+
+      const data = await request("/transaction/initialize", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: customerEmail,
+          amount: amountMinor,
+          currency: "NGN",
+          reference,
+          metadata: {
+            customer_uid: customerUid.trim(),
+            kizzpay_reference: reference,
+          },
+        }),
+      });
+
+      if (data.reference !== reference
+        || typeof data.authorization_url !== "string"
+        || !data.authorization_url.startsWith("https://")) {
+        throw providerError();
+      }
+
+      return Object.freeze({
+        reference,
+        status: "pending",
+        authorizationUrl: data.authorization_url,
+        message: "Continue to Paystack Test Mode checkout.",
+      });
+    },
+
+    async verify({ reference, expectedAmountMinor, expectedCurrency, expectedCustomerUid }) {
+      if (typeof reference !== "string" || !/^kizzpay_[a-f0-9]{32}$/.test(reference)) {
+        throw new TypeError("A valid KizzPay payment reference is required.");
+      }
+
+      const data = await request(`/transaction/verify/${encodeURIComponent(reference)}`);
+      const metadata = data.metadata && typeof data.metadata === "object" ? data.metadata : {};
+      const matches = data.reference === reference
+        && data.amount === expectedAmountMinor
+        && data.currency === expectedCurrency
+        && expectedCurrency === "NGN"
+        && metadata.customer_uid === expectedCustomerUid
+        && metadata.kizzpay_reference === reference;
+
+      return Object.freeze({
+        verified: matches && data.status === "success",
+        status: matches ? data.status : "mismatch",
+        reference: typeof data.reference === "string" ? data.reference : null,
+        amountMinor: Number.isSafeInteger(data.amount) ? data.amount : null,
+        currency: typeof data.currency === "string" ? data.currency : null,
+      });
+    },
+  });
+}
