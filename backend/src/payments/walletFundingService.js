@@ -36,7 +36,7 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
   }
 
   return Object.freeze({
-    async initialize({ ownerUid, amount }) {
+    async initialize({ ownerUid, amount, customerEmail }) {
       if (typeof ownerUid !== "string" || !ownerUid.trim()) {
         throw new TypeError("An authenticated wallet owner is required.");
       }
@@ -62,6 +62,7 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
         amountMinor,
         currency: PAYMENT_CURRENCY,
         customerUid: payment.ownerUid,
+        customerEmail,
       });
 
       return Object.freeze({
