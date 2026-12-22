@@ -1,0 +1,113 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import express from "express";
+import { createServer } from "node:http";
+import { createServiceProductPaginationRouter } from "../src/serviceProductPaginationRoutes.js";
+
+const SECRET = "test-only-service-product-cursor-secret-32-bytes";
+
+async function withApi({
+  readCollectionPage = async () => ({ documents: [], hasMore: false, nextCursor: null }),
+  getDb = () => ({ getAll: async () => [] }),
+  cursorSecret = SECRET,
+  pageSize = 2,
+  adminPageSize = 2,
+} = {}, run) {
+  const app = express();
+  app.use("/api", createServiceProductPaginationRouter({
+    readCollectionPage, getDb,
+    requireFirebaseAuth: (_req, _res, next) => next(),
+    requireAdmin: (_req, _res, next) => next(),
+    cursorSecret, pageSize, adminPageSize,
+  }));
+  const server = createServer(app);
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  try { await run("http://127.0.0.1:" + address.port); }
+  finally { await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())); }
+}
+
+test("customer service product page is bounded, service-scoped and excludes private fields", async () => {
+  let query;
+  await withApi({
+    readCollectionPage: async (...args) => {
+      query = args;
+      return {
+        documents: [
+          { id: "p1", data: { service: "gift_cards", name: "Apple", active: true, sortOrder: 1, price: 10, metadata: "legacy-secret" } },
+          { id: "p2", data: { service: "gift_cards", name: "Amazon", active: false, sortOrder: 2, price: 20 } },
+        ],
+        hasMore: true, nextCursor: [1, "Apple", "p1"],
+      };
+    },
+  }, async (base) => {
+    const response = await fetch(base + "/api/service-products/page?service=gift_cards");
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.deepEqual(body.products.map((item) => item.id), ["p1"]);
+    assert.equal("metadata" in body.products[0], false);
+    assert.equal(body.hasMore, true);
+    assert.equal(typeof body.nextCursor, "string");
+    assert.deepEqual(query, ["serviceProducts", {
+      filters: [["service", "==", "gift_cards"], ["active", "==", true]],
+      orderBy: [
+        { field: "sortOrder", direction: "asc" },
+        { field: "name", direction: "asc" },
+        { field: "__name__", direction: "asc" },
+      ],
+      limit: 2, startAfter: [],
+    }]);
+  });
+});
+
+test("customer cursor is signed and bound to the selected service", async () => {
+  await withApi({
+    readCollectionPage: async () => ({ documents: [], hasMore: true, nextCursor: [1, "Apple", "p1"] }),
+  }, async (base) => {
+    const first = await fetch(base + "/api/service-products/page?service=gift_cards");
+    const token = (await first.json()).nextCursor;
+    const next = await fetch(base + "/api/service-products/page?service=gift_cards&cursor=" + encodeURIComponent(token));
+    assert.equal(next.status, 200);
+    const mismatch = await fetch(base + "/api/service-products/page?service=electricity&cursor=" + encodeURIComponent(token));
+    assert.equal(mismatch.status, 400);
+    assert.equal((await fetch(base + "/api/service-products/page?service=gift_cards&cursor=bad")).status, 400);
+  });
+});
+
+test("admin product page is protected, bounded and attaches private config only on admin response", async () => {
+  let query;
+  let requestedPrivateIds = [];
+  await withApi({
+    readCollectionPage: async (...args) => {
+      query = args;
+      return {
+        documents: [{ id: "p1", data: { service: "gift_cards", name: "Apple", active: false, sortOrder: 1, price: 10 } }],
+        hasMore: false, nextCursor: null,
+      };
+    },
+    getDb: () => ({
+      collection: (name) => ({ doc: (id) => ({ name, id }) }),
+      getAll: async (...refs) => {
+        requestedPrivateIds = refs.map((ref) => ref.id);
+        return [{ id: "p1", exists: true, data: () => ({ metadata: "provider-config" }) }];
+      },
+    }),
+  }, async (base) => {
+    const response = await fetch(base + "/api/admin/service-products?service=gift_cards");
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.products[0].metadata, "provider-config");
+    assert.deepEqual(requestedPrivateIds, ["p1"]);
+    assert.equal(query[1].limit, 2);
+    assert.deepEqual(query[1].filters, [["service", "==", "gift_cards"]]);
+  });
+});
+
+test("pagination fails closed without a strong cursor secret and rejects invalid service", async () => {
+  await withApi({ cursorSecret: "weak" }, async (base) => {
+    assert.equal((await fetch(base + "/api/service-products/page?service=gift_cards")).status, 503);
+  });
+  await withApi({}, async (base) => {
+    assert.equal((await fetch(base + "/api/service-products/page?service=unknown")).status, 400);
+  });
+});
