@@ -171,3 +171,22 @@ test("catalogue endpoint maps database failures to safe service errors", async (
     assert.deepEqual(await response.json(), { error: "Service catalogue is temporarily unavailable." });
   });
 });
+
+
+test("data-plan category order is aggregated independently of featured plan ordering", async () => {
+  const plans = [
+    { id: "featured-monthly", data: { networkId: "n1", networkCode: "MTN", name: "Featured monthly", dataAmount: "1GB", validity: "30 days", price: 500, category: "monthly", categoryLabel: "Monthly", categoryOrder: 20, featured: true, status: "active" } },
+    { id: "weekly", data: { networkId: "n1", networkCode: "MTN", name: "Weekly", dataAmount: "2GB", validity: "7 days", price: 700, category: "weekly", categoryLabel: "Weekly", categoryOrder: 10, status: "active" } },
+    { id: "regular-monthly", data: { networkId: "n1", networkCode: "MTN", name: "Regular monthly", dataAmount: "3GB", validity: "30 days", price: 900, category: "monthly", categoryLabel: "Monthly", categoryOrder: 3, status: "active" } },
+  ];
+  await withApi({ readCollection: async () => plans }, async (base) => {
+    const response = await fetch(`${base}/api/data-plans?networkId=n1&networkCode=MTN`);
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.deepEqual(body.plans.map((item) => item.id), ["featured-monthly", "weekly", "regular-monthly"]);
+    assert.deepEqual(body.categories, [
+      { id: "monthly", label: "Monthly", sortOrder: 3 },
+      { id: "weekly", label: "Weekly", sortOrder: 10 },
+    ]);
+  });
+});
