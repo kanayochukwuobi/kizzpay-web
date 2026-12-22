@@ -52,6 +52,10 @@ function validCursorValues(values) {
       && values[3].length > 0
       && values[3].length <= 150;
   }
+  // Document-ID-only pagination for small admin reference catalogues.
+  if (values.length === 1) {
+    return typeof values[0] === "string" && values[0].length > 0 && values[0].length <= 150;
+  }
   // Admin catalogue ordering: sortOrder, document ID.
   if (values.length === 2) {
     return typeof values[0] === "number"
