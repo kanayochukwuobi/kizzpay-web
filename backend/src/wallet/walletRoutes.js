@@ -60,6 +60,7 @@ export function createWalletRouter({ requireFirebaseAuth, walletReadStore }) {
     throw new TypeError("Wallet routes require Firebase authentication middleware.");
   }
   if (!walletReadStore || typeof walletReadStore.listOwnerTransactions !== "function"
+    || typeof walletReadStore.listOwnerTransactionsPage !== "function"
     || typeof walletReadStore.getOwnerTransaction !== "function") {
     throw new TypeError("Wallet routes require a wallet read store.");
   }
@@ -104,16 +105,19 @@ export function createWalletRouter({ requireFirebaseAuth, walletReadStore }) {
         && (!Number.isInteger(requestedLimit) || requestedLimit < 1 || requestedLimit > 100)) {
         return res.status(400).json({ error: "The history limit must be between 1 and 100." });
       }
-      const records = await walletReadStore.listOwnerTransactions(
-        ownerUid,
-        requestedLimit === undefined ? undefined : { limit: requestedLimit },
-      );
-      const transactions = records
+      const cursor = req.query.cursor === undefined ? undefined : String(req.query.cursor);
+      const page = await walletReadStore.listOwnerTransactionsPage(ownerUid, {
+        limit: requestedLimit ?? 50,
+        cursor,
+      });
+      const transactions = page.records
         .filter((record) => record.ownerUid === ownerUid)
         .map(safeUnifiedTransaction)
-        .filter(Boolean)
-        .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
-      return res.set("Cache-Control", "no-store").json({ transactions });
+        .filter(Boolean);
+      return res.set("Cache-Control", "no-store").json({
+        transactions,
+        nextCursor: page.nextCursor,
+      });
     } catch (error) {
       console.error("Unified transaction history request failed:", error);
       return res.status(500).json({ error: "Unable to load your transaction history right now." });
