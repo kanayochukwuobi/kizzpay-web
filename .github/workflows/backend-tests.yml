@@ -121,3 +121,42 @@ jobs:
 
       - name: Build frontend
         run: npm run build --prefix frontend
+
+  dependency-override-experiment:
+    name: Temporary dependency override experiment
+    runs-on: ubuntu-latest
+    env:
+      NEXT_PUBLIC_API_URL: http://127.0.0.1:5000
+      NEXT_PUBLIC_FIREBASE_API_KEY: ci-placeholder-api-key
+      NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: ci-placeholder.firebaseapp.com
+      NEXT_PUBLIC_FIREBASE_PROJECT_ID: ci-placeholder-project
+      NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: ci-placeholder.appspot.com
+      NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: "000000000000"
+      NEXT_PUBLIC_FIREBASE_APP_ID: "1:000000000000:web:ci-placeholder"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.12.0
+      - name: Apply temporary dependency overrides in the runner only
+        run: |
+          npm pkg set 'overrides.@grpc/grpc-js=1.14.7' --prefix frontend
+          npm pkg set 'overrides.postcss=8.5.23' --prefix frontend
+          npm pkg set 'overrides.websocket-driver=0.8.3' --prefix frontend
+      - name: Regenerate lockfile with npm
+        run: npm install --package-lock-only --ignore-scripts --no-audit --prefix frontend
+      - name: Install from generated lockfile
+        run: npm ci --prefix frontend
+      - name: Audit frontend dependencies
+        run: npm audit --audit-level=high --prefix frontend
+      - name: Build frontend
+        run: npm run build --prefix frontend
+      - name: Upload generated frontend lockfile for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-override-experiment-lockfile
+          path: frontend/package-lock.json
+          if-no-files-found: error
+          retention-days: 7
