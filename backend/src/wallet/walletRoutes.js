@@ -59,7 +59,8 @@ export function createWalletRouter({ requireFirebaseAuth, walletReadStore }) {
   if (typeof requireFirebaseAuth !== "function") {
     throw new TypeError("Wallet routes require Firebase authentication middleware.");
   }
-  if (!walletReadStore || typeof walletReadStore.listOwnerTransactions !== "function") {
+  if (!walletReadStore || typeof walletReadStore.listOwnerTransactions !== "function"
+    || typeof walletReadStore.getOwnerTransaction !== "function") {
     throw new TypeError("Wallet routes require a wallet read store.");
   }
 
@@ -114,8 +115,7 @@ export function createWalletRouter({ requireFirebaseAuth, walletReadStore }) {
   router.get("/history/:id", async (req, res) => {
     try {
       const ownerUid = req.firebaseUser.uid;
-      const records = await walletReadStore.listOwnerTransactions(ownerUid);
-      const record = records.find((item) => item.ownerUid === ownerUid && item.id === req.params.id);
+      const record = await walletReadStore.getOwnerTransaction(ownerUid, req.params.id);
       if (!record) return res.status(404).json({ error: "Transaction not found." });
       const transaction = safeUnifiedTransaction(record);
       if (!transaction) return res.status(404).json({ error: "Transaction not found." });
