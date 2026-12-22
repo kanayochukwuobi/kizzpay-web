@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, updateDoc } from "firebase/firestore";
+import { addDoc, collection, deleteDoc, doc, getDoc, serverTimestamp, updateDoc } from "firebase/firestore";
 import { ArrowLeft, Plus, Save, RefreshCw, ShieldCheck, X, Trash2, Package, Smartphone, Wifi, Zap, Tv, Globe, Gift, Users, Gamepad2, GraduationCap, MessageSquareText, Plane, Store, ArrowLeftRight, Phone, RadioTower, ReceiptText, Grid2X2, Layers3 } from "lucide-react";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/components/AuthProvider";
@@ -51,13 +51,49 @@ export default function AdminServicesPage() {
   const [saving, setSaving] = useState(false);
   const [seeding, setSeeding] = useState(false);
   const [notice, setNotice] = useState("");
+  const [servicesCursor, setServicesCursor] = useState<string | null>(null);
+  const [hasMoreServices, setHasMoreServices] = useState(false);
+  const [loadingMoreServices, setLoadingMoreServices] = useState(false);
+
+  const adminRequest = useCallback(async (cursor?: string) => {
+    if (!user) throw new Error("Your administrator session has expired. Sign in again.");
+    const token = await user.getIdToken();
+    const base = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+    const query = cursor ? "?cursor=" + encodeURIComponent(cursor) : "";
+    const response = await fetch(base + "/api/admin/services/page" + query, {
+      headers: { Authorization: "Bearer " + token }, cache: "no-store",
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || "Service catalogue could not be loaded.");
+    return result;
+  }, [user]);
 
   const loadServices = useCallback(async () => {
-    const snapshot = await getDocs(collection(db, "serviceCatalog"));
-    const records = snapshot.docs.map((item) => ({ id: item.id, ...item.data() } as ServiceRecord));
-    records.sort((a, b) => categories.indexOf(a.category) - categories.indexOf(b.category) || a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
-    setServices(records);
-  }, []);
+    const page = await adminRequest();
+    setServices(Array.isArray(page.services) ? page.services as ServiceRecord[] : []);
+    setServicesCursor(typeof page.nextCursor === "string" ? page.nextCursor : null);
+    setHasMoreServices(page.hasMore === true);
+  }, [adminRequest]);
+
+  const loadMoreServices = useCallback(async () => {
+    if (!servicesCursor || loadingMoreServices) return;
+    setLoadingMoreServices(true);
+    try {
+      const page = await adminRequest(servicesCursor);
+      const incoming = Array.isArray(page.services) ? page.services as ServiceRecord[] : [];
+      setServices((current) => {
+        const known = new Set(current.map((item) => item.id));
+        return [...current, ...incoming.filter((item) => !known.has(item.id))];
+      });
+      setServicesCursor(typeof page.nextCursor === "string" ? page.nextCursor : null);
+      setHasMoreServices(page.hasMore === true);
+      setNotice("");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not load more services.");
+    } finally {
+      setLoadingMoreServices(false);
+    }
+  }, [adminRequest, servicesCursor, loadingMoreServices]);
 
   useEffect(() => {
     let active = true;
@@ -79,7 +115,7 @@ export default function AdminServicesPage() {
           await loadServices();
         } catch (error) {
           console.error("Admin verified, but the service catalogue could not be loaded:", error);
-          if (active) setNotice("Your admin access is valid, but the service catalogue could not be loaded. Check serviceCatalog Firestore read rules and select Refresh.");
+          if (active) setNotice("Your admin access is valid, but the service catalogue could not be loaded. Check the admin API, cursor secret and required Firestore index, then select Refresh.");
         }
       } catch (error) {
         console.error("Could not verify administrator profile:", error);
@@ -251,6 +287,7 @@ export default function AdminServicesPage() {
               })}
             </div>
           )}
+          {hasMoreServices && <div className="kp-admin-form-actions"><button type="button" onClick={loadMoreServices} disabled={loadingMoreServices}>{loadingMoreServices ? "Loading..." : "Load more services"}</button></div>}
         </section>
         <p className="kp-admin-footnote">Only mark a service Available after its customer flow, validation, provider connection and transaction handling have been implemented and tested.</p>
       </div>
