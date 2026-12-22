@@ -29,6 +29,9 @@ export default function SearchServicesPage() {
   const [query, setQuery] = useState("");
   const [services, setServices] = useState<CatalogueService[]>([]);
   const [catalogueLoading, setCatalogueLoading] = useState(true);
+  const [servicesCursor, setServicesCursor] = useState<string | null>(null);
+  const [hasMoreServices, setHasMoreServices] = useState(false);
+  const [loadingMoreServices, setLoadingMoreServices] = useState(false);
 
   useEffect(() => {
     const syncTheme = () => setTheme(localStorage.getItem("kizzpay-dashboard-theme") === "dark" ? "dark" : "light");
@@ -46,10 +49,10 @@ export default function SearchServicesPage() {
     async function loadServices() {
       try {
         const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
-        const response = await fetch(apiBase + "/api/services", { cache: "no-store" });
+        const response = await fetch(apiBase + "/api/services/page", { cache: "no-store" });
         if (!response.ok) throw new Error("Unable to load services");
         const data = await response.json();
-        if (!cancelled) setServices(Array.isArray(data.services) ? data.services.filter((item: CatalogueService) => item.status !== "disabled") : []);
+        if (!cancelled) { setServices(Array.isArray(data.services) ? data.services.filter((item: CatalogueService) => item.status !== "disabled") : []); setServicesCursor(typeof data.nextCursor === "string" ? data.nextCursor : null); setHasMoreServices(data.hasMore === true); }
       } catch (error) {
         console.error("Service search could not load catalogue:", error);
         if (!cancelled) setServices([]);
@@ -60,6 +63,28 @@ export default function SearchServicesPage() {
     loadServices();
     return () => { cancelled = true; };
   }, []);
+
+  async function loadMoreServices() {
+    if (!servicesCursor || loadingMoreServices) return;
+    setLoadingMoreServices(true);
+    try {
+      const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+      const response = await fetch(apiBase + "/api/services/page?cursor=" + encodeURIComponent(servicesCursor), { cache: "no-store" });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "More services could not be loaded.");
+      const incoming = Array.isArray(data.services) ? data.services.filter((item: CatalogueService) => item.status !== "disabled") : [];
+      setServices((current) => {
+        const known = new Set(current.map((item) => item.id));
+        return [...current, ...incoming.filter((item: CatalogueService) => !known.has(item.id))];
+      });
+      setServicesCursor(typeof data.nextCursor === "string" ? data.nextCursor : null);
+      setHasMoreServices(data.hasMore === true);
+    } catch (error) {
+      console.error("Could not load more searchable services:", error);
+    } finally {
+      setLoadingMoreServices(false);
+    }
+  }
 
   useEffect(() => {
     if (!loading && !user) router.replace("/login");
@@ -120,6 +145,7 @@ export default function SearchServicesPage() {
             })}
           </div>
         )}
+        {hasMoreServices && <button type="button" onClick={loadMoreServices} disabled={loadingMoreServices} style={{display:"block",margin:"16px auto",padding:"10px 18px",borderRadius:12,border:"1px solid #8da9dc",background:"transparent",color:"inherit",fontWeight:700}}>{loadingMoreServices ? "Loading..." : "Load more services"}</button>}
         {!query.trim() && (
           <div className="kp-service-search-suggestions">
             <span>POPULAR SEARCHES</span>
