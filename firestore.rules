@@ -62,6 +62,101 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
     }
 
+    // Validate administrator-managed catalogue documents as well as their writer.
+    // This prevents accidental internal/provider fields from entering public-facing
+    // catalogue records and keeps malformed values out of customer APIs.
+    function validServiceCatalog(data) {
+      return data.keys().hasOnly(['name', 'category', 'description', 'icon', 'keywords', 'status', 'sortOrder', 'createdAt', 'updatedAt'])
+        && data.keys().hasAll(['name', 'category', 'status'])
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 60
+        && data.category in ['Airtime & Data', 'Bills & Utilities', 'Digital & Fun', 'More']
+        && data.status in ['active', 'coming_soon', 'disabled']
+        && (!data.keys().hasAny(['description']) || data.description is string)
+        && (!data.keys().hasAny(['icon']) || data.icon is string)
+        && (!data.keys().hasAny(['keywords']) || data.keywords is string)
+        && (!data.keys().hasAny(['sortOrder']) || (data.sortOrder is number && data.sortOrder >= 0));
+    }
+
+    function validAirtimeNetwork(data) {
+      return data.keys().hasOnly(['name', 'code', 'logoUrl', 'prefixes', 'status', 'active', 'sortOrder', 'createdAt', 'updatedAt'])
+        && data.keys().hasAll(['name', 'code', 'status'])
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 40
+        && data.code is string && data.code.size() > 0 && data.code.size() <= 20
+        && data.status in ['active', 'coming_soon', 'disabled']
+        && (!data.keys().hasAny(['logoUrl']) || data.logoUrl is string)
+        && (!data.keys().hasAny(['prefixes']) || data.prefixes is list)
+        && (!data.keys().hasAny(['active']) || data.active is bool)
+        && (!data.keys().hasAny(['sortOrder']) || (data.sortOrder is number && data.sortOrder >= 0));
+    }
+
+    function validDataPlan(data) {
+      return data.keys().hasOnly(['name', 'networkId', 'networkCode', 'networkName', 'dataAmount', 'validity', 'price', 'category', 'categoryLabel', 'categoryOrder', 'description', 'featured', 'sortOrder', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasAll(['name', 'networkId', 'networkCode', 'networkName', 'dataAmount', 'validity', 'price', 'category', 'categoryLabel', 'status'])
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 100
+        && data.networkId is string && data.networkCode is string && data.networkName is string
+        && data.dataAmount is string && data.validity is string
+        && data.price is number && data.price > 0
+        && data.category is string && data.categoryLabel is string
+        && data.status in ['active', 'disabled']
+        && (!data.keys().hasAny(['description']) || data.description is string)
+        && (!data.keys().hasAny(['featured']) || data.featured is bool)
+        && (!data.keys().hasAny(['categoryOrder']) || (data.categoryOrder is number && data.categoryOrder >= 0))
+        && (!data.keys().hasAny(['sortOrder']) || (data.sortOrder is number && data.sortOrder >= 0));
+    }
+
+    function validServiceProduct(data) {
+      return data.keys().hasOnly(['service', 'name', 'description', 'imageUrl', 'category', 'price', 'currency', 'sortOrder', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasAll(['service', 'name', 'price', 'active'])
+        && data.service in ['gift_cards', 'foreign_numbers', 'cable_tv', 'electricity']
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 100
+        && data.price is number && data.price >= 0
+        && data.active is bool
+        && (!data.keys().hasAny(['description']) || data.description is string)
+        && (!data.keys().hasAny(['imageUrl']) || data.imageUrl is string)
+        && (!data.keys().hasAny(['category']) || data.category is string)
+        && (!data.keys().hasAny(['currency']) || data.currency in ['NGN', 'USD', 'GBP'])
+        && (!data.keys().hasAny(['sortOrder']) || (data.sortOrder is number && data.sortOrder >= 0));
+    }
+
+    function validGame(data) {
+      return data.keys().hasOnly(['name', 'description', 'imageUrl', 'playerIdLabel', 'playerIdHint', 'instructions', 'active', 'sortOrder', 'createdAt', 'updatedAt'])
+        && data.keys().hasAll(['name', 'active'])
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 80
+        && data.active is bool
+        && (!data.keys().hasAny(['description']) || data.description is string)
+        && (!data.keys().hasAny(['imageUrl']) || data.imageUrl is string)
+        && (!data.keys().hasAny(['playerIdLabel']) || data.playerIdLabel is string)
+        && (!data.keys().hasAny(['playerIdHint']) || data.playerIdHint is string)
+        && (!data.keys().hasAny(['instructions']) || data.instructions is string)
+        && (!data.keys().hasAny(['sortOrder']) || (data.sortOrder is number && data.sortOrder >= 0));
+    }
+
+    function validGamePack(data) {
+      return data.keys().hasOnly(['gameId', 'name', 'description', 'price', 'currency', 'active', 'sortOrder', 'createdAt', 'updatedAt'])
+        && data.keys().hasAll(['gameId', 'name', 'price', 'currency', 'active'])
+        && data.gameId is string && data.gameId.size() > 0
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 100
+        && data.price is number && data.price > 0
+        && data.currency in ['NGN', 'USD']
+        && data.active is bool
+        && (!data.keys().hasAny(['description']) || data.description is string)
+        && (!data.keys().hasAny(['sortOrder']) || (data.sortOrder is number && data.sortOrder >= 0));
+    }
+
+    function validPromotion(data) {
+      return data.keys().hasOnly(['label', 'title', 'description', 'action', 'imageUrl', 'linkUrl', 'placement', 'order', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasAll(['title', 'active'])
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 75
+        && data.active is bool
+        && (!data.keys().hasAny(['label']) || (data.label is string && data.label.size() <= 35))
+        && (!data.keys().hasAny(['description']) || (data.description is string && data.description.size() <= 180))
+        && (!data.keys().hasAny(['action']) || (data.action is string && data.action.size() <= 28))
+        && (!data.keys().hasAny(['imageUrl']) || data.imageUrl is string)
+        && (!data.keys().hasAny(['linkUrl']) || data.linkUrl is string)
+        && (!data.keys().hasAny(['placement']) || data.placement in ['dashboard', 'more_services', 'airtime', 'games', 'gift_cards', 'foreign_numbers', 'cable_tv', 'electricity', 'both'])
+        && (!data.keys().hasAny(['order']) || (data.order is number && data.order >= 0));
+    }
+
     // Wallet records are private. All client access is denied; the trusted
     // backend uses the Firebase Admin SDK and exposes narrowly scoped APIs.
     // This prevents customers and browser code from writing balances or
@@ -77,25 +172,29 @@ service cloud.firestore {
     // Service catalogue shown to customers.
     match /serviceCatalog/{serviceId} {
       allow read: if isVerifiedAdmin();
-      allow create, update, delete: if isVerifiedAdmin();
+      allow create, update: if isVerifiedAdmin() && validServiceCatalog(request.resource.data);
+      allow delete: if isVerifiedAdmin();
     }
 
     // Airtime network catalogue.
     match /airtimeNetworks/{networkId} {
       allow read: if isVerifiedAdmin();
-      allow create, update, delete: if isVerifiedAdmin();
+      allow create, update: if isVerifiedAdmin() && validAirtimeNetwork(request.resource.data);
+      allow delete: if isVerifiedAdmin();
     }
 
     // Mobile data plans.
     match /dataPlans/{planId} {
       allow read: if isVerifiedAdmin();
-      allow create, update, delete: if isVerifiedAdmin();
+      allow create, update: if isVerifiedAdmin() && validDataPlan(request.resource.data);
+      allow delete: if isVerifiedAdmin();
     }
 
     // Public product details only. Do not store provider secrets here.
     match /serviceProducts/{productId} {
       allow read: if isVerifiedAdmin();
-      allow create, update, delete: if isVerifiedAdmin();
+      allow create, update: if isVerifiedAdmin() && validServiceProduct(request.resource.data);
+      allow delete: if isVerifiedAdmin();
     }
 
     // Private provider configuration and internal notes.
@@ -106,19 +205,22 @@ service cloud.firestore {
     // Games catalogue.
     match /games/{gameId} {
       allow read: if isVerifiedAdmin();
-      allow create, update, delete: if isVerifiedAdmin();
+      allow create, update: if isVerifiedAdmin() && validGame(request.resource.data);
+      allow delete: if isVerifiedAdmin();
     }
 
     // Game packages.
     match /gamePacks/{packId} {
       allow read: if isVerifiedAdmin();
-      allow create, update, delete: if isVerifiedAdmin();
+      allow create, update: if isVerifiedAdmin() && validGamePack(request.resource.data);
+      allow delete: if isVerifiedAdmin();
     }
 
     // Promotion banners.
     match /promotions/{promotionId} {
       allow read: if isVerifiedAdmin();
-      allow create, update, delete: if isVerifiedAdmin();
+      allow create, update: if isVerifiedAdmin() && validPromotion(request.resource.data);
+      allow delete: if isVerifiedAdmin();
     }
   }
 }
