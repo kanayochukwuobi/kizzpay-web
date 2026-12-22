@@ -114,7 +114,7 @@ service cloud.firestore {
         && (!data.keys().hasAny(['description']) || data.description is string)
         && (!data.keys().hasAny(['imageUrl']) || data.imageUrl is string)
         && (!data.keys().hasAny(['category']) || data.category is string)
-        && (!data.keys().hasAny(['currency']) || (data.currency is string && data.currency.matches('^[A-Z]{3}
+        && (!data.keys().hasAny(['currency']) || (data.currency is string && data.currency.size() == 3 && data.currency.matches('^[A-Z]{3}')))
         && (!data.keys().hasAny(['sortOrder']) || ((data.sortOrder is int || data.sortOrder is float) && data.sortOrder >= 0));
     }
 
