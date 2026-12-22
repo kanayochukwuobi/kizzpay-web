@@ -57,6 +57,7 @@ async function normalizeCollection(db, collectionName, orderField, lookups) {
   let missingOrder = 0;
   let normalizedNetworkFields = 0;
   let unresolvedNetworkPlans = 0;
+  let updatedDocuments = 0;
   let pendingWrites = 0;
   let batch = db.batch();
 
@@ -96,6 +97,7 @@ async function normalizeCollection(db, collectionName, orderField, lookups) {
       }
 
       if (Object.keys(patch).length) {
+        updatedDocuments += 1;
         pendingWrites += 1;
         if (APPLY) batch.update(document.ref, patch);
         if (pendingWrites >= WRITE_BATCH_SIZE) await flush();
@@ -103,7 +105,7 @@ async function normalizeCollection(db, collectionName, orderField, lookups) {
     }
   }
   await flush();
-  return { collection: collectionName, documents, missingOrder, normalizedNetworkFields, unresolvedNetworkPlans };
+  return { collection: collectionName, documents, missingOrder, normalizedNetworkFields, unresolvedNetworkPlans, updatedDocuments };
 }
 
 async function main() {
@@ -113,8 +115,7 @@ async function main() {
   for (const [collectionName, orderField] of ORDER_FIELDS) {
     summary.push(await normalizeCollection(db, collectionName, orderField, lookups));
   }
-  const documentsToUpdate = summary.reduce((total, item) =>
-    total + item.missingOrder + item.normalizedNetworkFields, 0);
+  const documentsToUpdate = summary.reduce((total, item) => total + item.updatedDocuments, 0);
   console.log(JSON.stringify({
     mode: APPLY ? "APPLY" : "DRY RUN",
     pageSize: PAGE_SIZE,
