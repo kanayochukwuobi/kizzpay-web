@@ -75,14 +75,25 @@ test("admin game and pack endpoints return bounded inactive-inclusive pages", as
   const calls = [];
   await withApi({ readCollectionPage: async (...args) => {
     calls.push(args);
-    return { documents: [{ id: "hidden", data: { name: "Hidden", active: false, sortOrder: 1, gameId: "g1", price: 50 } }], hasMore: false, nextCursor: null };
+    return { documents: [
+      { id: "hidden", data: { name: "Hidden", active: false, sortOrder: 1, gameId: "g1", price: 50 } },
+      { id: "legacy-broken", data: { active: false } },
+    ], hasMore: true, nextCursor: ["legacy-broken"] };
   } }, async (base) => {
     const games = await fetch(base + "/api/admin/games/page");
     const packs = await fetch(base + "/api/admin/game-packs/page");
     assert.equal(games.status, 200);
     assert.equal(packs.status, 200);
-    assert.equal((await games.json()).games.length, 1);
-    assert.equal((await packs.json()).packs.length, 1);
+    const gameBody = await games.json();
+    const packBody = await packs.json();
+    assert.equal(gameBody.games.length, 2);
+    assert.equal(packBody.packs.length, 2);
+    assert.equal(gameBody.games[1].id, "legacy-broken");
+    assert.equal(packBody.packs[1].id, "legacy-broken");
+    assert.equal(gameBody.hasMore, true);
+    assert.equal(typeof gameBody.nextCursor, "string");
+    assert.deepEqual(calls[0][1].orderBy, [{ field: "__name__", direction: "asc" }]);
+    assert.deepEqual(calls[1][1].orderBy, [{ field: "__name__", direction: "asc" }]);
     assert.deepEqual(calls.map((call) => call[0]), ["games", "gamePacks"]);
     assert.equal(calls[0][1].limit, 2);
     assert.equal(calls[1][1].limit, 2);
