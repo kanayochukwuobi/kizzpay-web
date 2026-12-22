@@ -95,13 +95,17 @@ export function createDataPlanAdminRouter({ db, requireFirebaseAuth, requireAdmi
 
         const networkId = input?.networkId || current?.networkId;
         if (!networkId) throw httpError(400, "Select a valid network before changing this plan.");
-        const networkRef = db.collection("airtimeNetworks").doc(networkId);
-        const networkSnapshot = await transaction.get(networkRef);
-        if (!networkSnapshot.exists) throw httpError(404, "The selected network was not found.");
-        const network = networkSnapshot.data() || {};
-        const networkName = String(network.name || "").trim();
-        const networkCode = String(network.code || "").trim().toUpperCase();
-        if (!networkName || !networkCode) throw httpError(409, "The selected network is missing its name or code.");
+        let networkName = String(current?.networkName || "");
+        let networkCode = String(current?.networkCode || current?.code || "").toUpperCase();
+        if (operation === "create" || operation === "update") {
+          const networkRef = db.collection("airtimeNetworks").doc(networkId);
+          const networkSnapshot = await transaction.get(networkRef);
+          if (!networkSnapshot.exists) throw httpError(404, "The selected network was not found.");
+          const network = networkSnapshot.data() || {};
+          networkName = String(network.name || "").trim();
+          networkCode = String(network.code || "").trim().toUpperCase();
+          if (!networkName || !networkCode) throw httpError(409, "The selected network is missing its name or code.");
+        }
 
         const next = operation === "delete" ? null : operation === "status"
           ? { ...current, status: req.body.status, networkName, networkCode }
@@ -111,6 +115,12 @@ export function createDataPlanAdminRouter({ db, requireFirebaseAuth, requireAdmi
         const nextCategoryKey = next?.category || "";
         const oldCategoryRef = oldCategoryKey ? categoryRef(db, current.networkId, oldCategoryKey) : null;
         const nextCategoryRef = nextCategoryKey ? categoryRef(db, next.networkId, nextCategoryKey) : null;
+
+        if (oldCategoryRef && nextCategoryRef && oldCategoryRef.path === nextCategoryRef.path
+          && (String(current.categoryLabel || "").trim() !== next.categoryLabel
+            || Number(current.categoryOrder ?? 0) !== next.categoryOrder)) {
+          throw httpError(409, "A category label or display order cannot be changed while plans still use that category. Resolve it through the category management process.");
+        }
 
         const refs = new Map();
         if (oldCategoryRef) refs.set(oldCategoryRef.path, oldCategoryRef);
