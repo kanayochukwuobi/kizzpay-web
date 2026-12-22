@@ -5,6 +5,7 @@ import helmet from "helmet";
 import { requireAdmin, requireFirebaseAuth } from "./authMiddleware.js";
 import { getFirestore } from "firebase-admin/firestore";
 import { getFirebaseAdminApp } from "./firebaseAdmin.js";
+import { readFirestoreCollection } from "./firestoreCollectionReader.js";
 import { createFirestoreWalletReadStore } from "./wallet/firestoreWalletReadStore.js";
 import { createWalletRouter } from "./wallet/walletRoutes.js";
 import { createConfiguredPaymentProvider } from "./payments/paymentProviderConfig.js";
@@ -128,7 +129,7 @@ app.get("/api/promotions", async (req, res) => {
   if (!FIREBASE_PROJECT_ID) return res.status(503).json({ error: "Promotions are not configured." });
   try {
     const placement = String(req.query.placement || "dashboard");
-    const documents = await readFirestoreCollection("promotions", [["active", "==", true]]);
+    const documents = await readCatalogueCollection("promotions", [["active", "==", true]]);
     const promotions = documents.map((document) => {
       const data = document.data;
       return {
@@ -159,7 +160,7 @@ app.get("/api/promotions", async (req, res) => {
 app.get("/api/services", async (_req, res) => {
   if (!FIREBASE_PROJECT_ID) return res.status(503).json({ error: "Service catalogue is not configured." });
   try {
-    const documents = await readFirestoreCollection("serviceCatalog");
+    const documents = await readCatalogueCollection("serviceCatalog");
     const categoryOrder = ["Airtime & Data", "Bills & Utilities", "Digital & Fun", "More"];
     const services = documents.map(({ id, data }) => ({
       id,
@@ -185,14 +186,9 @@ app.get("/api/services", async (_req, res) => {
 });
 
 
-async function readFirestoreCollection(collectionName, filters = []) {
+async function readCatalogueCollection(collectionName, filters = []) {
   const db = getFirestore(getFirebaseAdminApp());
-  let query = db.collection(collectionName);
-  for (const [field, operator, value] of filters) {
-    query = query.where(field, operator, value);
-  }
-  const snapshot = await query.get();
-  return snapshot.docs.map((document) => ({ id: document.id, data: document.data() }));
+  return readCatalogueCollection(db, collectionName, filters);
 }
 
 function mapFirestoreDocument(document) {
@@ -208,7 +204,7 @@ app.get("/api/service-products", async (req, res) => {
   if (!SERVICE_PRODUCT_TYPES.has(service)) return res.status(400).json({ error: "A valid service is required." });
   if (!FIREBASE_PROJECT_ID) return res.status(503).json({ error: "Service catalogue is not configured." });
   try {
-    const products = (await readFirestoreCollection("serviceProducts", [["service", "==", service]])).map((document) => {
+    const products = (await readCatalogueCollection("serviceProducts", [["service", "==", service]])).map((document) => {
       const { id, value } = mapFirestoreDocument(document);
       return { id, service: value("service") || "", name: value("name") || "", description: value("description") || "", imageUrl: value("imageUrl") || "", category: value("category") || "", price: Number(value("price") || 0), currency: value("currency") || "NGN", sortOrder: Number(value("sortOrder") ?? 0), active: value("active") === true };
     }).filter((item) => item.service === service && item.name && item.active)
@@ -223,7 +219,7 @@ app.get("/api/service-products", async (req, res) => {
 app.get("/api/games", async (_req, res) => {
   if (!FIREBASE_PROJECT_ID) return res.status(503).json({ error: "Games are not configured." });
   try {
-    const games = (await readFirestoreCollection("games", [["active", "==", true]])).map((document) => {
+    const games = (await readCatalogueCollection("games", [["active", "==", true]])).map((document) => {
       const { id, value } = mapFirestoreDocument(document);
       return { id, name: value("name") || "", description: value("description") || "", imageUrl: value("imageUrl") || "", playerIdLabel: value("playerIdLabel") || "Player ID", playerIdHint: value("playerIdHint") || "", instructions: value("instructions") || "", active: value("active") === true, sortOrder: Number(value("sortOrder") ?? 0) };
     }).filter((game) => game.name && game.active).sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
@@ -239,7 +235,7 @@ app.get("/api/game-packs", async (req, res) => {
   const gameId = String(req.query.gameId || "").trim();
   if (!gameId) return res.status(400).json({ error: "A gameId is required." });
   try {
-    const packs = (await readFirestoreCollection("gamePacks", [["gameId", "==", gameId]])).map((document) => {
+    const packs = (await readCatalogueCollection("gamePacks", [["gameId", "==", gameId]])).map((document) => {
       const { id, value } = mapFirestoreDocument(document);
       return { id, gameId: String(value("gameId") || ""), name: value("name") || "", description: value("description") || "", price: Number(value("price") || 0), currency: value("currency") || "NGN", sortOrder: Number(value("sortOrder") ?? 0), active: value("active") === true };
     }).filter((pack) => pack.gameId === gameId && pack.name && pack.price > 0 && pack.active).sort((a, b) => a.sortOrder - b.sortOrder || a.price - b.price);
@@ -253,7 +249,7 @@ app.get("/api/game-packs", async (req, res) => {
 app.get("/api/airtime-networks", async (_req, res) => {
   if (!FIREBASE_PROJECT_ID) return res.status(503).json({ error: "Airtime networks are not configured." });
   try {
-    const documents = await readFirestoreCollection("airtimeNetworks");
+    const documents = await readCatalogueCollection("airtimeNetworks");
     const networks = documents.map(({ id, data }) => {
       const status = data.status || (data.active === true ? "active" : "disabled");
       return {
@@ -288,16 +284,16 @@ app.get("/api/data-plans", async (req, res) => {
     if (requestedNetworkId && requestedNetworkCode) {
       // Support both current networkId records and older networkCode-only records.
       const [byId, byCode] = await Promise.all([
-        readFirestoreCollection("dataPlans", [["networkId", "==", requestedNetworkId]]),
-        readFirestoreCollection("dataPlans", [["networkCode", "==", requestedNetworkCode]]),
+        readCatalogueCollection("dataPlans", [["networkId", "==", requestedNetworkId]]),
+        readCatalogueCollection("dataPlans", [["networkCode", "==", requestedNetworkCode]]),
       ]);
       documents = [...new Map([...byId, ...byCode].map((item) => [item.id, item])).values()];
     } else if (requestedNetworkId) {
-      documents = await readFirestoreCollection("dataPlans", [["networkId", "==", requestedNetworkId]]);
+      documents = await readCatalogueCollection("dataPlans", [["networkId", "==", requestedNetworkId]]);
     } else if (requestedNetworkCode) {
-      documents = await readFirestoreCollection("dataPlans", [["networkCode", "==", requestedNetworkCode]]);
+      documents = await readCatalogueCollection("dataPlans", [["networkCode", "==", requestedNetworkCode]]);
     } else {
-      documents = await readFirestoreCollection("dataPlans");
+      documents = await readCatalogueCollection("dataPlans");
     }
     const plans = documents.map((document) => {
       const fields = document.data || {};
