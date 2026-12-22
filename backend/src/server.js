@@ -132,9 +132,9 @@ app.use("/api", createCatalogueRouter({
 // Read-only customer wallet APIs. Authentication supplies the UID; clients
 // cannot choose another owner or write wallet balances through these routes.
 const walletReadStore = {
-  async listOwnerTransactions(ownerUid) {
+  async listOwnerTransactions(ownerUid, options) {
     const db = getFirestore(getFirebaseAdminApp());
-    return createFirestoreWalletReadStore({ db }).listOwnerTransactions(ownerUid);
+    return createFirestoreWalletReadStore({ db }).listOwnerTransactions(ownerUid, options);
   },
   async getOwnerTransaction(ownerUid, ledgerId) {
     const db = getFirestore(getFirebaseAdminApp());
