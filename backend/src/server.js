@@ -7,6 +7,7 @@ import { getFirestore } from "firebase-admin/firestore";
 import { getFirebaseAdminApp } from "./firebaseAdmin.js";
 import { readFirestoreCollection } from "./firestoreCollectionReader.js";
 import { createCatalogueRouter } from "./catalogueRoutes.js";
+import { createDataPlanAdminRouter } from "./dataPlanAdminRoutes.js";
 import { createFirestoreWalletReadStore } from "./wallet/firestoreWalletReadStore.js";
 import { createWalletRouter } from "./wallet/walletRoutes.js";
 import { createConfiguredPaymentProvider } from "./payments/paymentProviderConfig.js";
@@ -126,6 +127,12 @@ app.get("/api/health", (_req, res) => {
 app.use("/api", createCatalogueRouter({
   projectId: FIREBASE_PROJECT_ID,
   readCollection: readCatalogueCollection,
+}));
+
+app.use("/api/admin/data-plans", createDataPlanAdminRouter({
+  db: getFirestore(getFirebaseAdminApp()),
+  requireFirebaseAuth,
+  requireAdmin,
 }));
 
 
