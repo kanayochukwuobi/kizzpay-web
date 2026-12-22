@@ -8,7 +8,8 @@
     "start": "node src/server.js",
     "test": "node --test",
     "wallet:backfill-balances": "node scripts/backfillWalletBalances.js",
-    "catalogue:normalize": "node scripts/normalizeCatalogueFields.js"
+    "catalogue:normalize": "node scripts/normalizeCatalogueFields.js",
+    "catalogue:categories": "node scripts/migrateDataPlanCategories.js"
   },
   "dependencies": {
     "cors": "^2.8.5",
