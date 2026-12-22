@@ -2,7 +2,7 @@
 import {useCallback,useEffect,useState,type FormEvent} from "react";
 import Link from "next/link";
 import {useRouter} from "next/navigation";
-import {addDoc,collection,deleteDoc,deleteField,doc,getDoc,getDocs,serverTimestamp,setDoc,updateDoc} from "firebase/firestore";
+import {addDoc,collection,deleteDoc,deleteField,doc,getDoc,getDocs,serverTimestamp,setDoc,updateDoc,writeBatch} from "firebase/firestore";
 import {signOut} from "firebase/auth";
 import {ArrowLeft,Save,ShieldCheck,Trash2,X,Package} from "lucide-react";
 import {auth,db} from "@/lib/firebase";
@@ -23,13 +23,15 @@ export default function AdminServiceProductsPage({ serviceKind }: { serviceKind:
   for (const productDoc of productsSnap.docs) {
     const data = productDoc.data();
     if (typeof data.metadata === "string" && data.metadata.trim()) {
-      await setDoc(doc(db,"privateServiceProductConfig",productDoc.id), {
+      const batch = writeBatch(db);
+      batch.set(doc(db,"privateServiceProductConfig",productDoc.id), {
         ...(privateConfig.get(productDoc.id) || {}),
         metadata: data.metadata,
         updatedAt: serverTimestamp(),
       }, { merge: true });
+      batch.update(doc(db,"serviceProducts",productDoc.id), { metadata: deleteField() });
+      await batch.commit();
       privateConfig.set(productDoc.id, { ...(privateConfig.get(productDoc.id) || {}), metadata: data.metadata });
-      await updateDoc(doc(db,"serviceProducts",productDoc.id), { metadata: deleteField() });
     }
   }
   setItems(productsSnap.docs.map(d=>({
@@ -45,18 +47,23 @@ export default function AdminServiceProductsPage({ serviceKind }: { serviceKind:
   try{
     const { metadata, ...publicForm } = form;
     const payload={...publicForm,service:serviceKind,name:form.name.trim(),updatedAt:serverTimestamp()};
-    let productId=editing;
-    if(editing) await updateDoc(doc(db,"serviceProducts",editing),payload);
-    else {
-      const created=await addDoc(collection(db,"serviceProducts"),{...payload,createdAt:serverTimestamp()});
-      productId=created.id;
+    const productRef = editing
+      ? doc(db,"serviceProducts",editing)
+      : doc(collection(db,"serviceProducts"));
+    const privateConfigRef = doc(db,"privateServiceProductConfig",productRef.id);
+    const batch = writeBatch(db);
+    if(editing) batch.update(productRef,payload);
+    else batch.set(productRef,{...payload,createdAt:serverTimestamp()});
+    if(metadata.trim()) {
+      batch.set(privateConfigRef,{metadata:metadata.trim(),updatedAt:serverTimestamp()},{merge:true});
+    } else {
+      batch.delete(privateConfigRef);
     }
-    if(metadata.trim()) await setDoc(doc(db,"privateServiceProductConfig",productId!),{metadata:metadata.trim(),updatedAt:serverTimestamp()},{merge:true});
-    else if(productId) await deleteDoc(doc(db,"privateServiceProductConfig",productId)).catch(()=>undefined);
+    await batch.commit();
     reset();await load();setNotice("Product saved. Private configuration is stored separately from the public catalogue.")
   }catch(e){console.error(e);setNotice("Could not save product. Check administrator Firestore permissions.")}finally{setSaving(false)}
 }
- async function remove(item:Item){if(!window.confirm("Delete "+item.name+"?"))return;try{await Promise.all([deleteDoc(doc(db,"serviceProducts",item.id)),deleteDoc(doc(db,"privateServiceProductConfig",item.id)).catch(()=>undefined)]);await load();setNotice("Product deleted.")}catch(e){console.error(e);setNotice("Could not delete product.")}}
+ async function remove(item:Item){if(!window.confirm("Delete "+item.name+"?"))return;try{const batch=writeBatch(db);batch.delete(doc(db,"serviceProducts",item.id));batch.delete(doc(db,"privateServiceProductConfig",item.id));await batch.commit();await load();setNotice("Product deleted.")}catch(e){console.error(e);setNotice("Could not delete product.")}}
  function edit(item:Item){setEditing(item.id);setForm({service:serviceKind,name:item.name,description:item.description||"",imageUrl:item.imageUrl||"",category:item.category||"",price:Number(item.price||0),currency:item.currency||"NGN",metadata:item.metadata||"",sortOrder:Number(item.sortOrder||0),active:Boolean(item.active)});window.scrollTo({top:0,behavior:"smooth"})}
  if(loading||checking)return <main className="kp-portal-loading">Verifying secure admin access...</main>;
  if(!authorized)return <main className="kp-portal-loading">{notice||"Unable to verify administrator access."}</main>;
