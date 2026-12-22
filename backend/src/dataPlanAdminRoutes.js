@@ -69,8 +69,8 @@ function combineDeltas(items) {
   return [...combined.values()];
 }
 
-export function createDataPlanAdminRouter({ db, requireFirebaseAuth, requireAdmin }) {
-  if (!db || !requireFirebaseAuth || !requireAdmin) {
+export function createDataPlanAdminRouter({ getDb, requireFirebaseAuth, requireAdmin }) {
+  if (typeof getDb !== "function" || !requireFirebaseAuth || !requireAdmin) {
     throw new TypeError("Firestore and administrator middleware are required.");
   }
   const router = express.Router();
@@ -78,6 +78,7 @@ export function createDataPlanAdminRouter({ db, requireFirebaseAuth, requireAdmi
 
   async function mutatePlan(req, res, operation) {
     try {
+      const db = getDb();
       const planId = req.params.planId;
       const planRef = planId ? db.collection("dataPlans").doc(planId) : db.collection("dataPlans").doc();
       if (operation === "status" && !["active", "disabled"].includes(req.body?.status)) {
