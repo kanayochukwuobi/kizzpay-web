@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
 import { createWalletRouter } from "../src/wallet/walletRoutes.js";
+import { calculateWalletBalance } from "../src/wallet/ledgerModel.js";
 
 function makeRecord(id, ownerUid, walletType, currency, direction, amountMinor, createdAt) {
   return {
@@ -26,6 +27,21 @@ function makeApp({ uid = "customer-a", records = [], fail = false } = {}) {
     next();
   };
   const walletReadStore = {
+    async getOwnerWalletBalances(ownerUid) {
+      const transactions = records
+        .filter((record) => record.ownerUid === ownerUid)
+        .map((record) => record.transaction);
+      return [
+        ["spend", "NGN"],
+        ["savings", "NGN"],
+        ["savings", "USD"],
+        ["savings", "GBP"],
+      ].map(([walletType, currency]) => ({
+        walletType,
+        currency,
+        balanceMinor: calculateWalletBalance({ userId: ownerUid, walletType, currency, transactions }),
+      }));
+    },
     async listOwnerTransactions(ownerUid) {
       if (fail) throw new Error("private Firestore detail");
       return records.filter((record) => record.ownerUid === ownerUid);
