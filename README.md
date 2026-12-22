@@ -21,7 +21,7 @@ A feature appearing in the interface or having a backend route does not mean the
 
 ## Requirements
 
-- Node.js 20.9 or newer
+- Node.js 24.12.0 or newer for development and CI; production hosts must support the same runtime
 - npm
 - A Firebase project for authenticated development and Firestore-backed features
 
