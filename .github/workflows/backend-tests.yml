@@ -12,6 +12,36 @@ permissions:
   contents: read
 
 jobs:
+  dependency-audit:
+    name: Dependency security audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install root dependencies
+        run: npm ci
+
+      - name: Audit root dependencies
+        run: npm audit --audit-level=high
+
+      - name: Install backend dependencies
+        run: npm ci --prefix backend
+
+      - name: Audit backend dependencies
+        run: npm audit --audit-level=high --prefix backend
+
+      - name: Install frontend dependencies
+        run: npm ci --prefix frontend
+
+      - name: Audit frontend dependencies
+        run: npm audit --audit-level=high --prefix frontend
+
   backend-tests:
     name: Backend test suite
     runs-on: ubuntu-latest
