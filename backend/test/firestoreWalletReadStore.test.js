@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createFirestoreWalletReadStore } from "../src/wallet/firestoreWalletReadStore.js";
+import { buildWalletBalanceDocumentId, buildWalletBalanceMigrationDocumentId } from "../src/wallet/walletBalanceIds.js";
 
 function fakeDb(documents) {
   let queriedOwner;
@@ -63,6 +64,60 @@ function fakeDb(documents) {
     },
   };
 }
+
+function fakeSummaryDb(ownerUid, { migrated = true } = {}) {
+  const docs = new Map();
+  if (migrated) {
+    docs.set(`walletBalanceMigrations/${buildWalletBalanceMigrationDocumentId(ownerUid)}`, {
+      ownerUid,
+      status: "complete",
+      version: 1,
+    });
+    for (const [walletType, currency, balanceMinor] of [
+      ["spend", "NGN", 12000],
+      ["savings", "NGN", 0],
+      ["savings", "USD", 2500],
+      ["savings", "GBP", 0],
+    ]) {
+      docs.set(`walletAccounts/${buildWalletBalanceDocumentId(ownerUid, walletType, currency)}`, {
+        ownerUid, walletType, currency, balanceMinor,
+      });
+    }
+  }
+  return {
+    collection(name) {
+      return {
+        doc(id) {
+          const value = docs.get(`${name}/${id}`);
+          return {
+            async get() {
+              return { exists: value !== undefined, data: () => value };
+            },
+          };
+        },
+      };
+    },
+  };
+}
+
+test("reads four migrated wallet balances from summary documents", async () => {
+  const store = createFirestoreWalletReadStore({ db: fakeSummaryDb("customer-a") });
+  const balances = await store.getOwnerWalletBalances("customer-a");
+  assert.deepEqual(balances, [
+    { walletType: "spend", currency: "NGN", balanceMinor: 12000 },
+    { walletType: "savings", currency: "NGN", balanceMinor: 0 },
+    { walletType: "savings", currency: "USD", balanceMinor: 2500 },
+    { walletType: "savings", currency: "GBP", balanceMinor: 0 },
+  ]);
+});
+
+test("does not return wallet balances before migration is complete", async () => {
+  const store = createFirestoreWalletReadStore({ db: fakeSummaryDb("customer-a", { migrated: false }) });
+  await assert.rejects(
+    () => store.getOwnerWalletBalances("customer-a"),
+    (error) => error.code === "WALLET_BALANCE_MIGRATION_REQUIRED",
+  );
+});
 
 test("reads ledger records using the authenticated owner UID", async () => {
   const db = fakeDb([
