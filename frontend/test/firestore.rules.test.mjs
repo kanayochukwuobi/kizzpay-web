@@ -1,0 +1,155 @@
+import { readFile } from "node:fs/promises";
+import { before, after, test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  initializeTestEnvironment,
+  assertSucceeds,
+  assertFails,
+} from "@firebase/rules-unit-testing";
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  setDoc,
+  updateDoc,
+} from "firebase/firestore";
+
+const projectId = "demo-kizzpay-firestore-rules";
+let testEnv;
+
+before(async () => {
+  testEnv = await initializeTestEnvironment({
+    projectId,
+    firestore: {
+      rules: await readFile(new URL("../../firestore.rules", import.meta.url), "utf8"),
+    },
+  });
+
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await setDoc(doc(db, "users/admin-user"), {
+      uid: "admin-user",
+      role: "admin",
+      email: "admin@example.test",
+      emailVerified: true,
+    });
+    await setDoc(doc(db, "dataPlans/plan-1"), { name: "Test plan" });
+    await setDoc(doc(db, "serviceCatalog/airtime"), {
+      name: "Airtime",
+      category: "Airtime & Data",
+      status: "active",
+    });
+    await setDoc(doc(db, "privateServiceProductConfig/provider"), {
+      providerSecret: "emulator-only-fixture",
+    });
+    await setDoc(doc(db, "walletAccounts/customer-user"), { balance: 5000 });
+    await setDoc(doc(db, "walletLedger/entry-1"), { ownerUid: "customer-user" });
+    await setDoc(doc(db, "dataPlanCategories/mtn__daily"), { label: "Daily" });
+    await setDoc(doc(db, "catalogueMigrationState/dataPlanCategories"), { status: "ready" });
+  });
+});
+
+after(async () => {
+  await testEnv?.cleanup();
+});
+
+test("customers can read only their own profile", async () => {
+  const db = testEnv.authenticatedContext("customer-user").firestore();
+  await assertSucceeds(getDoc(doc(db, "users/customer-user")));
+  await assertFails(getDoc(doc(db, "users/admin-user")));
+});
+
+test("customer profile creation enforces the customer role and phone format", async () => {
+  const db = testEnv.authenticatedContext("new-user").firestore();
+  await assertSucceeds(setDoc(doc(db, "users/new-user"), {
+    uid: "new-user",
+    fullName: "Test Customer",
+    email: "customer@example.test",
+    phone: "08012345678",
+    role: "customer",
+    emailVerified: false,
+  }));
+  await assertFails(setDoc(doc(db, "users/attacker"), {
+    uid: "attacker",
+    fullName: "Test Admin",
+    email: "attacker@example.test",
+    phone: "08012345678",
+    role: "admin",
+    emailVerified: true,
+  }));
+  await assertFails(setDoc(doc(db, "users/bad-phone"), {
+    uid: "bad-phone",
+    fullName: "Bad Phone",
+    email: "bad@example.test",
+    phone: "12345",
+    role: "customer",
+    emailVerified: false,
+  }));
+});
+
+test("customers cannot promote themselves or change protected profile fields", async () => {
+  const db = testEnv.authenticatedContext("customer-user").firestore();
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "users/customer-user"), {
+      uid: "customer-user",
+      fullName: "Customer",
+      email: "customer@example.test",
+      phone: "08012345678",
+      role: "customer",
+      emailVerified: false,
+    });
+  });
+  await assertFails(updateDoc(doc(db, "users/customer-user"), { role: "admin" }));
+  await assertFails(updateDoc(doc(db, "users/customer-user"), { emailVerified: true }));
+  await assertSucceeds(updateDoc(doc(db, "users/customer-user"), { fullName: "Updated Customer" }));
+});
+
+test("wallet and migration records deny all client access, including admins", async () => {
+  const customerDb = testEnv.authenticatedContext("customer-user").firestore();
+  const adminDb = testEnv.authenticatedContext("admin-user", { email_verified: true }).firestore();
+  for (const db of [customerDb, adminDb]) {
+    await assertFails(getDoc(doc(db, "walletAccounts/customer-user")));
+    await assertFails(setDoc(doc(db, "walletAccounts/forged"), { balance: 999999 }));
+    await assertFails(getDoc(doc(db, "walletLedger/entry-1")));
+    await assertFails(getDoc(doc(db, "dataPlanCategories/mtn__daily")));
+    await assertFails(getDoc(doc(db, "catalogueMigrationState/dataPlanCategories")));
+  }
+});
+
+test("only a verified admin can read admin catalogue and private provider configuration", async () => {
+  const customerDb = testEnv.authenticatedContext("customer-user").firestore();
+  const unverifiedAdminDb = testEnv.authenticatedContext("admin-user", { email_verified: false }).firestore();
+  const adminDb = testEnv.authenticatedContext("admin-user", { email_verified: true }).firestore();
+
+  await assertFails(getDoc(doc(customerDb, "dataPlans/plan-1")));
+  await assertFails(getDoc(doc(unverifiedAdminDb, "dataPlans/plan-1")));
+  await assertSucceeds(getDoc(doc(adminDb, "dataPlans/plan-1")));
+  await assertFails(getDoc(doc(customerDb, "privateServiceProductConfig/provider")));
+  await assertSucceeds(getDoc(doc(adminDb, "privateServiceProductConfig/provider")));
+});
+
+test("catalogue admin writes are validated and customers cannot write", async () => {
+  const customerDb = testEnv.authenticatedContext("customer-user").firestore();
+  const adminDb = testEnv.authenticatedContext("admin-user", { email_verified: true }).firestore();
+
+  await assertFails(getDoc(doc(customerDb, "serviceCatalog/airtime")));
+  await assertFails(setDoc(doc(customerDb, "serviceCatalog/new"), {
+    name: "New service",
+    category: "Airtime & Data",
+    status: "active",
+  }));
+  await assertSucceeds(setDoc(doc(adminDb, "serviceCatalog/data"), {
+    name: "Data",
+    category: "Airtime & Data",
+    status: "active",
+  }));
+  await assertFails(setDoc(doc(adminDb, "serviceCatalog/invalid"), {
+    name: "Invalid",
+    category: "Unknown category",
+    status: "active",
+    providerSecret: "must-not-be-public",
+  }));
+  await assertFails(setDoc(doc(adminDb, "dataPlans/new-plan"), { name: "Client write blocked" }));
+});
