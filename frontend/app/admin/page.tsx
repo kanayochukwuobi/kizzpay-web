@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { collection, doc, getDoc, getDocs } from "firebase/firestore";
+import { doc, getDoc } from "firebase/firestore";
 import { signOut } from "firebase/auth";
 import { auth, db } from "@/lib/firebase";
 import { useAuth } from "@/components/AuthProvider";
@@ -42,19 +42,22 @@ export default function AdminDashboardPage() {
   const [dateLabel, setDateLabel] = useState("");
 
   const loadOverview = useCallback(async () => {
-    const [serviceSnapshot, promoSnapshot] = await Promise.all([
-      getDocs(collection(db, "serviceCatalog")),
-      getDocs(collection(db, "promotions")),
-    ]);
-    const services = serviceSnapshot.docs.map((item) => item.data());
-    const promotions = promoSnapshot.docs.map((item) => item.data());
-    setOverview({
-      services: services.length,
-      activeServices: services.filter((item) => item.status === "active").length,
-      promotions: promotions.length,
-      activePromotions: promotions.filter((item) => item.active === true).length,
+    if (!user) throw new Error("Administrator session is unavailable.");
+    const token = await user.getIdToken();
+    const base = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+    const response = await fetch(base + "/api/admin/overview", {
+      headers: { Authorization: "Bearer " + token },
+      cache: "no-store",
     });
-  }, []);
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || "Overview data could not be loaded.");
+    setOverview({
+      services: Number(result.services) || 0,
+      activeServices: Number(result.activeServices) || 0,
+      promotions: Number(result.promotions) || 0,
+      activePromotions: Number(result.activePromotions) || 0,
+    });
+  }, [user]);
 
   useEffect(() => {
     setDateLabel(new Intl.DateTimeFormat("en-NG", { dateStyle: "full" }).format(new Date()));
