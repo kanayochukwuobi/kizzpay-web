@@ -1,3 +1,5 @@
+import { FieldPath } from "firebase-admin/firestore";
+
 export async function readFirestoreCollection(db, collectionName, filters = []) {
   if (!db || typeof db.collection !== "function") {
     throw new TypeError("A Firestore database instance is required.");
@@ -59,7 +61,6 @@ export async function readFirestoreCollectionPage(db, collectionName, {
     throw new TypeError("Firestore cursor values must match the ordering fields.");
   }
 
-  const { FieldPath } = await import("firebase-admin/firestore");
   let query = db.collection(collectionName);
   for (const [field, operator, value] of filters) {
     query = query.where(field, operator, value);
