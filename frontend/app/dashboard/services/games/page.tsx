@@ -78,6 +78,50 @@ export default function GamesPage() {
     return () => { live = false; };
   }, [gameId]);
 
+  async function loadMoreGames() {
+    if (!gamesCursor || loadingMoreGames) return;
+    setLoadingMoreGames(true);
+    try {
+      const response = await fetch(`${apiBase}/api/games/page?cursor=${encodeURIComponent(gamesCursor)}`, { cache: "no-store" });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || "More games could not be loaded.");
+      const incoming = Array.isArray(result.games) ? result.games as Game[] : [];
+      setGames((current) => {
+        const known = new Set(current.map((item) => item.id));
+        return [...current, ...incoming.filter((item) => !known.has(item.id))];
+      });
+      setGamesCursor(typeof result.nextCursor === "string" ? result.nextCursor : null);
+      setHasMoreGames(result.hasMore === true);
+    } catch (error) {
+      console.error(error);
+    } finally {
+      setLoadingMoreGames(false);
+    }
+  }
+
+  async function loadMorePacks() {
+    if (!gameId || !packsCursor || loadingMorePacks) return;
+    const requestedGameId = gameId;
+    setLoadingMorePacks(true);
+    try {
+      const response = await fetch(`${apiBase}/api/game-packs/page?gameId=${encodeURIComponent(requestedGameId)}&cursor=${encodeURIComponent(packsCursor)}`, { cache: "no-store" });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || "More game packs could not be loaded.");
+      if (activeGameId.current !== requestedGameId) return;
+      const incoming = Array.isArray(result.packs) ? result.packs as Pack[] : [];
+      setPacks((current) => {
+        const known = new Set(current.map((item) => item.id));
+        return [...current, ...incoming.filter((item) => !known.has(item.id))];
+      });
+      setPacksCursor(typeof result.nextCursor === "string" ? result.nextCursor : null);
+      setHasMorePacks(result.hasMore === true);
+    } catch (error) {
+      console.error(error);
+    } finally {
+      setLoadingMorePacks(false);
+    }
+  }
+
   useEffect(() => {
     if (promotions.length < 2) return;
     const timer = window.setInterval(() => setPromoIndex((current) => (current + 1) % promotions.length), 5000);
