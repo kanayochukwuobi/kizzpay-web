@@ -71,7 +71,11 @@ npm run catalogue:normalize -- --apply
 ```
 
 The migration uses paged document-ID reads and batches writes below Firestore's
-500-write batch limit. It does not delete records or alter existing display-order
-values. Unresolved plans are reported for manual review and are not assigned a
-guessed network. Run this with trusted Firebase Admin credentials in the intended
+500-write batch limit. It does not delete records. Valid existing numeric display
+orders are preserved; invalid or missing values are assigned new values after
+the current maximum. Unresolved plans and duplicate network codes are reported
+for manual review and are not assigned a guessed network. This migration is a
+prerequisite only: public API pagination must remain disabled until the report
+has been reviewed and the migration has been applied and verified in the target
+Firestore project. Run this with trusted Firebase Admin credentials in the intended
 environment; never commit credentials or share them in chat.
