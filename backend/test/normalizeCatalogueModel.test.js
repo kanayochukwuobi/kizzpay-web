@@ -140,3 +140,31 @@ test("derives readable legacy category labels from slugs", () => {
   assert.equal(normalizeDataPlanCategoryLabel("three_months-social"), "Three Months Social");
   assert.equal(normalizeDataPlanCategoryLabel("daily"), "Daily");
 });
+
+
+test("pagination audit bounds per-category conflict tracking for many distinct values", async () => {
+  const { buildDataPlanPaginationAudit } = await import("../src/normalizeCatalogueModel.js");
+  const plans = Array.from({ length: 5000 }, (_, index) => ({
+    id: `p${index}`,
+    data: {
+      networkId: "mtn-id",
+      category: "daily",
+      categoryLabel: `Daily ${index}`,
+      categoryOrder: index,
+      sortOrder: index,
+      featured: false,
+      price: 100 + index,
+    },
+  }));
+  const audit = buildDataPlanPaginationAudit({
+    lookups,
+    networks: [lookups.byId.get("mtn-id")],
+    plans,
+  });
+  const category = audit.networks[0].categories[0];
+  assert.equal(category.planCount, 5000);
+  assert.equal(category.conflictingLabels, true);
+  assert.equal(category.conflictingSortOrder, true);
+  assert.equal(category.sortOrder, 0);
+  assert.equal(audit.networks[0].paginationReadyAfterNormalization, false);
+});
