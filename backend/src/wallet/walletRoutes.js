@@ -59,7 +59,6 @@ export function createWalletRouter({ requireFirebaseAuth, walletReadStore }) {
     throw new TypeError("Wallet routes require Firebase authentication middleware.");
   }
   if (!walletReadStore || typeof walletReadStore.getOwnerWalletBalances !== "function"
-    || typeof walletReadStore.listOwnerTransactions !== "function"
     || typeof walletReadStore.listOwnerTransactionsPage !== "function"
     || typeof walletReadStore.getOwnerTransaction !== "function") {
     throw new TypeError("Wallet routes require a wallet read store.");
@@ -148,17 +147,16 @@ export function createWalletRouter({ requireFirebaseAuth, walletReadStore }) {
 
     try {
       const ownerUid = req.firebaseUser.uid;
-      const records = await walletReadStore.listOwnerTransactions(ownerUid);
-      const transactions = records
+      const page = await walletReadStore.listOwnerTransactionsPage(ownerUid, { limit: 100 });
+      const transactions = page.records
         .filter((record) => record.ownerUid === ownerUid)
         .map((record) => safeTransactionSummary(record, walletType, currency))
-        .filter(Boolean)
-        .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
-        .slice(0, 50);
+        .filter(Boolean);
 
       return res.set("Cache-Control", "no-store").json({
         wallet: { walletType, currency },
         transactions,
+        nextCursor: page.nextCursor,
       });
     } catch (error) {
       console.error("Wallet transaction history request failed:", error);
