@@ -115,7 +115,7 @@ export function createDataPlanPaginationAuditAccumulator({ networks, lookups }) 
       if (!valid) report.invalidOrderFields[field.replace(/Valid$/, "")] += 1;
     }
 
-    const rawCategory = typeof plan.data.category === "string" ? plan.data.category.trim() : "";
+    const rawCategory = String(plan.data.category || "").trim();
     const rawLabel = typeof plan.data.categoryLabel === "string" && plan.data.categoryLabel.trim()
       ? plan.data.categoryLabel.trim()
       : normalizeDataPlanCategoryLabel(rawCategory);
