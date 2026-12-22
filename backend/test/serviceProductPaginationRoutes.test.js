@@ -81,7 +81,10 @@ test("admin product page is protected, bounded and attaches private config only 
     readCollectionPage: async (...args) => {
       query = args;
       return {
-        documents: [{ id: "p1", data: { service: "gift_cards", name: "Apple", active: false, sortOrder: 1, price: 10 } }],
+        documents: [
+          { id: "p1", data: { service: "gift_cards", name: "Apple", active: false, sortOrder: 1, price: 10 } },
+          { id: "legacy-broken", data: { service: "gift_cards", active: true } },
+        ],
         hasMore: false, nextCursor: null,
       };
     },
@@ -89,7 +92,10 @@ test("admin product page is protected, bounded and attaches private config only 
       collection: (name) => ({ doc: (id) => ({ name, id }) }),
       getAll: async (...refs) => {
         requestedPrivateIds = refs.map((ref) => ref.id);
-        return [{ id: "p1", exists: true, data: () => ({ metadata: "provider-config" }) }];
+        return [
+          { id: "p1", exists: true, data: () => ({ metadata: "provider-config" }) },
+          { id: "legacy-broken", exists: false, data: () => ({}) },
+        ];
       },
     }),
   }, async (base) => {
@@ -97,9 +103,13 @@ test("admin product page is protected, bounded and attaches private config only 
     assert.equal(response.status, 200);
     const body = await response.json();
     assert.equal(body.products[0].metadata, "provider-config");
-    assert.deepEqual(requestedPrivateIds, ["p1"]);
+    assert.equal(body.products.length, 2);
+    assert.equal(body.products[1].id, "legacy-broken");
+    assert.equal(body.products[1].name, "");
+    assert.deepEqual(requestedPrivateIds, ["p1", "legacy-broken"]);
     assert.equal(query[1].limit, 2);
     assert.deepEqual(query[1].filters, [["service", "==", "gift_cards"]]);
+    assert.deepEqual(query[1].orderBy, [{ field: "__name__", direction: "asc" }]);
   });
 });
 
