@@ -106,22 +106,31 @@ export function createDataPlanPaginationAuditAccumulator({ networks, lookups }) 
       if (!valid) report.invalidOrderFields[field.replace(/Valid$/, "")] += 1;
     }
 
-    const category = typeof plan.data.category === "string" ? plan.data.category.trim() : "";
-    if (!category) {
+    const rawCategory = typeof plan.data.category === "string" ? plan.data.category.trim() : "";
+    const rawLabel = typeof plan.data.categoryLabel === "string" ? plan.data.categoryLabel.trim() : "";
+    if (!rawCategory || !rawLabel) {
       report.missingCategoryPlans += 1;
       return;
     }
 
-    const categoryKey = category.toLocaleLowerCase("en");
+    // Admin writes a stable slug to category and the customer-facing label to
+    // categoryLabel. Keep those concepts separate in the migration audit.
+    const categoryKey = rawCategory.toLocaleLowerCase("en").replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+    if (!categoryKey) {
+      report.missingCategoryPlans += 1;
+      return;
+    }
     const categoryOrder = Number(plan.data.categoryOrder ?? 0);
     const safeCategoryOrder = Number.isFinite(categoryOrder) && categoryOrder >= 0 ? categoryOrder : 0;
     const existing = report.categories.get(categoryKey) || {
       key: categoryKey,
-      label: category,
+      label: rawLabel,
+      labelValues: new Set(),
       orderValues: new Set(),
       planCount: 0,
     };
-    existing.label = [existing.label, category].sort((a, b) => a.localeCompare(b))[0];
+    existing.labelValues.add(rawLabel);
+    existing.label = [...existing.labelValues].sort((a, b) => a.localeCompare(b))[0];
     existing.orderValues.add(safeCategoryOrder);
     existing.planCount += 1;
     report.categories.set(categoryKey, existing);
@@ -136,15 +145,18 @@ export function createDataPlanPaginationAuditAccumulator({ networks, lookups }) 
           sortOrder: Math.min(...category.orderValues),
           planCount: category.planCount,
           conflictingSortOrder: category.orderValues.size > 1,
+          conflictingLabels: category.labelValues.size > 1,
         }))
         .sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label));
       const categoryOrderConflicts = categories.filter((category) => category.conflictingSortOrder).length;
+      const categoryLabelConflicts = categories.filter((category) => category.conflictingLabels).length;
       const invalidOrderFieldCount = Object.values(network.invalidOrderFields).reduce((sum, count) => sum + count, 0);
       const paginationReadyAfterNormalization =
         network.unresolvedNetworkPlans === 0 &&
         unattributedUnresolvedNetworkPlans === 0 &&
         network.missingCategoryPlans === 0 &&
-        categoryOrderConflicts === 0;
+        categoryOrderConflicts === 0 &&
+        categoryLabelConflicts === 0;
       return {
         networkId: network.networkId,
         networkName: network.networkName,
@@ -156,6 +168,7 @@ export function createDataPlanPaginationAuditAccumulator({ networks, lookups }) 
         missingCategoryPlans: network.missingCategoryPlans,
         categories,
         categoryOrderConflicts,
+        categoryLabelConflicts,
         paginationReadyAfterNormalization,
       };
     }).sort((a, b) => a.networkName.localeCompare(b.networkName) || a.networkId.localeCompare(b.networkId));
