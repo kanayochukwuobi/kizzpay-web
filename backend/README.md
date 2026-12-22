@@ -55,8 +55,10 @@ read-only by default:
 npm run catalogue:normalize
 ```
 
-Review the dry-run report, especially unresolved data-plan network matches. The
-script fills missing display-order values in `serviceCatalog`, `airtimeNetworks`,
+Review the dry-run report, especially unresolved data-plan network matches,
+plans missing a customer-visible name or data amount, invalid prices, and
+category conflicts. The category metadata migration will remain blocked until
+those source records are corrected. The script fills missing display-order values in `serviceCatalog`, `airtimeNetworks`,
 `dataPlans`, `serviceProducts`, `games`, `gamePacks`, and `promotions`.
 For data plans, it resolves legacy `code` / `networkCode` values against
 `airtimeNetworks` and fills missing `networkId`, `networkCode`, and
