@@ -151,6 +151,9 @@ app.use("/api/admin/data-plans", createDataPlanAdminRouter({
   getDb: () => getFirestore(getFirebaseAdminApp()),
   requireFirebaseAuth,
   requireAdmin,
+  readCollectionPage: readCatalogueCollectionPage,
+  readDocument: readCatalogueDocument,
+  cursorSecret: process.env.CATALOGUE_CURSOR_SECRET,
 }));
 
 
