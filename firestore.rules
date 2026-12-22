@@ -74,7 +74,7 @@ service cloud.firestore {
         && (!data.keys().hasAny(['description']) || data.description is string)
         && (!data.keys().hasAny(['icon']) || data.icon is string)
         && (!data.keys().hasAny(['keywords']) || data.keywords is string)
-        && (!data.keys().hasAny(['sortOrder']) || (data.sortOrder is number && data.sortOrder >= 0));
+        && (!data.keys().hasAny(['sortOrder']) || ((data.sortOrder is int || data.sortOrder is float) && data.sortOrder >= 0));
     }
 
     function validAirtimeNetwork(data) {
@@ -86,7 +86,7 @@ service cloud.firestore {
         && (!data.keys().hasAny(['logoUrl']) || data.logoUrl is string)
         && (!data.keys().hasAny(['prefixes']) || data.prefixes is list)
         && (!data.keys().hasAny(['active']) || data.active is bool)
-        && (!data.keys().hasAny(['sortOrder']) || (data.sortOrder is number && data.sortOrder >= 0));
+        && (!data.keys().hasAny(['sortOrder']) || ((data.sortOrder is int || data.sortOrder is float) && data.sortOrder >= 0));
     }
 
     function validDataPlan(data) {
@@ -95,13 +95,13 @@ service cloud.firestore {
         && data.name is string && data.name.size() > 0 && data.name.size() <= 100
         && data.networkId is string && data.networkCode is string && data.networkName is string
         && data.dataAmount is string && data.validity is string
-        && data.price is number && data.price > 0
+        && (data.price is int || data.price is float) && data.price > 0
         && data.category is string && data.categoryLabel is string
         && data.status in ['active', 'disabled']
         && (!data.keys().hasAny(['description']) || data.description is string)
         && (!data.keys().hasAny(['featured']) || data.featured is bool)
-        && (!data.keys().hasAny(['categoryOrder']) || (data.categoryOrder is number && data.categoryOrder >= 0))
-        && (!data.keys().hasAny(['sortOrder']) || (data.sortOrder is number && data.sortOrder >= 0));
+        && (!data.keys().hasAny(['categoryOrder']) || ((data.categoryOrder is int || data.categoryOrder is float) && data.categoryOrder >= 0))
+        && (!data.keys().hasAny(['sortOrder']) || ((data.sortOrder is int || data.sortOrder is float) && data.sortOrder >= 0));
     }
 
     function validServiceProduct(data) {
@@ -109,13 +109,13 @@ service cloud.firestore {
         && data.keys().hasAll(['service', 'name', 'price', 'active'])
         && data.service in ['gift_cards', 'foreign_numbers', 'cable_tv', 'electricity']
         && data.name is string && data.name.size() > 0 && data.name.size() <= 100
-        && data.price is number && data.price >= 0
+        && (data.price is int || data.price is float) && data.price >= 0
         && data.active is bool
         && (!data.keys().hasAny(['description']) || data.description is string)
         && (!data.keys().hasAny(['imageUrl']) || data.imageUrl is string)
         && (!data.keys().hasAny(['category']) || data.category is string)
         && (!data.keys().hasAny(['currency']) || data.currency in ['NGN', 'USD', 'GBP'])
-        && (!data.keys().hasAny(['sortOrder']) || (data.sortOrder is number && data.sortOrder >= 0));
+        && (!data.keys().hasAny(['sortOrder']) || ((data.sortOrder is int || data.sortOrder is float) && data.sortOrder >= 0));
     }
 
     function validGame(data) {
@@ -128,7 +128,7 @@ service cloud.firestore {
         && (!data.keys().hasAny(['playerIdLabel']) || data.playerIdLabel is string)
         && (!data.keys().hasAny(['playerIdHint']) || data.playerIdHint is string)
         && (!data.keys().hasAny(['instructions']) || data.instructions is string)
-        && (!data.keys().hasAny(['sortOrder']) || (data.sortOrder is number && data.sortOrder >= 0));
+        && (!data.keys().hasAny(['sortOrder']) || ((data.sortOrder is int || data.sortOrder is float) && data.sortOrder >= 0));
     }
 
     function validGamePack(data) {
@@ -136,11 +136,11 @@ service cloud.firestore {
         && data.keys().hasAll(['gameId', 'name', 'price', 'currency', 'active'])
         && data.gameId is string && data.gameId.size() > 0
         && data.name is string && data.name.size() > 0 && data.name.size() <= 100
-        && data.price is number && data.price > 0
+        && (data.price is int || data.price is float) && data.price > 0
         && data.currency in ['NGN', 'USD']
         && data.active is bool
         && (!data.keys().hasAny(['description']) || data.description is string)
-        && (!data.keys().hasAny(['sortOrder']) || (data.sortOrder is number && data.sortOrder >= 0));
+        && (!data.keys().hasAny(['sortOrder']) || ((data.sortOrder is int || data.sortOrder is float) && data.sortOrder >= 0));
     }
 
     function validPromotion(data) {
@@ -154,7 +154,7 @@ service cloud.firestore {
         && (!data.keys().hasAny(['imageUrl']) || data.imageUrl is string)
         && (!data.keys().hasAny(['linkUrl']) || data.linkUrl is string)
         && (!data.keys().hasAny(['placement']) || data.placement in ['dashboard', 'more_services', 'airtime', 'games', 'gift_cards', 'foreign_numbers', 'cable_tv', 'electricity', 'both'])
-        && (!data.keys().hasAny(['order']) || (data.order is number && data.order >= 0));
+        && (!data.keys().hasAny(['order']) || ((data.order is int || data.order is float) && data.order >= 0));
     }
 
     // Wallet records are private. All client access is denied; the trusted
