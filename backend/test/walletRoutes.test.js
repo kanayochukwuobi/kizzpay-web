@@ -28,6 +28,7 @@ function makeApp({ uid = "customer-a", records = [], fail = false } = {}) {
   };
   const walletReadStore = {
     async getOwnerWalletBalances(ownerUid) {
+      if (fail) throw new Error("private Firestore detail");
       const transactions = records
         .filter((record) => record.ownerUid === ownerUid)
         .map((record) => record.transaction);
@@ -44,7 +45,9 @@ function makeApp({ uid = "customer-a", records = [], fail = false } = {}) {
     },
     async listOwnerTransactionsPage(ownerUid, { limit = 50 } = {}) {
       if (fail) throw new Error("private Firestore detail");
-      const owned = records.filter((record) => record.ownerUid === ownerUid);
+      const owned = records
+        .filter((record) => record.ownerUid === ownerUid)
+        .sort((a, b) => Date.parse(b.transaction.createdAt) - Date.parse(a.transaction.createdAt));
       return { records: owned.slice(0, limit), nextCursor: owned.length > limit ? Buffer.from(owned[limit - 1].id).toString("base64url") : null };
     },
     async getOwnerTransaction(ownerUid, ledgerId) {
