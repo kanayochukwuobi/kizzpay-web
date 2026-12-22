@@ -85,7 +85,13 @@ Firestore project. Run this with trusted Firebase Admin credentials in the inten
 environment; never commit credentials or share them in chat.
 
 
-## Customer data-plan pagination
+## Customer and admin data-plan pagination
+
+The customer data-plan screen uses the paginated endpoints:
+
+- `GET /api/admin/data-plans/` is restricted to verified administrators and returns 50 plans per page in stable sort-order/document-ID order.
+- The admin screen uses the same signed, expiring cursor mechanism and a Load More control instead of downloading the full `dataPlans` collection.
+- Both customer and admin paginated reads remain unavailable until category migration state is `ready` and the cursor secret is configured.
 
 The customer data-plan screen uses the paginated endpoints:
 
