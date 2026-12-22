@@ -152,6 +152,7 @@ export default function MobileDataPage() {
   useEffect(() => {
     let cancelled = false;
     async function loadFirstPlanPage() {
+      setLoadingPlans(false);
       setPlans([]);
       setNextCursor(null);
       setHasMore(false);
