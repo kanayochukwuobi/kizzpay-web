@@ -26,10 +26,15 @@ function fakeDb(documents) {
           assert.equal(operator, "==");
           queriedOwner = value;
           let requestedLimit;
+          let cursorSnapshot = null;
           const query = {
             orderBy(field, direction) {
               assert.equal(field, "postedAt");
               assert.equal(direction, "desc");
+              return query;
+            },
+            startAfter(snapshot) {
+              cursorSnapshot = snapshot;
               return query;
             },
             limit(value) {
@@ -37,11 +42,13 @@ function fakeDb(documents) {
               return query;
             },
             async get() {
-              let selected = [...documents];
-              if (requestedLimit !== undefined) {
-                selected.sort((a, b) => Date.parse(b.data.postedAt) - Date.parse(a.data.postedAt));
-                selected = selected.slice(0, requestedLimit);
+              let selected = [...documents].filter((item) => item.data.ownerUid === queriedOwner);
+              selected.sort((a, b) => Date.parse(b.data.postedAt) - Date.parse(a.data.postedAt));
+              if (cursorSnapshot) {
+                const cursorIndex = selected.findIndex((item) => item.id === cursorSnapshot.id);
+                selected = cursorIndex < 0 ? [] : selected.slice(cursorIndex + 1);
               }
+              if (requestedLimit !== undefined) selected = selected.slice(0, requestedLimit);
               return {
                 docs: selected.map((item) => ({
                   id: item.id,
@@ -111,4 +118,30 @@ test("limits latest transaction reads at the Firestore query", async () => {
 test("rejects invalid bounded wallet history limits", async () => {
   const store = createFirestoreWalletReadStore({ db: fakeDb([]) });
   await assert.rejects(() => store.listOwnerTransactions("customer-a", { limit: 101 }), /between 1 and 100/);
+});
+
+
+test("returns bounded cursor pages and advances after the last returned record", async () => {
+  const db = fakeDb([
+    { id: "one", data: { ownerUid: "customer-a", postedAt: "2026-12-21T10:00:00.000Z", transaction: { entries: [] } } },
+    { id: "two", data: { ownerUid: "customer-a", postedAt: "2026-12-20T10:00:00.000Z", transaction: { entries: [] } } },
+    { id: "three", data: { ownerUid: "customer-a", postedAt: "2026-12-19T10:00:00.000Z", transaction: { entries: [] } } },
+  ]);
+  const store = createFirestoreWalletReadStore({ db });
+  const first = await store.listOwnerTransactionsPage("customer-a", { limit: 2 });
+  assert.deepEqual(first.records.map((record) => record.id), ["one", "two"]);
+  assert.equal(first.nextCursor, Buffer.from("two").toString("base64url"));
+
+  const second = await store.listOwnerTransactionsPage("customer-a", { limit: 2, cursor: first.nextCursor });
+  assert.deepEqual(second.records.map((record) => record.id), ["three"]);
+  assert.equal(second.nextCursor, null);
+});
+
+test("rejects a cursor belonging to another customer", async () => {
+  const db = fakeDb([
+    { id: "private", data: { ownerUid: "customer-b", postedAt: "2026-12-20T10:00:00.000Z", transaction: {} } },
+  ]);
+  const store = createFirestoreWalletReadStore({ db });
+  const cursor = Buffer.from("private").toString("base64url");
+  await assert.rejects(() => store.listOwnerTransactionsPage("customer-a", { cursor }), /invalid for this account/);
 });
