@@ -49,9 +49,13 @@ function effectiveDataPlanOrderFields(data) {
  * Build a read-only, per-network readiness report using the same network
  * resolution rules as the normalizer. This does not write readiness markers.
  */
-export function buildDataPlanPaginationAudit({ plans, networks, lookups }) {
+export function createDataPlanPaginationAuditAccumulator({ networks, lookups }) {
   const byNetwork = new Map();
   const networksByCode = new Map();
+  let totalPlans = 0;
+  let unresolvedNetworkPlans = 0;
+  let unattributedUnresolvedNetworkPlans = 0;
+
   for (const network of networks) {
     const code = String(network.code || "").trim().toUpperCase();
     if (code) networksByCode.set(code, [...(networksByCode.get(code) || []), network]);
@@ -67,12 +71,13 @@ export function buildDataPlanPaginationAudit({ plans, networks, lookups }) {
     });
   }
 
-  let unattributedUnresolvedNetworkPlans = 0;
-  for (const plan of plans) {
+  function addPlan(plan) {
+    totalPlans += 1;
     const resolution = resolveDataPlanNetworkFields(plan.data, lookups);
     const networkId = resolution.patch.networkId || plan.data.networkId;
     const report = typeof networkId === "string" ? byNetwork.get(networkId) : null;
     if (resolution.unresolved) {
+      unresolvedNetworkPlans += 1;
       const candidateCodes = [...new Set([
         String(plan.data.networkCode || "").trim().toUpperCase(),
         String(plan.data.code || "").trim().toUpperCase(),
@@ -87,9 +92,13 @@ export function buildDataPlanPaginationAudit({ plans, networks, lookups }) {
       } else {
         unattributedUnresolvedNetworkPlans += 1;
       }
-      continue;
+      return;
     }
-    if (!report) continue;
+    if (!report) {
+      unresolvedNetworkPlans += 1;
+      unattributedUnresolvedNetworkPlans += 1;
+      return;
+    }
 
     report.planCount += 1;
     const fields = effectiveDataPlanOrderFields(plan.data);
@@ -100,7 +109,7 @@ export function buildDataPlanPaginationAudit({ plans, networks, lookups }) {
     const category = typeof plan.data.category === "string" ? plan.data.category.trim() : "";
     if (!category) {
       report.missingCategoryPlans += 1;
-      continue;
+      return;
     }
 
     const categoryKey = category.toLocaleLowerCase("en");
@@ -118,46 +127,52 @@ export function buildDataPlanPaginationAudit({ plans, networks, lookups }) {
     report.categories.set(categoryKey, existing);
   }
 
-  let unresolvedNetworkPlans = 0;
-  for (const plan of plans) {
-    if (resolveDataPlanNetworkFields(plan.data, lookups).unresolved) unresolvedNetworkPlans += 1;
+  function finish() {
+    const reportNetworks = [...byNetwork.values()].map((network) => {
+      const categories = [...network.categories.values()]
+        .map((category) => ({
+          key: category.key,
+          label: category.label,
+          sortOrder: Math.min(...category.orderValues),
+          planCount: category.planCount,
+          conflictingSortOrder: category.orderValues.size > 1,
+        }))
+        .sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label));
+      const categoryOrderConflicts = categories.filter((category) => category.conflictingSortOrder).length;
+      const invalidOrderFieldCount = Object.values(network.invalidOrderFields).reduce((sum, count) => sum + count, 0);
+      const paginationReadyAfterNormalization =
+        network.unresolvedNetworkPlans === 0 &&
+        unattributedUnresolvedNetworkPlans === 0 &&
+        network.missingCategoryPlans === 0 &&
+        categoryOrderConflicts === 0;
+      return {
+        networkId: network.networkId,
+        networkName: network.networkName,
+        networkCode: network.networkCode,
+        planCount: network.planCount,
+        unresolvedNetworkPlans: network.unresolvedNetworkPlans,
+        invalidOrderFields: network.invalidOrderFields,
+        invalidOrderFieldCount,
+        missingCategoryPlans: network.missingCategoryPlans,
+        categories,
+        categoryOrderConflicts,
+        paginationReadyAfterNormalization,
+      };
+    }).sort((a, b) => a.networkName.localeCompare(b.networkName) || a.networkId.localeCompare(b.networkId));
+
+    return {
+      totalPlans,
+      unresolvedNetworkPlans,
+      unattributedUnresolvedNetworkPlans,
+      networks: reportNetworks,
+    };
   }
 
-  const reportNetworks = [...byNetwork.values()].map((network) => {
-    const categories = [...network.categories.values()]
-      .map((category) => ({
-        key: category.key,
-        label: category.label,
-        sortOrder: Math.min(...category.orderValues),
-        planCount: category.planCount,
-        conflictingSortOrder: category.orderValues.size > 1,
-      }))
-      .sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label));
-    const categoryOrderConflicts = categories.filter((category) => category.conflictingSortOrder).length;
-    const invalidOrderFieldCount = Object.values(network.invalidOrderFields).reduce((sum, count) => sum + count, 0);
-    const paginationReadyAfterNormalization =
-      network.unresolvedNetworkPlans === 0 &&
-      unattributedUnresolvedNetworkPlans === 0 &&
-      network.missingCategoryPlans === 0 &&
-      categoryOrderConflicts === 0;
-    return {
-      networkId: network.networkId,
-      networkName: network.networkName,
-      networkCode: network.networkCode,
-      planCount: network.planCount,
-      invalidOrderFields: network.invalidOrderFields,
-      invalidOrderFieldCount,
-      missingCategoryPlans: network.missingCategoryPlans,
-      categories,
-      categoryOrderConflicts,
-      paginationReadyAfterNormalization,
-    };
-  }).sort((a, b) => a.networkName.localeCompare(b.networkName) || a.networkId.localeCompare(b.networkId));
+  return { addPlan, finish };
+}
 
-  return {
-    totalPlans: plans.length,
-    unresolvedNetworkPlans,
-    unattributedUnresolvedNetworkPlans,
-    networks: reportNetworks,
-  };
+export function buildDataPlanPaginationAudit({ plans, networks, lookups }) {
+  const audit = createDataPlanPaginationAuditAccumulator({ networks, lookups });
+  for (const plan of plans) audit.addPlan(plan);
+  return audit.finish();
 }
