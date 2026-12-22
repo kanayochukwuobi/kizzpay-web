@@ -114,102 +114,63 @@ app.get("/api/health", (_req, res) => {
 });
 
 function readFirestoreValue(value) {
-  if (!value) return null;
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "object" || Array.isArray(value)) return value;
   if ("stringValue" in value) return value.stringValue;
   if ("integerValue" in value) return Number(value.integerValue);
   if ("doubleValue" in value) return value.doubleValue;
   if ("booleanValue" in value) return value.booleanValue;
   if ("timestampValue" in value) return value.timestampValue;
-  return null;
+  return value;
 }
 
-app.get("/api/promotions", async (_req, res) => {
-  if (!FIREBASE_PROJECT_ID) {
-    return res.status(503).json({ error: "Promotions are not configured." });
-  }
-
+app.get("/api/promotions", async (req, res) => {
+  if (!FIREBASE_PROJECT_ID) return res.status(503).json({ error: "Promotions are not configured." });
   try {
-    const endpoint = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/promotions`;
-    const documents = [];
-    let pageToken = "";
-    do {
-      const url = new URL(endpoint);
-      url.searchParams.set("pageSize", "100");
-      if (pageToken) url.searchParams.set("pageToken", pageToken);
-      const response = await fetch(url, { headers: { Accept: "application/json" } });
-      if (!response.ok) {
-        const detail = await response.text();
-        console.error("Firestore promotions request failed:", response.status, detail);
-        return res.status(502).json({ error: "Promotions are temporarily unavailable." });
-      }
-      const payload = await response.json();
-      documents.push(...(payload.documents || []));
-      pageToken = payload.nextPageToken || "";
-    } while (pageToken);
-
-    const promotions = documents
-      .map((document) => {
-        const fields = document.fields || {};
-        const value = (key) => readFirestoreValue(fields[key]);
-        return {
-          id: document.name.split("/").pop(),
-          label: value("label") || "KIZZPAY OFFER",
-          title: value("title") || "",
-          description: value("description") || "",
-          action: value("action") || "Explore offer",
-          imageUrl: value("imageUrl") || "",
-          linkUrl: value("linkUrl") || "",
-          placement: value("placement") || "dashboard",
-          order: Number(value("order") ?? 0),
-          active: value("active") === true,
-        };
-      })
-      .filter((promotion) => {
-        const placements = promotion.placement === "both"
-          ? ["dashboard", "more_services", "airtime"]
-          : [promotion.placement];
-        return promotion.active && promotion.title
-          && placements.includes(String(_req.query.placement || "dashboard"));
-      })
-      .sort((a, b) => a.order - b.order)
-      .map(({ active, ...promotion }) => promotion);
-
+    const placement = String(req.query.placement || "dashboard");
+    const documents = await readFirestoreCollection("promotions", [["active", "==", true]]);
+    const promotions = documents.map((document) => {
+      const data = document.data;
+      return {
+        id: document.id,
+        label: data.label || "KIZZPAY OFFER",
+        title: data.title || "",
+        description: data.description || "",
+        action: data.action || "Explore offer",
+        imageUrl: data.imageUrl || "",
+        linkUrl: data.linkUrl || "",
+        placement: data.placement || "dashboard",
+        order: Number(data.order ?? 0),
+      };
+    }).filter((promotion) => {
+      const placements = promotion.placement === "both"
+        ? ["dashboard", "more_services", "airtime"]
+        : [promotion.placement];
+      return promotion.title && placements.includes(placement);
+    }).sort((a, b) => a.order - b.order);
     return res.set("Cache-Control", "no-store").json({ promotions });
   } catch (error) {
-    console.error("Promotions endpoint error:", error);
-    return res.status(500).json({ error: "Unable to load promotions." });
+    console.error("Promotions endpoint error:", error?.message);
+    return res.status(503).json({ error: "Promotions are temporarily unavailable." });
   }
 });
 
 
 app.get("/api/services", async (_req, res) => {
-  if (!FIREBASE_PROJECT_ID) {
-    return res.status(503).json({ error: "Service catalogue is not configured." });
-  }
+  if (!FIREBASE_PROJECT_ID) return res.status(503).json({ error: "Service catalogue is not configured." });
   try {
-    const endpoint = "https://firestore.googleapis.com/v1/projects/" + FIREBASE_PROJECT_ID + "/databases/(default)/documents/serviceCatalog";
-    const response = await fetch(endpoint, { headers: { Accept: "application/json" } });
-    if (!response.ok) {
-      const detail = await response.text();
-      console.error("Firestore service catalogue request failed:", response.status, detail);
-      return res.status(502).json({ error: "Service catalogue is temporarily unavailable." });
-    }
-    const payload = await response.json();
+    const documents = await readFirestoreCollection("serviceCatalog");
     const categoryOrder = ["Airtime & Data", "Bills & Utilities", "Digital & Fun", "More"];
-    const services = (payload.documents || []).map((document) => {
-      const fields = document.fields || {};
-      const value = (key) => readFirestoreValue(fields[key]);
-      return {
-        id: document.name.split("/").pop(),
-        name: value("name") || "",
-        category: value("category") || "",
-        description: value("description") || "",
-        icon: value("icon") || "Smartphone",
-        keywords: value("keywords") || "",
-        status: value("status") || "coming_soon",
-        sortOrder: Number(value("sortOrder") ?? 0),
-      };
-    }).filter((service) =>
+    const services = documents.map(({ id, data }) => ({
+      id,
+      name: data.name || "",
+      category: data.category || "",
+      description: data.description || "",
+      icon: data.icon || "Smartphone",
+      keywords: data.keywords || "",
+      status: data.status || "coming_soon",
+      sortOrder: Number(data.sortOrder ?? 0),
+    })).filter((service) =>
       service.name && categoryOrder.includes(service.category)
       && ["active", "coming_soon"].includes(service.status)
     ).sort((a, b) =>
@@ -218,33 +179,26 @@ app.get("/api/services", async (_req, res) => {
     );
     return res.set("Cache-Control", "no-store").json({ services });
   } catch (error) {
-    console.error("Service catalogue endpoint error:", error);
-    return res.status(500).json({ error: "Unable to load services." });
+    console.error("Service catalogue endpoint error:", error?.message);
+    return res.status(503).json({ error: "Service catalogue is temporarily unavailable." });
   }
 });
 
 
-async function readFirestoreCollection(collectionName) {
-  const endpoint = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/${collectionName}`;
-  const documents = [];
-  let pageToken = "";
-  do {
-    const url = new URL(endpoint);
-    url.searchParams.set("pageSize", "100");
-    if (pageToken) url.searchParams.set("pageToken", pageToken);
-    const response = await fetch(url, { headers: { Accept: "application/json" } });
-    if (!response.ok) throw new Error(`Firestore ${collectionName} request failed: ${response.status}`);
-    const payload = await response.json();
-    documents.push(...(payload.documents || []));
-    pageToken = payload.nextPageToken || "";
-  } while (pageToken);
-  return documents;
+async function readFirestoreCollection(collectionName, filters = []) {
+  const db = getFirestore(getFirebaseAdminApp());
+  let query = db.collection(collectionName);
+  for (const [field, operator, value] of filters) {
+    query = query.where(field, operator, value);
+  }
+  const snapshot = await query.get();
+  return snapshot.docs.map((document) => ({ id: document.id, data: document.data() }));
 }
 
 function mapFirestoreDocument(document) {
-  const fields = document.fields || {};
+  const fields = document.data || {};
   const value = (key) => readFirestoreValue(fields[key]);
-  return { id: document.name.split("/").pop(), value };
+  return { id: document.id, value };
 }
 
 const SERVICE_PRODUCT_TYPES = new Set(["gift_cards", "foreign_numbers", "cable_tv", "electricity"]);
@@ -254,7 +208,7 @@ app.get("/api/service-products", async (req, res) => {
   if (!SERVICE_PRODUCT_TYPES.has(service)) return res.status(400).json({ error: "A valid service is required." });
   if (!FIREBASE_PROJECT_ID) return res.status(503).json({ error: "Service catalogue is not configured." });
   try {
-    const products = (await readFirestoreCollection("serviceProducts")).map((document) => {
+    const products = (await readFirestoreCollection("serviceProducts", [["service", "==", service], ["active", "==", true]])).map((document) => {
       const { id, value } = mapFirestoreDocument(document);
       return { id, service: value("service") || "", name: value("name") || "", description: value("description") || "", imageUrl: value("imageUrl") || "", category: value("category") || "", price: Number(value("price") || 0), currency: value("currency") || "NGN", sortOrder: Number(value("sortOrder") ?? 0), active: value("active") === true };
     }).filter((item) => item.service === service && item.name && item.active)
@@ -269,7 +223,7 @@ app.get("/api/service-products", async (req, res) => {
 app.get("/api/games", async (_req, res) => {
   if (!FIREBASE_PROJECT_ID) return res.status(503).json({ error: "Games are not configured." });
   try {
-    const games = (await readFirestoreCollection("games")).map((document) => {
+    const games = (await readFirestoreCollection("games", [["active", "==", true]])).map((document) => {
       const { id, value } = mapFirestoreDocument(document);
       return { id, name: value("name") || "", description: value("description") || "", imageUrl: value("imageUrl") || "", playerIdLabel: value("playerIdLabel") || "Player ID", playerIdHint: value("playerIdHint") || "", instructions: value("instructions") || "", active: value("active") === true, sortOrder: Number(value("sortOrder") ?? 0) };
     }).filter((game) => game.name && game.active).sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
@@ -285,7 +239,7 @@ app.get("/api/game-packs", async (req, res) => {
   const gameId = String(req.query.gameId || "").trim();
   if (!gameId) return res.status(400).json({ error: "A gameId is required." });
   try {
-    const packs = (await readFirestoreCollection("gamePacks")).map((document) => {
+    const packs = (await readFirestoreCollection("gamePacks", [["gameId", "==", gameId], ["active", "==", true]])).map((document) => {
       const { id, value } = mapFirestoreDocument(document);
       return { id, gameId: String(value("gameId") || ""), name: value("name") || "", description: value("description") || "", price: Number(value("price") || 0), currency: value("currency") || "NGN", sortOrder: Number(value("sortOrder") ?? 0), active: value("active") === true };
     }).filter((pack) => pack.gameId === gameId && pack.name && pack.price > 0 && pack.active).sort((a, b) => a.sortOrder - b.sortOrder || a.price - b.price);
@@ -299,31 +253,25 @@ app.get("/api/game-packs", async (req, res) => {
 app.get("/api/airtime-networks", async (_req, res) => {
   if (!FIREBASE_PROJECT_ID) return res.status(503).json({ error: "Airtime networks are not configured." });
   try {
-    const endpoint = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/airtimeNetworks`;
-    const response = await fetch(endpoint, { headers: { Accept: "application/json" } });
-    if (!response.ok) return res.status(502).json({ error: "Airtime networks are temporarily unavailable." });
-    const payload = await response.json();
-    const networks = (payload.documents || []).map((document) => {
-      const fields = document.fields || {};
-      const value = (key) => readFirestoreValue(fields[key]);
-      const status = value("status") || (value("active") === true ? "active" : "disabled");
+    const documents = await readFirestoreCollection("airtimeNetworks");
+    const networks = documents.map(({ id, data }) => {
+      const status = data.status || (data.active === true ? "active" : "disabled");
       return {
-        id: document.name.split("/").pop(),
-        name: value("name") || "",
-        code: value("code") || "",
-        logoUrl: value("logoUrl") || "",
-        prefixes: Array.isArray(fields.prefixes?.arrayValue?.values)
-          ? fields.prefixes.arrayValue.values.map((item) => readFirestoreValue(item))
-          : [],
+        id,
+        name: data.name || "",
+        code: data.code || "",
+        logoUrl: data.logoUrl || "",
+        prefixes: Array.isArray(data.prefixes) ? data.prefixes : [],
         status,
         active: status === "active",
-        sortOrder: Number(value("sortOrder") ?? 0),
+        sortOrder: Number(data.sortOrder ?? 0),
       };
-    }).filter((network) => network.name && ["active", "coming_soon", "disabled"].includes(network.status)).sort((a,b) => a.sortOrder-b.sortOrder);
+    }).filter((network) => network.name && ["active", "coming_soon", "disabled"].includes(network.status))
+      .sort((a, b) => a.sortOrder - b.sortOrder);
     return res.set("Cache-Control", "no-store").json({ networks });
   } catch (error) {
-    console.error("Airtime networks endpoint error:", error);
-    return res.status(500).json({ error: "Unable to load airtime networks." });
+    console.error("Airtime networks endpoint error:", error?.message);
+    return res.status(503).json({ error: "Airtime networks are temporarily unavailable." });
   }
 });
 
@@ -331,33 +279,20 @@ app.get("/api/airtime-networks", async (_req, res) => {
 app.get("/api/data-plans", async (req, res) => {
   if (!FIREBASE_PROJECT_ID) return res.status(503).json({ error: "Data plans are not configured." });
   try {
-    const endpoint = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/dataPlans`;
-    const documents = [];
-    let pageToken = "";
-    do {
-      const url = new URL(endpoint);
-      url.searchParams.set("pageSize", "100");
-      if (pageToken) url.searchParams.set("pageToken", pageToken);
-      const response = await fetch(url, { headers: { Accept: "application/json" } });
-      if (!response.ok) {
-        const detail = await response.text();
-        console.error("Firestore data plans request failed:", response.status, detail);
-        return res.status(502).json({ error: "Data plans are temporarily unavailable." });
-      }
-      const payload = await response.json();
-      documents.push(...(payload.documents || []));
-      pageToken = payload.nextPageToken || "";
-    } while (pageToken);
-
     const requestedNetworkId = String(req.query.networkId || "").trim();
     const requestedNetworkCode = String(req.query.networkCode || "").trim().toUpperCase();
     const requestedCategory = String(req.query.category || "").trim().toLowerCase();
+    const filters = [["status", "==", "active"]];
+    if (requestedNetworkId) filters.push(["networkId", "==", requestedNetworkId]);
+    else if (requestedNetworkCode) filters.push(["networkCode", "==", requestedNetworkCode]);
+    if (requestedCategory) filters.push(["category", "==", requestedCategory]);
+    const documents = await readFirestoreCollection("dataPlans", filters);
     const plans = documents.map((document) => {
-      const fields = document.fields || {};
+      const fields = document.data || {};
       const value = (key) => readFirestoreValue(fields[key]);
       const networkCode = String(value("networkCode") || value("code") || "").toUpperCase();
       return {
-        id: document.name.split("/").pop(),
+        id: document.id,
         networkId: String(value("networkId") || ""),
         networkCode,
         networkName: String(value("networkName") || ""),
