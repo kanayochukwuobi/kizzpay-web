@@ -77,7 +77,8 @@ async function main() {
       planCount,
       networkCount: networks.size,
       categoryCount: preview.categories.length,
-      invalidPlanCount: preview.invalidPlanCount,\n      invalidPlans: preview.invalidPlans,
+      invalidPlanCount: preview.invalidPlanCount,
+      invalidPlans: preview.invalidPlans,
       missingNetworkReferences,
       missingNetworkReferenceCount,
       conflictingCategories: preview.categories
