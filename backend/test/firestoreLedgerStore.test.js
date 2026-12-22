@@ -41,12 +41,19 @@ function makeFakeFirestore({ migrated = true, balanceMinor = 50000 } = {}) {
       status: "complete",
       version: 1,
     });
-    documents.set(`walletAccounts/${buildWalletBalanceDocumentId("customer-1", "spend", "NGN")}`, {
-      ownerUid: "customer-1",
-      walletType: "spend",
-      currency: "NGN",
-      balanceMinor,
-    });
+    for (const [walletType, currency, initialBalance] of [
+      ["spend", "NGN", balanceMinor],
+      ["savings", "NGN", 0],
+      ["savings", "USD", 0],
+      ["savings", "GBP", 0],
+    ]) {
+      documents.set(`walletAccounts/${buildWalletBalanceDocumentId("customer-1", walletType, currency)}`, {
+        ownerUid: "customer-1",
+        walletType,
+        currency,
+        balanceMinor: initialBalance,
+      });
+    }
   }
   const db = {
     collection(name) {
@@ -107,7 +114,7 @@ test("posts a ledger transaction atomically to the wallet ledger collection", as
 
   const result = await store.post(makeTransaction());
   assert.equal(result.status, "posted");
-  assert.equal(documents.size, 3);
+  assert.equal(documents.size, 6);
 
   const stored = documents.get(`walletLedger/${result.ledgerId}`);
   assert.equal(stored.ownerUid, "customer-1");
@@ -140,6 +147,41 @@ test("does not apply a retried ledger transaction to the materialized balance tw
   await store.post(record);
   const balance = documents.get(`walletAccounts/${buildWalletBalanceDocumentId("customer-1", "spend", "NGN")}`);
   assert.equal(balance.balanceMinor, 25000);
+});
+
+test("credits the correct savings currency summary atomically", async () => {
+  const { db, documents } = makeFakeFirestore();
+  const store = createFirestoreLedgerStore({ db, serverTimestamp: () => "SERVER_TIMESTAMP" });
+  const record = createLedgerTransaction({
+    ownerUid: "customer-1",
+    transactionType: "wallet_funding",
+    idempotencyKey: "savings-credit-001",
+    currency: "USD",
+    createdAt: "2026-12-20T10:00:00.000Z",
+    entries: [
+      {
+        accountKind: "wallet",
+        accountId: "savings_USD",
+        ownerUid: "customer-1",
+        walletType: "savings",
+        currency: "USD",
+        direction: "credit",
+        amountMinor: 2000,
+      },
+      {
+        accountKind: "system",
+        systemAccount: "test_clearing",
+        currency: "USD",
+        direction: "debit",
+        amountMinor: 2000,
+      },
+    ],
+  });
+  await store.post(record);
+  const usd = documents.get(`walletAccounts/${buildWalletBalanceDocumentId("customer-1", "savings", "USD")}`);
+  const ngn = documents.get(`walletAccounts/${buildWalletBalanceDocumentId("customer-1", "savings", "NGN")}`);
+  assert.equal(usd.balanceMinor, 2000);
+  assert.equal(ngn.balanceMinor, 0);
 });
 
 test("blocks ledger posting until the owner's historical balance has been migrated", async () => {
@@ -219,7 +261,7 @@ test("revalidates journal balance before writing to Firestore", async () => {
   };
 
   await assert.rejects(() => store.post(invalid), /must balance/);
-  assert.equal(documents.size, 2);
+  assert.equal(documents.size, 5);
 });
 
 test("rejects invalid Firestore dependencies and unvalidated records", async () => {
