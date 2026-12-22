@@ -212,10 +212,20 @@ export function createCatalogueRouter({ readCollection, projectId }) {
           && networkMatches && (!requestedCategory || plan.category === requestedCategory);
       }).sort((a, b) => Number(b.featured) - Number(a.featured) || a.sortOrder - b.sortOrder || a.price - b.price);
 
+      // Category metadata currently lives on individual plan documents. Aggregate
+      // every matching plan so featured-plan ordering cannot accidentally decide
+      // a category's display order or label.
       const categoryMap = new Map();
       for (const plan of plans) {
-        if (!categoryMap.has(plan.category)) {
+        const existing = categoryMap.get(plan.category);
+        if (!existing) {
           categoryMap.set(plan.category, { id: plan.category, label: plan.categoryLabel, sortOrder: plan.categoryOrder });
+          continue;
+        }
+        if (plan.categoryOrder < existing.sortOrder
+          || (plan.categoryOrder === existing.sortOrder && plan.categoryLabel.localeCompare(existing.label) < 0)) {
+          existing.label = plan.categoryLabel;
+          existing.sortOrder = plan.categoryOrder;
         }
       }
       const categories = [...categoryMap.values()].sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label));
