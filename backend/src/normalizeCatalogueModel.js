@@ -33,10 +33,6 @@ export function resolveDataPlanNetworkFields(data, lookups) {
 }
 
 
-function isValidNonNegativeNumber(value) {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0;
-}
-
 function effectiveDataPlanOrderFields(data) {
   const sortOrder = Number(data.sortOrder);
   const categoryOrder = Number(data.categoryOrder ?? 0);
@@ -55,7 +51,10 @@ function effectiveDataPlanOrderFields(data) {
  */
 export function buildDataPlanPaginationAudit({ plans, networks, lookups }) {
   const byNetwork = new Map();
+  const networksByCode = new Map();
   for (const network of networks) {
+    const code = String(network.code || "").trim().toUpperCase();
+    if (code) networksByCode.set(code, [...(networksByCode.get(code) || []), network]);
     byNetwork.set(network.id, {
       networkId: network.id,
       networkName: network.name || "",
@@ -68,12 +67,26 @@ export function buildDataPlanPaginationAudit({ plans, networks, lookups }) {
     });
   }
 
+  let unattributedUnresolvedNetworkPlans = 0;
   for (const plan of plans) {
     const resolution = resolveDataPlanNetworkFields(plan.data, lookups);
     const networkId = resolution.patch.networkId || plan.data.networkId;
     const report = typeof networkId === "string" ? byNetwork.get(networkId) : null;
     if (resolution.unresolved) {
-      if (report) report.unresolvedNetworkPlans += 1;
+      const candidateCodes = [...new Set([
+        String(plan.data.networkCode || "").trim().toUpperCase(),
+        String(plan.data.code || "").trim().toUpperCase(),
+      ].filter(Boolean))];
+      const candidates = [...new Map(candidateCodes.flatMap((code) => networksByCode.get(code) || [])
+        .map((network) => [network.id, network])).values()];
+      if (candidates.length) {
+        for (const candidate of candidates) {
+          const candidateReport = byNetwork.get(candidate.id);
+          if (candidateReport) candidateReport.unresolvedNetworkPlans += 1;
+        }
+      } else {
+        unattributedUnresolvedNetworkPlans += 1;
+      }
       continue;
     }
     if (!report) continue;
@@ -124,6 +137,7 @@ export function buildDataPlanPaginationAudit({ plans, networks, lookups }) {
     const invalidOrderFieldCount = Object.values(network.invalidOrderFields).reduce((sum, count) => sum + count, 0);
     const paginationReadyAfterNormalization =
       network.unresolvedNetworkPlans === 0 &&
+      unattributedUnresolvedNetworkPlans === 0 &&
       network.missingCategoryPlans === 0 &&
       categoryOrderConflicts === 0;
     return {
@@ -143,6 +157,7 @@ export function buildDataPlanPaginationAudit({ plans, networks, lookups }) {
   return {
     totalPlans: plans.length,
     unresolvedNetworkPlans,
+    unattributedUnresolvedNetworkPlans,
     networks: reportNetworks,
   };
 }
