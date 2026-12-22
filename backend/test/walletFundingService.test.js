@@ -3,10 +3,12 @@ import assert from "node:assert/strict";
 import { createWalletFundingService } from "../src/payments/walletFundingService.js";
 import { createTestPaymentProvider } from "../src/payments/testPaymentProvider.js";
 
-function makeHarness({ provider: suppliedProvider, failMarkCreditedOnce = false } = {}) {
+function makeHarness({ provider: suppliedProvider, failMarkCreditedOnce = false, now } = {}) {
   const provider = suppliedProvider || createTestPaymentProvider();
   const payments = new Map();
   const ledgerCalls = [];
+  const ledgerRecords = new Map();
+  let ledgerPostCount = 0;
   const paymentStore = {
     async create(record) {
       if (payments.has(record.reference)) throw new Error("duplicate payment");
@@ -34,16 +36,29 @@ function makeHarness({ provider: suppliedProvider, failMarkCreditedOnce = false 
   const ledgerStore = {
     async post(record) {
       ledgerCalls.push(record);
-      return { status: "posted", ledgerId: "ledger-entry-1", transaction: record };
+      const fingerprint = JSON.stringify(record);
+      const existing = ledgerRecords.get(record.idempotencyKey);
+      if (existing) {
+        if (existing.fingerprint !== fingerprint) {
+          throw Object.assign(new Error("idempotency fingerprint conflict"), {
+            code: "LEDGER_IDEMPOTENCY_CONFLICT",
+          });
+        }
+        return { status: "already_posted", ledgerId: existing.ledgerId, transaction: record };
+      }
+      const ledgerId = "ledger-entry-1";
+      ledgerRecords.set(record.idempotencyKey, { fingerprint, ledgerId });
+      ledgerPostCount += 1;
+      return { status: "posted", ledgerId, transaction: record };
     },
   };
   const service = createWalletFundingService({
     provider,
     paymentStore,
     ledgerStore,
-    now: () => new Date("2026-12-20T10:00:00.000Z"),
+    now: now || (() => new Date("2026-12-20T10:00:00.000Z")),
   });
-  return { service, provider, payments, ledgerCalls };
+  return { service, provider, payments, ledgerCalls, getLedgerPostCount: () => ledgerPostCount };
 }
 
 test("wallet funding initializes an owner-bound NGN payment", async () => {
@@ -137,8 +152,13 @@ test("failed provider initialization marks its pending record unusable", async (
   );
 });
 
-test("verification retry recovers when ledger posting succeeded but payment status update failed", async () => {
-  const { service, provider, ledgerCalls, payments } = makeHarness({ failMarkCreditedOnce: true });
+test("verification retry reuses one ledger journal when payment status update fails", async () => {
+  let clockTick = 0;
+  const movingClock = () => new Date(Date.parse("2026-12-20T10:00:00.000Z") + clockTick++ * 1000);
+  const { service, provider, ledgerCalls, payments, getLedgerPostCount } = makeHarness({
+    failMarkCreditedOnce: true,
+    now: movingClock,
+  });
   const initialized = await service.initialize({ ownerUid: "customer-a", amount: "1000" });
   await provider.completeForTest(initialized.reference);
 
@@ -151,12 +171,16 @@ test("verification retry recovers when ledger posting succeeded but payment stat
   const retry = await service.verify({ ownerUid: "customer-a", reference: initialized.reference });
   assert.equal(retry.status, "credited");
   assert.equal(payments.get(initialized.reference).status, "credited");
-  assert.equal(ledgerCalls.length, 2);
+  assert.equal(ledgerCalls.length, 2, "both verification attempts reach the idempotent ledger store");
+  assert.equal(getLedgerPostCount(), 1, "only one immutable ledger journal is created");
+  assert.equal(ledgerCalls[0].createdAt, ledgerCalls[1].createdAt, "retry must preserve the original journal timestamp");
   assert.equal(ledgerCalls[0].idempotencyKey, ledgerCalls[1].idempotencyKey);
 });
 
-test("concurrent verification attempts use the same deterministic ledger idempotency key", async () => {
-  const { service, provider, ledgerCalls, payments } = makeHarness();
+test("concurrent verification attempts create one ledger journal with a stable fingerprint", async () => {
+  let clockTick = 0;
+  const movingClock = () => new Date(Date.parse("2026-12-20T10:00:00.000Z") + clockTick++ * 1000);
+  const { service, provider, ledgerCalls, payments, getLedgerPostCount } = makeHarness({ now: movingClock });
   const initialized = await service.initialize({ ownerUid: "customer-a", amount: "1000" });
   await provider.completeForTest(initialized.reference);
 
@@ -166,7 +190,10 @@ test("concurrent verification attempts use the same deterministic ledger idempot
   ]);
 
   assert.equal(results.every((result) => result.status === "credited"), true);
+  assert.equal(ledgerCalls.length, 2);
+  assert.equal(getLedgerPostCount(), 1);
   assert.equal(new Set(ledgerCalls.map((record) => record.idempotencyKey)).size, 1);
+  assert.equal(new Set(ledgerCalls.map((record) => record.createdAt)).size, 1);
   assert.equal(payments.get(initialized.reference).status, "credited");
 });
 
