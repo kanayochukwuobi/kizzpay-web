@@ -130,7 +130,7 @@ app.use("/api", createCatalogueRouter({
 }));
 
 app.use("/api/admin/data-plans", createDataPlanAdminRouter({
-  db: getFirestore(getFirebaseAdminApp()),
+  getDb: () => getFirestore(getFirebaseAdminApp()),
   requireFirebaseAuth,
   requireAdmin,
 }));
