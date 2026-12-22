@@ -140,3 +140,22 @@ test("pagination fails closed when cursor signing is not configured", async () =
     assert.equal((await fetch(base + "/api/data-plans/page?networkId=n1&category=monthly")).status, 503);
   });
 });
+
+
+test("paginated pages exclude malformed plans just like the legacy public catalogue", async () => {
+  await withApi({
+    readCollectionPage: async () => ({
+      documents: [
+        { id: "valid", data: { networkId: "n1", name: "1GB", dataAmount: "1GB", price: 500, category: "monthly", categoryLabel: "Monthly", featured: false, sortOrder: 1 } },
+        { id: "no-price", data: { networkId: "n1", name: "Free", dataAmount: "1GB", price: 0, category: "monthly", categoryLabel: "Monthly", featured: false, sortOrder: 2 } },
+        { id: "no-name", data: { networkId: "n1", name: "", dataAmount: "2GB", price: 700, category: "monthly", categoryLabel: "Monthly", featured: false, sortOrder: 3 } },
+      ],
+      hasMore: false,
+      nextCursor: null,
+    }),
+  }, async (base) => {
+    const response = await fetch(base + "/api/data-plans/page?networkId=n1&category=monthly");
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).plans.map((plan) => plan.id), ["valid"]);
+  });
+});
