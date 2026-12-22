@@ -148,6 +148,19 @@ test("initializes four zero balances for a new account with no ledger history", 
   assert.deepEqual(balances.map((item) => item.balanceMinor), [0, 0, 0, 0]);
 });
 
+test("does not initialize a zero balance when an unmarked account has ledger history", async () => {
+  const store = createFirestoreWalletReadStore({
+    db: fakeSummaryDb("legacy-customer", {
+      migrationStatus: null,
+      ledgerRecords: [{ id: "old-ledger-record" }],
+    }),
+  });
+  await assert.rejects(
+    () => store.getOwnerWalletBalances("legacy-customer"),
+    (error) => error.code === "WALLET_BALANCE_MIGRATION_REQUIRED",
+  );
+});
+
 test("does not return wallet balances before migration is complete", async () => {
   const store = createFirestoreWalletReadStore({ db: fakeSummaryDb("customer-a", { migrationStatus: "running" }) });
   await assert.rejects(
