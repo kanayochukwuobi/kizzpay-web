@@ -25,13 +25,6 @@ const FIREBASE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID;
 
 app.use(helmet());
 app.use(cors({ origin: process.env.FRONTEND_URL || "http://localhost:3000" }));
-app.use(express.json({
-  limit: "256kb",
-  verify(req, _res, buffer) {
-    // Preserve exact bytes for Paystack-Signature verification before JSON parsing.
-    req.rawBody = Buffer.from(buffer);
-  },
-}));
 app.disable("x-powered-by");
 
 // Per-IP API throttling for this single backend instance.
@@ -61,6 +54,16 @@ app.use("/api", (req, res, next) => {
   }
   next();
 });
+
+// Apply request throttling before parsing JSON bodies, so oversized or malformed
+// request traffic is counted before it consumes JSON parsing work.
+app.use(express.json({
+  limit: "256kb",
+  verify(req, _res, buffer) {
+    // Preserve exact bytes for Paystack-Signature verification before JSON parsing.
+    req.rawBody = Buffer.from(buffer);
+  },
+}));
 
 // Authenticated diagnostic endpoint: verifies Firebase ID tokens server-side.
 app.get("/api/auth/me", requireFirebaseAuth, (req, res) => {
