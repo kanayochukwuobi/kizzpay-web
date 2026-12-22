@@ -17,6 +17,29 @@ async function withApi({ readCollection, projectId = "test-project" }, run) {
   }
 }
 
+test("service status lookup reads only the requested named service", async () => {
+  const calls = [];
+  await withApi({ readCollection: async (...args) => {
+    calls.push(args);
+    return [{ id: "airtime-service", data: { name: "Airtime", status: "active" } }];
+  } }, async (base) => {
+    const response = await fetch(base + "/api/services/status?name=Airtime");
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { service: { id: "airtime-service", name: "Airtime", status: "active" } });
+    assert.deepEqual(calls, [["serviceCatalog", [["name", "==", "Airtime"]]]]);
+    assert.equal((await fetch(base + "/api/services/status?name=Unknown")).status, 400);
+  });
+});
+
+test("service status lookup rejects duplicate catalogue names", async () => {
+  await withApi({ readCollection: async () => [
+    { id: "one", data: { name: "Mobile Data", status: "active" } },
+    { id: "two", data: { name: "Mobile Data", status: "disabled" } },
+  ] }, async (base) => {
+    assert.equal((await fetch(base + "/api/services/status?name=Mobile%20Data")).status, 409);
+  });
+});
+
 test("services endpoint filters hidden/invalid services and sorts the public catalogue", async () => {
   const calls = [];
   await withApi({ readCollection: async (...args) => {
