@@ -267,7 +267,7 @@ export default function AdminServicesPage() {
         </section>
 
         <section className="kp-admin-panel kp-admin-list-panel">
-          <div className="kp-admin-panel-heading"><div><h2>Catalogue services <span>{services.length}</span></h2><p>Changes here update the customer catalogue and search results.</p></div><button type="button" className="kp-admin-secondary" onClick={seedStarterCatalogue} disabled={seeding}><Plus size={16} /> {seeding ? "Adding..." : "Add starter catalogue"}</button></div>
+          <div className="kp-admin-panel-heading"><div><h2>Loaded services <span>{services.length}</span></h2><p>Changes here update the customer catalogue and search results. Load more to browse the remaining records.</p></div><button type="button" className="kp-admin-secondary" onClick={seedStarterCatalogue} disabled={seeding}><Plus size={16} /> {seeding ? "Adding..." : "Add starter catalogue"}</button></div>
           {notice && <p className="kp-admin-notice" role="status">{notice}</p>}
           {services.length === 0 ? <div className="kp-admin-empty">No services yet. Use “Add starter catalogue” to create the initial list.</div> : (
             <div className="kp-admin-service-grid" style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(235px,1fr))",gap:14}}>
