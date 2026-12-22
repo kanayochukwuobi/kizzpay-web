@@ -64,7 +64,11 @@ export function createServiceProductPaginationRouter({
     try {
       const page = await readCollectionPage("serviceProducts", {
         filters: [["service", "==", service], ...(admin ? [] : [["active", "==", true]])],
-        orderBy: [
+        // Admins must be able to find and repair legacy/malformed records.
+        // Document-ID ordering includes records missing sortOrder or name.
+        orderBy: admin ? [
+          { field: "__name__", direction: "asc" },
+        ] : [
           { field: "sortOrder", direction: "asc" },
           { field: "name", direction: "asc" },
           { field: "__name__", direction: "asc" },
@@ -73,7 +77,7 @@ export function createServiceProductPaginationRouter({
         startAfter,
       });
       const products = page.documents.map(mapPublicProduct).filter((item) =>
-        item.service === service && validProduct(item) && (admin || item.active)
+        item.service === service && (admin || (validProduct(item) && item.active))
       );
       if (admin) {
         const refs = page.documents.map(({ id }) => getDb().collection("privateServiceProductConfig").doc(id));
