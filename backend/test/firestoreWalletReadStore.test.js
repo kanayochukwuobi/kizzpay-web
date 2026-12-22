@@ -65,14 +65,17 @@ function fakeDb(documents) {
   };
 }
 
-function fakeSummaryDb(ownerUid, { migrated = true } = {}) {
+function fakeSummaryDb(ownerUid, { migrationStatus = "complete", ledgerRecords = [] } = {}) {
   const docs = new Map();
-  if (migrated) {
-    docs.set(`walletBalanceMigrations/${buildWalletBalanceMigrationDocumentId(ownerUid)}`, {
+  const migrationId = buildWalletBalanceMigrationDocumentId(ownerUid);
+  if (migrationStatus) {
+    docs.set(`walletBalanceMigrations/${migrationId}`, {
       ownerUid,
-      status: "complete",
+      status: migrationStatus,
       version: 1,
     });
+  }
+  if (migrationStatus === "complete") {
     for (const [walletType, currency, balanceMinor] of [
       ["spend", "NGN", 12000],
       ["savings", "NGN", 0],
@@ -84,20 +87,48 @@ function fakeSummaryDb(ownerUid, { migrated = true } = {}) {
       });
     }
   }
-  return {
+  const db = {
     collection(name) {
       return {
         doc(id) {
-          const value = docs.get(`${name}/${id}`);
+          const path = `${name}/${id}`;
+          const value = docs.get(path);
           return {
+            path,
             async get() {
-              return { exists: value !== undefined, data: () => value };
+              const current = docs.get(path);
+              return { exists: current !== undefined, data: () => current };
             },
           };
         },
+        where() {
+          const query = {
+            limit() { return query; },
+            __ledgerQuery: true,
+          };
+          return query;
+        },
       };
     },
+    async runTransaction(callback) {
+      const writes = [];
+      const transaction = {
+        async get(ref) {
+          if (ref.__ledgerQuery) {
+            return { empty: ledgerRecords.length === 0, docs: ledgerRecords };
+          }
+          const value = docs.get(ref.path);
+          return { exists: value !== undefined, data: () => value };
+        },
+        set(ref, value) { writes.push({ path: ref.path, value }); },
+        create(ref, value) { writes.push({ path: ref.path, value }); },
+      };
+      const result = await callback(transaction);
+      for (const write of writes) docs.set(write.path, write.value);
+      return result;
+    },
   };
+  return db;
 }
 
 test("reads four migrated wallet balances from summary documents", async () => {
@@ -111,8 +142,14 @@ test("reads four migrated wallet balances from summary documents", async () => {
   ]);
 });
 
+test("initializes four zero balances for a new account with no ledger history", async () => {
+  const store = createFirestoreWalletReadStore({ db: fakeSummaryDb("new-customer", { migrationStatus: null }) });
+  const balances = await store.getOwnerWalletBalances("new-customer");
+  assert.deepEqual(balances.map((item) => item.balanceMinor), [0, 0, 0, 0]);
+});
+
 test("does not return wallet balances before migration is complete", async () => {
-  const store = createFirestoreWalletReadStore({ db: fakeSummaryDb("customer-a", { migrated: false }) });
+  const store = createFirestoreWalletReadStore({ db: fakeSummaryDb("customer-a", { migrationStatus: "running" }) });
   await assert.rejects(
     () => store.getOwnerWalletBalances("customer-a"),
     (error) => error.code === "WALLET_BALANCE_MIGRATION_REQUIRED",
