@@ -67,7 +67,7 @@ export default function GamesPage() {
 
   useEffect(() => {
     if (!gameId) { setPacks([]); setPackId(""); setPacksCursor(null); setHasMorePacks(false); return; }
-    let live = true; setLoadingPacks(true); setPackId("");
+    let live = true; setLoadingPacks(true); setPackId(""); setPacks([]); setPacksCursor(null); setHasMorePacks(false);
     fetch(`${apiBase}/api/game-packs/page?gameId=${encodeURIComponent(gameId)}`, { cache: "no-store" })
       .then((r) => { if (!r.ok) throw new Error("Game packs could not be loaded"); return r.json(); })
       .then((data) => { if (live) { setPacks(Array.isArray(data.packs) ? data.packs : []); setPacksCursor(typeof data.nextCursor === "string" ? data.nextCursor : null); setHasMorePacks(data.hasMore === true); } })
