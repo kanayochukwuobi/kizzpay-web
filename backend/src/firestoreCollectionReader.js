@@ -85,3 +85,18 @@ export async function readFirestoreCollectionPage(db, collectionName, {
 
   return { documents, hasMore, nextCursor };
 }
+
+
+export async function readFirestoreDocument(db, documentPath) {
+  if (!db || typeof db.doc !== "function") {
+    throw new TypeError("A Firestore database instance is required.");
+  }
+  if (typeof documentPath !== "string"
+    || !/^[A-Za-z][A-Za-z0-9_]*\\/[A-Za-z0-9_-]+$/.test(documentPath)) {
+    throw new TypeError("A valid Firestore document path is required.");
+  }
+  const snapshot = await db.doc(documentPath).get();
+  return snapshot.exists
+    ? { id: snapshot.id, data: snapshot.data() }
+    : null;
+}
