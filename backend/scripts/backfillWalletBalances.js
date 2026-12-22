@@ -36,8 +36,13 @@ function addWalletEntry(balances, ownerUid, entry) {
 
 async function collectOwners(db) {
   const owners = new Set();
-  const users = await db.collection("users").select("uid").get();
-  for (const user of users.docs) owners.add(user.id);
+  let usersQuery = db.collection("users").select("uid").limit(PAGE_SIZE);
+  while (true) {
+    const users = await usersQuery.get();
+    for (const user of users.docs) owners.add(user.id);
+    if (users.docs.length < PAGE_SIZE) break;
+    usersQuery = usersQuery.startAfter(users.docs[users.docs.length - 1]);
+  }
 
   let query = db.collection("walletLedger").select("ownerUid").limit(PAGE_SIZE);
   while (true) {
