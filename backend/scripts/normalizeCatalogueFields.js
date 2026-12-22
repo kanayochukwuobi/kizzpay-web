@@ -31,12 +31,20 @@ async function* readPages(db, collectionName) {
 async function buildNetworkLookups(db) {
   const byId = new Map();
   const byCode = new Map();
+  const ambiguousCodes = new Set();
   for await (const page of readPages(db, "airtimeNetworks")) {
     for (const doc of page) {
       const data = doc.data();
       const network = { id: doc.id, name: String(data.name || ""), code: String(data.code || "").trim().toUpperCase() };
       byId.set(doc.id, network);
-      if (network.code && !byCode.has(network.code)) byCode.set(network.code, network);
+      if (network.code) {
+        if (byCode.has(network.code)) {
+          byCode.delete(network.code);
+          ambiguousCodes.add(network.code);
+        } else if (!ambiguousCodes.has(network.code)) {
+          byCode.set(network.code, network);
+        }
+      }
     }
   }
   return { byId, byCode };
@@ -82,8 +90,9 @@ async function normalizeCollection(db, collectionName, orderField, lookups) {
       if (collectionName === "dataPlans") {
         const existingId = typeof data.networkId === "string" ? data.networkId.trim() : "";
         const existingCode = String(data.networkCode || data.code || "").trim().toUpperCase();
-        const matched = (existingId && lookups.byId.get(existingId))
-          || (existingCode && lookups.byCode.get(existingCode));
+        const matched = existingId
+          ? lookups.byId.get(existingId)
+          : (existingCode && lookups.byCode.get(existingCode));
         if (matched) {
           if (!existingId) patch.networkId = matched.id;
           if (!data.networkCode && matched.code) patch.networkCode = matched.code;
