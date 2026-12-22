@@ -60,7 +60,8 @@ test("admin service catalogue is bounded and includes disabled entries", async (
   let query;
   await withApi({ readCollectionPage: async (...args) => {
     query = args;
-    return { documents: [{ id: "hidden", data: { name: "Hidden", category: "More", status: "disabled", sortOrder: 1 } },\n      { id: "malformed", data: { name: "Needs correction", category: "Legacy Group", status: "disabled", sortOrder: 2 } }], hasMore: false, nextCursor: null };
+    return { documents: [{ id: "hidden", data: { name: "Hidden", category: "More", status: "disabled", sortOrder: 1 } },
+      { id: "malformed", data: { name: "Needs correction", category: "Legacy Group", status: "disabled", sortOrder: 2 } }], hasMore: false, nextCursor: null };
   } }, async (base) => {
     const response = await fetch(base + "/api/admin/services/page");
     const body = await response.json();
