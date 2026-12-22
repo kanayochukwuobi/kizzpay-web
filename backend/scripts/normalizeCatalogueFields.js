@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { FieldPath, getFirestore } from "firebase-admin/firestore";
 import { getFirebaseAdminApp } from "../src/firebaseAdmin.js";
+import { normalizeDataPlanCategoryKey } from "../src/dataPlanCategoryModel.js";
 import {
   createDataPlanPaginationAuditAccumulator,
   normalizeDataPlanCategoryLabel,
@@ -100,6 +101,12 @@ async function normalizeCollection(db, collectionName, orderField, lookups) {
       }
 
       if (collectionName === "dataPlans") {
+        // The page query filters on the canonical category key. Normalize the
+        // source field itself, not only the metadata document ID.
+        const normalizedCategory = normalizeDataPlanCategoryKey(data.category);
+        if (normalizedCategory && normalizedCategory !== data.category) {
+          patch.category = normalizedCategory;
+        }
         // Firestore orderBy excludes documents missing ordered fields. Persist
         // the same defaults the public API already applies before pagination.
         if (typeof data.featured !== "boolean") patch.featured = data.featured === true;
