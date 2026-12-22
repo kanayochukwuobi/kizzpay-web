@@ -29,5 +29,8 @@ jobs:
       - name: Install backend dependencies
         run: npm ci --prefix backend
 
+      - name: Check catalogue migration script syntax
+        run: node --check backend/scripts/normalizeCatalogueFields.js
+
       - name: Run backend tests
         run: npm test --prefix backend
