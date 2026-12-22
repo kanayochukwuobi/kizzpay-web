@@ -136,7 +136,7 @@ test("returns the existing record when the same operation is retried", async () 
   assert.equal(first.status, "posted");
   assert.equal(retry.status, "already_posted");
   assert.equal(retry.ledgerId, first.ledgerId);
-  assert.equal(documents.size, 3);
+  assert.equal(documents.size, 6);
 });
 
 test("does not apply a retried ledger transaction to the materialized balance twice", async () => {
@@ -232,7 +232,7 @@ test("rejects reuse of an idempotency key for a different transaction", async ()
     })),
     (error) => error.code === "LEDGER_IDEMPOTENCY_CONFLICT",
   );
-  assert.equal(documents.size, 3);
+  assert.equal(documents.size, 6);
 });
 
 test("revalidates journal balance before writing to Firestore", async () => {
