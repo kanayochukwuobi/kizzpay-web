@@ -49,6 +49,8 @@ export default function TransactionHistoryPage() {
   const { user, loading } = useAuth();
   const router = useRouter();
   const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const [theme, setTheme] = useState<"light" | "dark">("dark");
@@ -85,13 +87,14 @@ export default function TransactionHistoryPage() {
       try {
         const token = await user!.getIdToken();
         const api = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
-        const response = await fetch(`${api}/api/wallets/history`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+        const response = await fetch(`${api}/api/wallets/history?limit=50`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "Unable to load history.");
         const records = Array.isArray(data.transactions) ? data.transactions as Transaction[] : [];
         records.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
         if (!cancelled) {
           setTransactions(records);
+          setNextCursor(typeof data.nextCursor === "string" ? data.nextCursor : null);
           setSelectedMonth(records[0] ? monthKey(records[0].createdAt) : monthKey(new Date().toISOString()));
         }
       } catch (err) {
@@ -101,6 +104,32 @@ export default function TransactionHistoryPage() {
     load();
     return () => { cancelled = true; };
   }, [user]);
+
+  async function loadMoreTransactions() {
+    if (!user || !nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    setError("");
+    try {
+      const token = await user.getIdToken();
+      const api = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+      const response = await fetch(
+        `${api}/api/wallets/history?limit=50&cursor=${encodeURIComponent(nextCursor)}`,
+        { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" },
+      );
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Unable to load more transactions.");
+      const records = Array.isArray(data.transactions) ? data.transactions as Transaction[] : [];
+      setTransactions((current) => {
+        const existing = new Set(current.map((item) => item.id));
+        return [...current, ...records.filter((item) => !existing.has(item.id))];
+      });
+      setNextCursor(typeof data.nextCursor === "string" ? data.nextCursor : null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to load more transactions.");
+    } finally {
+      setLoadingMore(false);
+    }
+  }
 
   const months = useMemo(() => Array.from(new Set(transactions.map((item) => monthKey(item.createdAt)))).sort().reverse(), [transactions]);
   const types = useMemo(() => Array.from(new Set(transactions.map((item) => item.type).filter(Boolean))).sort(), [transactions]);
@@ -179,13 +208,13 @@ export default function TransactionHistoryPage() {
         {busy ? <div className="kp-history-state"><ReceiptText size={27} /><p>Loading transactions...</p></div>
           : error ? <div className="kp-history-state"><p>{error}</p><button onClick={() => window.location.reload()}>Try again</button></div>
           : filtered.length === 0 ? <div className="kp-history-state"><ReceiptText size={30} /><h2>No transactions found</h2><p>Transactions matching this month and filters will appear here.</p></div>
-          : <div className="kp-history-list">{filtered.map((item) => (
+          : <><div className="kp-history-list">{filtered.map((item) => (
             <Link className="kp-history-item" href={`/dashboard/history/${encodeURIComponent(item.id)}`} key={item.id}>
               <span className={`kp-history-icon ${item.type.toLowerCase().includes("interest") || item.type.toLowerCase().includes("bonus") ? "special" : ""} ${item.direction}`}>{iconFor(item)}</span>
               <span className="kp-history-copy"><b>{title(item.description || item.type)}</b><small>{dateLabel(item.createdAt)}</small></span>
               <span className="kp-history-amount"><b className={item.direction}>{item.direction === "credit" ? "+" : "−"}{money(item.amountMinor, item.currency)}</b><small className={`kp-history-status ${item.status.toLowerCase()}`}><CheckCircle2 size={11} /> {title(item.status)}</small></span>
             </Link>
-          ))}</div>}
+          ))}</div>{nextCursor && <div className="kp-history-state"><button onClick={loadMoreTransactions} disabled={loadingMore}>{loadingMore ? "Loading..." : "Load more transactions"}</button></div>}</>}
       </section>
       <p className="kp-history-footer">Showing your recorded account activity</p>
     </main>
