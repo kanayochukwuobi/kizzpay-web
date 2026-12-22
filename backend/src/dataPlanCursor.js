@@ -42,7 +42,6 @@ function validCursorValues(values) {
     && Number.isFinite(values[0])
     && values[0] >= 0
     && typeof values[1] === "string"
-    && values[1].length > 0
     && values[1].length <= 150
     && typeof values[2] === "string"
     && values[2].length > 0
