@@ -9,6 +9,18 @@ function fakeDb(documents) {
     collection(name) {
       assert.equal(name, "walletLedger");
       return {
+        doc(id) {
+          const item = documents.find((document) => document.id === id);
+          return {
+            async get() {
+              return {
+                id,
+                exists: Boolean(item),
+                data: () => item?.data,
+              };
+            },
+          };
+        },
         where(field, operator, value) {
           assert.equal(field, "ownerUid");
           assert.equal(operator, "==");
@@ -47,4 +59,23 @@ test("rejects a missing owner UID before querying Firestore", async () => {
 
 test("requires a Firestore database dependency", () => {
   assert.throws(() => createFirestoreWalletReadStore({ db: null }), /Firestore Admin/);
+});
+
+
+test("reads a single transaction directly and enforces its owner", async () => {
+  const db = fakeDb([
+    { id: "owned", data: { ownerUid: "customer-a", transaction: { entries: [] } } },
+    { id: "private", data: { ownerUid: "customer-b", transaction: { entries: [] } } },
+  ]);
+  const store = createFirestoreWalletReadStore({ db });
+
+  const owned = await store.getOwnerTransaction("customer-a", "owned");
+  assert.equal(owned.id, "owned");
+  assert.equal(await store.getOwnerTransaction("customer-a", "private"), null);
+  assert.equal(await store.getOwnerTransaction("customer-a", "missing"), null);
+});
+
+test("rejects invalid transaction IDs before querying Firestore", async () => {
+  const store = createFirestoreWalletReadStore({ db: fakeDb([]) });
+  await assert.rejects(() => store.getOwnerTransaction("customer-a", "bad/id"), /ledger transaction ID/);
 });
