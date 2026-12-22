@@ -114,7 +114,7 @@ service cloud.firestore {
     function validServiceProduct(data) {
       return data.keys().hasOnly(['service', 'name', 'description', 'imageUrl', 'category', 'price', 'currency', 'sortOrder', 'active', 'createdAt', 'updatedAt'])
         && data.keys().hasAll(['service', 'name', 'price', 'active'])
-        && data.service in ['gift_cards', 'foreign_numbers', 'cable_tv', 'electricity']
+        && data.get('service', null) in ['gift_cards', 'foreign_numbers', 'cable_tv', 'electricity']
         && data.name is string && data.name.size() > 0 && data.name.size() <= 100
         && (data.price is int || data.price is float) && data.price >= 0
         && data.active is bool
