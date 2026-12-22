@@ -68,9 +68,9 @@ test("pagination audit reports per-network counts, categories, and normalizable 
     lookups,
     networks: [...lookups.byId.values()],
     plans: [
-      { id: "p1", data: { networkId: "mtn-id", category: "daily", categoryLabel: "Daily", categoryOrder: 1, sortOrder: 2, featured: false, price: 100 } },
+      { id: "p1", data: { name: "Plan", dataAmount: "1GB", networkId: "mtn-id", category: "daily", categoryLabel: "Daily", categoryOrder: 1, sortOrder: 2, featured: false, price: 100 } },
       { id: "p2", data: { networkCode: "MTN", category: "weekly", categoryLabel: "Weekly", categoryOrder: 2, featured: true, price: "200" } },
-      { id: "p3", data: { networkId: "airtel-id", category: "daily", categoryLabel: "Daily", categoryOrder: 1, sortOrder: 1, featured: false, price: 50 } },
+      { id: "p3", data: { name: "Plan", dataAmount: "1GB", networkId: "airtel-id", category: "daily", categoryLabel: "Daily", categoryOrder: 1, sortOrder: 1, featured: false, price: 50 } },
     ],
   });
 
@@ -92,8 +92,8 @@ test("pagination audit blocks a network with conflicting category ordering", asy
     lookups,
     networks: [lookups.byId.get("mtn-id")],
     plans: [
-      { id: "p1", data: { networkId: "mtn-id", category: "Daily", categoryOrder: 1, sortOrder: 1, featured: false, price: 100 } },
-      { id: "p2", data: { networkId: "mtn-id", category: "Daily", categoryOrder: 3, sortOrder: 2, featured: false, price: 120 } },
+      { id: "p1", data: { name: "Plan", dataAmount: "1GB", networkId: "mtn-id", category: "Daily", categoryOrder: 1, sortOrder: 1, featured: false, price: 100 } },
+      { id: "p2", data: { name: "Plan", dataAmount: "1GB", networkId: "mtn-id", category: "Daily", categoryOrder: 3, sortOrder: 2, featured: false, price: 120 } },
     ],
   });
 
@@ -107,7 +107,7 @@ test("unattributed unresolved plans prevent any network from being marked ready"
     lookups,
     networks: [...lookups.byId.values()],
     plans: [
-      { id: "p1", data: { networkId: "missing", networkCode: "UNKNOWN", category: "Daily" } },
+      { id: "p1", data: { name: "Plan", dataAmount: "1GB", networkId: "missing", networkCode: "UNKNOWN", category: "Daily" } },
     ],
   });
 
@@ -123,8 +123,8 @@ test("pagination audit preserves category slugs and customer-facing labels separ
     lookups,
     networks: [lookups.byId.get("mtn-id")],
     plans: [
-      { id: "p1", data: { networkId: "mtn-id", category: "three_months", categoryLabel: "Three Months", categoryOrder: 1, sortOrder: 1, featured: false, price: 100 } },
-      { id: "p2", data: { networkId: "mtn-id", category: "three_months", categoryLabel: "3 Months", categoryOrder: 1, sortOrder: 2, featured: false, price: 120 } },
+      { id: "p1", data: { name: "Plan", dataAmount: "1GB", networkId: "mtn-id", category: "three_months", categoryLabel: "Three Months", categoryOrder: 1, sortOrder: 1, featured: false, price: 100 } },
+      { id: "p2", data: { name: "Plan", dataAmount: "1GB", networkId: "mtn-id", category: "three_months", categoryLabel: "3 Months", categoryOrder: 1, sortOrder: 2, featured: false, price: 120 } },
     ],
   });
 
