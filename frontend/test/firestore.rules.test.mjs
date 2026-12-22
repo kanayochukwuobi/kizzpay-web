@@ -153,3 +153,65 @@ test("catalogue admin writes are validated and customers cannot write", async ()
   }));
   await assertFails(setDoc(doc(adminDb, "dataPlans/new-plan"), { name: "Client write blocked" }));
 });
+
+test("all remaining admin catalogue collections enforce verified-admin access and schemas", async () => {
+  const customerDb = testEnv.authenticatedContext("customer-user").firestore();
+  const unverifiedAdminDb = testEnv.authenticatedContext("admin-user", { email_verified: false }).firestore();
+  const adminDb = testEnv.authenticatedContext("admin-user", { email_verified: true }).firestore();
+
+  const validRecords = [
+    ["airtimeNetworks", "mtn", {
+      name: "MTN", code: "MTN", logoUrl: "", prefixes: ["0803"],
+      status: "active", active: true, sortOrder: 1,
+    }],
+    ["serviceProducts", "gift-card", {
+      service: "gift_cards", name: "Test Gift Card", description: "",
+      imageUrl: "", category: "Retail", price: 10, currency: "USD",
+      sortOrder: 1, active: true,
+    }],
+    ["games", "test-game", {
+      name: "Test Game", description: "", imageUrl: "",
+      playerIdLabel: "Player ID", playerIdHint: "", instructions: "",
+      active: true, sortOrder: 1,
+    }],
+    ["gamePacks", "test-pack", {
+      gameId: "test-game", name: "Small Pack", description: "",
+      price: 100, currency: "NGN", active: true, sortOrder: 1,
+    }],
+    ["promotions", "test-promo", {
+      label: "OFFER", title: "Test offer", description: "",
+      action: "Explore", imageUrl: "", linkUrl: "",
+      placement: "dashboard", order: 1, active: true,
+    }],
+  ];
+
+  for (const [collectionName, id, record] of validRecords) {
+    await assertFails(getDoc(doc(customerDb, collectionName, id)));
+    await assertFails(setDoc(doc(customerDb, collectionName, id), record));
+    await assertFails(setDoc(doc(unverifiedAdminDb, collectionName, id), record));
+    await assertSucceeds(setDoc(doc(adminDb, collectionName, id), record));
+    await assertSucceeds(getDoc(doc(adminDb, collectionName, id)));
+  }
+
+  await assertFails(setDoc(doc(adminDb, "airtimeNetworks", "invalid"), {
+    name: "Invalid", code: "INVALID", status: "active", prefixes: "not-a-list",
+  }));
+  await assertFails(setDoc(doc(adminDb, "serviceProducts", "secret-leak"), {
+    service: "gift_cards", name: "Invalid", price: 1, active: true,
+    providerSecret: "must-not-be-public",
+  }));
+  await assertFails(setDoc(doc(adminDb, "games", "invalid"), {
+    name: "Invalid", active: "yes",
+  }));
+  await assertFails(setDoc(doc(adminDb, "gamePacks", "invalid"), {
+    gameId: "test-game", name: "Invalid", price: -1, currency: "NGN", active: true,
+  }));
+  await assertFails(setDoc(doc(adminDb, "promotions", "invalid"), {
+    title: "Invalid", active: true, placement: "unknown-placement",
+  }));
+
+  await assertFails(getDoc(doc(customerDb, "unlistedCollection/private-record")));
+  await assertFails(setDoc(doc(customerDb, "unlistedCollection/private-record"), {
+    value: "no matching allow rule",
+  }));
+});
