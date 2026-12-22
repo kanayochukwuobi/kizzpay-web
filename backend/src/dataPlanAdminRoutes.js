@@ -80,9 +80,11 @@ export function createDataPlanAdminRouter({ db, requireFirebaseAuth, requireAdmi
     try {
       const planId = req.params.planId;
       const planRef = planId ? db.collection("dataPlans").doc(planId) : db.collection("dataPlans").doc();
-      const input = operation === "delete" ? null : validatePlan(
-        operation === "status" ? { status: req.body?.status } : req.body,
-      );
+      if (operation === "status" && !["active", "disabled"].includes(req.body?.status)) {
+        throw httpError(400, "Choose a valid plan status.");
+      }
+      const input = operation === "delete" || operation === "status"
+        ? null : validatePlan(req.body);
 
       const result = await db.runTransaction(async (transaction) => {
         const currentSnapshot = operation === "create" ? null : await transaction.get(planRef);
@@ -101,11 +103,9 @@ export function createDataPlanAdminRouter({ db, requireFirebaseAuth, requireAdmi
         const networkCode = String(network.code || "").trim().toUpperCase();
         if (!networkName || !networkCode) throw httpError(409, "The selected network is missing its name or code.");
 
-        const next = operation === "delete" ? null : {
-          ...input,
-          networkName,
-          networkCode,
-        };
+        const next = operation === "delete" ? null : operation === "status"
+          ? { ...current, status: req.body.status, networkName, networkCode }
+          : { ...input, networkName, networkCode };
         const oldCategoryKey = current?.networkId && current?.category
           ? normalizeDataPlanCategoryKey(current.category) : "";
         const nextCategoryKey = next?.category || "";
