@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { FieldPath, getFirestore } from "firebase-admin/firestore";
 import { getFirebaseAdminApp } from "../src/firebaseAdmin.js";
+import { resolveDataPlanNetworkFields } from "../src/normalizeCatalogueModel.js";
 
 const PAGE_SIZE = 400;
 const WRITE_BATCH_SIZE = 450;
@@ -88,21 +89,10 @@ async function normalizeCollection(db, collectionName, orderField, lookups) {
       }
 
       if (collectionName === "dataPlans") {
-        const existingId = typeof data.networkId === "string" ? data.networkId.trim() : "";
-        const existingCode = String(data.networkCode || data.code || "").trim().toUpperCase();
-        const matched = existingId
-          ? lookups.byId.get(existingId)
-          : (existingCode && lookups.byCode.get(existingCode));
-        if (matched) {
-          if (!existingId) patch.networkId = matched.id;
-          if (!data.networkCode && matched.code) patch.networkCode = matched.code;
-          if (!data.networkName && matched.name) patch.networkName = matched.name;
-          if (["networkId", "networkCode", "networkName"].some((key) => key in patch)) {
-            normalizedNetworkFields += 1;
-          }
-        } else if (!existingId || !data.networkCode || !data.networkName) {
-          unresolvedNetworkPlans += 1;
-        }
+        const networkResolution = resolveDataPlanNetworkFields(data, lookups);
+        Object.assign(patch, networkResolution.patch);
+        if (Object.keys(networkResolution.patch).length) normalizedNetworkFields += 1;
+        if (networkResolution.unresolved) unresolvedNetworkPlans += 1;
       }
 
       if (Object.keys(patch).length) {
