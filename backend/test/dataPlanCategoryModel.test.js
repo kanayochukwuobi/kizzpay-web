@@ -51,6 +51,7 @@ test("reports plans that cannot safely contribute to category metadata", () => {
   ]);
 
   assert.equal(result.ready, false);
+  assert.equal(result.invalidPlanCount, 2);
   assert.deepEqual(result.invalidPlans, [
     { planId: "legacy-plan", missing: ["networkId"] },
     { planId: "bad-order", missing: ["validCategoryOrder"] },
