@@ -210,7 +210,7 @@ export function createCatalogueRouter({ readCollection, projectId }) {
           || (requestedNetworkCode && plan.networkCode === requestedNetworkCode);
         return plan.name && plan.category && plan.categoryLabel && plan.price > 0 && plan.dataAmount && plan.status === "active"
           && networkMatches && (!requestedCategory || plan.category === requestedCategory);
-      }).sort((a, b) => Number(b.featured) - Number(a.featured) || a.sortOrder - b.sortOrder || a.price - b.price);
+      }).sort((a, b) => Number(b.featured) - Number(a.featured) || a.sortOrder - b.sortOrder || a.price - b.price || a.id.localeCompare(b.id));
 
       // Category metadata currently lives on individual plan documents. Aggregate
       // every matching plan so featured-plan ordering cannot accidentally decide
