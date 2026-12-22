@@ -31,3 +31,114 @@ export function resolveDataPlanNetworkFields(data, lookups) {
     unresolved: false,
   };
 }
+
+
+function isValidNonNegativeNumber(value) {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
+function effectiveDataPlanOrderFields(data) {
+  const sortOrder = Number(data.sortOrder);
+  const categoryOrder = Number(data.categoryOrder ?? 0);
+  const price = Number(data.price || 0);
+  return {
+    sortOrderValid: Number.isFinite(sortOrder) && sortOrder >= 0,
+    featuredValid: typeof data.featured === "boolean",
+    priceValid: Number.isFinite(price) && price >= 0,
+    categoryOrderValid: Number.isFinite(categoryOrder) && categoryOrder >= 0,
+  };
+}
+
+/**
+ * Build a read-only, per-network readiness report using the same network
+ * resolution rules as the normalizer. This does not write readiness markers.
+ */
+export function buildDataPlanPaginationAudit({ plans, networks, lookups }) {
+  const byNetwork = new Map();
+  for (const network of networks) {
+    byNetwork.set(network.id, {
+      networkId: network.id,
+      networkName: network.name || "",
+      networkCode: network.code || "",
+      planCount: 0,
+      unresolvedNetworkPlans: 0,
+      invalidOrderFields: { sortOrder: 0, featured: 0, price: 0, categoryOrder: 0 },
+      missingCategoryPlans: 0,
+      categories: new Map(),
+    });
+  }
+
+  for (const plan of plans) {
+    const resolution = resolveDataPlanNetworkFields(plan.data, lookups);
+    const networkId = resolution.patch.networkId || plan.data.networkId;
+    const report = typeof networkId === "string" ? byNetwork.get(networkId) : null;
+    if (!report || resolution.unresolved) continue;
+
+    report.planCount += 1;
+    const fields = effectiveDataPlanOrderFields(plan.data);
+    for (const [field, valid] of Object.entries(fields)) {
+      if (!valid) report.invalidOrderFields[field] += 1;
+    }
+
+    const category = typeof plan.data.category === "string" ? plan.data.category.trim() : "";
+    if (!category) {
+      report.missingCategoryPlans += 1;
+      continue;
+    }
+
+    const categoryKey = category.toLocaleLowerCase("en");
+    const categoryOrder = Number(plan.data.categoryOrder ?? 0);
+    const safeCategoryOrder = Number.isFinite(categoryOrder) && categoryOrder >= 0 ? categoryOrder : 0;
+    const existing = report.categories.get(categoryKey) || {
+      key: categoryKey,
+      label: category,
+      orderValues: new Set(),
+      planCount: 0,
+    };
+    existing.label = [existing.label, category].sort((a, b) => a.localeCompare(b))[0];
+    existing.orderValues.add(safeCategoryOrder);
+    existing.planCount += 1;
+    report.categories.set(categoryKey, existing);
+  }
+
+  let unresolvedNetworkPlans = 0;
+  for (const plan of plans) {
+    if (resolveDataPlanNetworkFields(plan.data, lookups).unresolved) unresolvedNetworkPlans += 1;
+  }
+
+  const reportNetworks = [...byNetwork.values()].map((network) => {
+    const categories = [...network.categories.values()]
+      .map((category) => ({
+        key: category.key,
+        label: category.label,
+        sortOrder: Math.min(...category.orderValues),
+        planCount: category.planCount,
+        conflictingSortOrder: category.orderValues.size > 1,
+      }))
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label));
+    const categoryOrderConflicts = categories.filter((category) => category.conflictingSortOrder).length;
+    const invalidOrderFieldCount = Object.values(network.invalidOrderFields).reduce((sum, count) => sum + count, 0);
+    const paginationReadyAfterNormalization =
+      network.unresolvedNetworkPlans === 0 &&
+      network.missingCategoryPlans === 0 &&
+      categoryOrderConflicts === 0;
+    return {
+      networkId: network.networkId,
+      networkName: network.networkName,
+      networkCode: network.networkCode,
+      planCount: network.planCount,
+      invalidOrderFields: network.invalidOrderFields,
+      invalidOrderFieldCount,
+      missingCategoryPlans: network.missingCategoryPlans,
+      categories,
+      categoryOrderConflicts,
+      paginationReadyAfterNormalization,
+    };
+  }).sort((a, b) => a.networkName.localeCompare(b.networkName) || a.networkId.localeCompare(b.networkId));
+
+  return {
+    totalPlans: plans.length,
+    unresolvedNetworkPlans,
+    networks: reportNetworks,
+  };
+}
