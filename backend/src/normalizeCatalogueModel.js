@@ -131,13 +131,19 @@ export function createDataPlanPaginationAuditAccumulator({ networks, lookups }) 
     const existing = report.categories.get(categoryKey) || {
       key: categoryKey,
       label: rawLabel,
-      labelValues: new Set(),
-      orderValues: new Set(),
+      sortOrder: safeCategoryOrder,
+      conflictingLabels: false,
+      conflictingSortOrder: false,
       planCount: 0,
     };
-    existing.labelValues.add(rawLabel);
-    existing.label = [...existing.labelValues].sort((a, b) => a.localeCompare(b))[0];
-    existing.orderValues.add(safeCategoryOrder);
+    if (existing.label !== rawLabel) {
+      existing.conflictingLabels = true;
+      if (rawLabel.localeCompare(existing.label) < 0) existing.label = rawLabel;
+    }
+    if (existing.sortOrder !== safeCategoryOrder) {
+      existing.conflictingSortOrder = true;
+      existing.sortOrder = Math.min(existing.sortOrder, safeCategoryOrder);
+    }
     existing.planCount += 1;
     report.categories.set(categoryKey, existing);
   }
@@ -148,10 +154,10 @@ export function createDataPlanPaginationAuditAccumulator({ networks, lookups }) 
         .map((category) => ({
           key: category.key,
           label: category.label,
-          sortOrder: Math.min(...category.orderValues),
+          sortOrder: category.sortOrder,
           planCount: category.planCount,
-          conflictingSortOrder: category.orderValues.size > 1,
-          conflictingLabels: category.labelValues.size > 1,
+          conflictingSortOrder: category.conflictingSortOrder,
+          conflictingLabels: category.conflictingLabels,
         }))
         .sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label));
       const categoryOrderConflicts = categories.filter((category) => category.conflictingSortOrder).length;
