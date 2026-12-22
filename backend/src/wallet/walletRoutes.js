@@ -99,7 +99,15 @@ export function createWalletRouter({ requireFirebaseAuth, walletReadStore }) {
   router.get("/history", async (req, res) => {
     try {
       const ownerUid = req.firebaseUser.uid;
-      const records = await walletReadStore.listOwnerTransactions(ownerUid);
+      const requestedLimit = req.query.limit === undefined ? undefined : Number(req.query.limit);
+      if (requestedLimit !== undefined
+        && (!Number.isInteger(requestedLimit) || requestedLimit < 1 || requestedLimit > 100)) {
+        return res.status(400).json({ error: "The history limit must be between 1 and 100." });
+      }
+      const records = await walletReadStore.listOwnerTransactions(
+        ownerUid,
+        requestedLimit === undefined ? undefined : { limit: requestedLimit },
+      );
       const transactions = records
         .filter((record) => record.ownerUid === ownerUid)
         .map(safeUnifiedTransaction)
