@@ -140,10 +140,6 @@ const walletReadStore = {
     const db = getFirestore(getFirebaseAdminApp());
     return createFirestoreWalletReadStore({ db }).listOwnerTransactionsPage(ownerUid, options);
   },
-  async listOwnerTransactions(ownerUid, options) {
-    const db = getFirestore(getFirebaseAdminApp());
-    return createFirestoreWalletReadStore({ db }).listOwnerTransactions(ownerUid, options);
-  },
   async getOwnerTransaction(ownerUid, ledgerId) {
     const db = getFirestore(getFirebaseAdminApp());
     return createFirestoreWalletReadStore({ db }).getOwnerTransaction(ownerUid, ledgerId);
