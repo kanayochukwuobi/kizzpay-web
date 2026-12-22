@@ -49,13 +49,14 @@ test("unknown codes remain unresolved", () => {
   });
 });
 
-test("duplicate network codes remain unresolved when the lookup marks them ambiguous", () => {
+test("duplicate network codes remain unresolved when the migration omits ambiguous codes", () => {
   const ambiguousLookups = {
     byId: lookups.byId,
-    // The migration deliberately removes duplicate codes from byCode.
-    byCode: new Map([["AIRTEL", lookups.byCode.get("AIRTEL")]]),
+    // buildNetworkLookups removes a code from byCode when a duplicate is found.
+    byCode: new Map(lookups.byCode),
   };
-  assert.deepEqual(resolveDataPlanNetworkFields({ networkCode: "DUPLICATE" }, ambiguousLookups), {
+  ambiguousLookups.byCode.delete("AIRTEL");
+  assert.deepEqual(resolveDataPlanNetworkFields({ networkCode: "AIRTEL" }, ambiguousLookups), {
     patch: {}, unresolved: true,
   });
 });
