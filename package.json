@@ -11,5 +11,10 @@
     "start:frontend": "npm --prefix frontend run start",
     "start:backend": "npm --prefix backend run start"
   },
-  "devDependencies": {"concurrently": "^9.1.2"}
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  },
+  "engines": {
+    "node": ">=24.12.0"
+  }
 }
