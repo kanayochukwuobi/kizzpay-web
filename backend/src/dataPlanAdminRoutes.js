@@ -1,0 +1,197 @@
+import express from "express";
+import { dataPlanCategoryDocumentId, normalizeDataPlanCategoryKey } from "./dataPlanCategoryModel.js";
+
+function httpError(status, message) {
+  const error = new Error(message);
+  error.status = status;
+  return error;
+}
+
+function validatePlan(input) {
+  const name = String(input?.name || "").trim();
+  const networkId = String(input?.networkId || "").trim();
+  const dataAmount = String(input?.dataAmount || "").trim();
+  const validity = String(input?.validity || "").trim();
+  const categoryLabel = String(input?.categoryLabel || "").trim();
+  const categoryKey = normalizeDataPlanCategoryKey(input?.category || categoryLabel);
+  const price = Number(input?.price);
+  const categoryOrder = Number(input?.categoryOrder ?? 0);
+  const sortOrder = Number(input?.sortOrder ?? 0);
+  const status = input?.status ?? "active";
+
+  if (!name || name.length > 100 || !networkId || !dataAmount || !validity
+    || !categoryLabel || !categoryKey || !Number.isFinite(price) || price <= 0
+    || !Number.isFinite(categoryOrder) || categoryOrder < 0
+    || !Number.isFinite(sortOrder) || sortOrder < 0
+    || !["active", "disabled"].includes(status)
+    || (input?.featured !== undefined && typeof input.featured !== "boolean")) {
+    throw httpError(400, "The data plan details are invalid or incomplete.");
+  }
+  return {
+    name, networkId, dataAmount, validity, price, category: categoryKey,
+    categoryLabel, categoryOrder, sortOrder, status,
+    description: String(input?.description || "").trim(),
+    featured: input?.featured === true,
+  };
+}
+
+function categoryRef(db, networkId, category) {
+  return db.collection("dataPlanCategories").doc(
+    dataPlanCategoryDocumentId(networkId, category),
+  );
+}
+
+function categoryDelta(category, status, amount) {
+  if (!category) return null;
+  return {
+    ref: category.ref,
+    networkId: category.networkId,
+    categoryKey: category.categoryKey,
+    label: category.label,
+    sortOrder: category.sortOrder,
+    planCount: amount,
+    activePlanCount: status === "active" ? amount : 0,
+    disabledPlanCount: status === "disabled" ? amount : 0,
+  };
+}
+
+function combineDeltas(items) {
+  const combined = new Map();
+  for (const item of items.filter(Boolean)) {
+    const current = combined.get(item.ref.path);
+    if (!current) combined.set(item.ref.path, { ...item });
+    else {
+      current.planCount += item.planCount;
+      current.activePlanCount += item.activePlanCount;
+      current.disabledPlanCount += item.disabledPlanCount;
+    }
+  }
+  return [...combined.values()];
+}
+
+export function createDataPlanAdminRouter({ db, requireFirebaseAuth, requireAdmin }) {
+  if (!db || !requireFirebaseAuth || !requireAdmin) {
+    throw new TypeError("Firestore and administrator middleware are required.");
+  }
+  const router = express.Router();
+  router.use(requireFirebaseAuth, requireAdmin);
+
+  async function mutatePlan(req, res, operation) {
+    try {
+      const planId = req.params.planId;
+      const planRef = planId ? db.collection("dataPlans").doc(planId) : db.collection("dataPlans").doc();
+      const input = operation === "delete" ? null : validatePlan(
+        operation === "status" ? { status: req.body?.status } : req.body,
+      );
+
+      const result = await db.runTransaction(async (transaction) => {
+        const currentSnapshot = operation === "create" ? null : await transaction.get(planRef);
+        if (operation !== "create" && !currentSnapshot.exists) {
+          throw httpError(404, "The data plan was not found.");
+        }
+        const current = currentSnapshot?.data() || null;
+
+        const networkId = input?.networkId || current?.networkId;
+        if (!networkId) throw httpError(400, "Select a valid network before changing this plan.");
+        const networkRef = db.collection("airtimeNetworks").doc(networkId);
+        const networkSnapshot = await transaction.get(networkRef);
+        if (!networkSnapshot.exists) throw httpError(404, "The selected network was not found.");
+        const network = networkSnapshot.data() || {};
+        const networkName = String(network.name || "").trim();
+        const networkCode = String(network.code || "").trim().toUpperCase();
+        if (!networkName || !networkCode) throw httpError(409, "The selected network is missing its name or code.");
+
+        const next = operation === "delete" ? null : {
+          ...input,
+          networkName,
+          networkCode,
+        };
+        const oldCategoryKey = current?.networkId && current?.category
+          ? normalizeDataPlanCategoryKey(current.category) : "";
+        const nextCategoryKey = next?.category || "";
+        const oldCategoryRef = oldCategoryKey ? categoryRef(db, current.networkId, oldCategoryKey) : null;
+        const nextCategoryRef = nextCategoryKey ? categoryRef(db, next.networkId, nextCategoryKey) : null;
+
+        const refs = new Map();
+        if (oldCategoryRef) refs.set(oldCategoryRef.path, oldCategoryRef);
+        if (nextCategoryRef) refs.set(nextCategoryRef.path, nextCategoryRef);
+        const categorySnapshots = new Map();
+        for (const [path, categoryDocumentRef] of refs) {
+          categorySnapshots.set(path, await transaction.get(categoryDocumentRef));
+        }
+
+        const deltas = [];
+        if (current && oldCategoryRef) {
+          deltas.push(categoryDelta({
+            ref: oldCategoryRef,
+            networkId: current.networkId,
+            categoryKey: oldCategoryKey,
+            label: String(current.categoryLabel || "").trim(),
+            sortOrder: Number(current.categoryOrder ?? 0),
+          }, current.status === "active" ? "active" : "disabled", -1));
+        }
+        if (next && nextCategoryRef) {
+          deltas.push(categoryDelta({
+            ref: nextCategoryRef,
+            networkId: next.networkId,
+            categoryKey: nextCategoryKey,
+            label: next.categoryLabel,
+            sortOrder: next.categoryOrder,
+          }, next.status, 1));
+        }
+
+        const combined = combineDeltas(deltas);
+        for (const delta of combined) {
+          const snapshot = categorySnapshots.get(delta.ref.path);
+          const existing = snapshot?.exists ? snapshot.data() : null;
+          if (existing && (existing.label !== delta.label || Number(existing.sortOrder) !== delta.sortOrder)) {
+            throw httpError(409, "This category already has a different label or display order. Resolve the category configuration before saving this plan.");
+          }
+          const counts = {
+            planCount: Number(existing?.planCount || 0) + delta.planCount,
+            activePlanCount: Number(existing?.activePlanCount || 0) + delta.activePlanCount,
+            disabledPlanCount: Number(existing?.disabledPlanCount || 0) + delta.disabledPlanCount,
+          };
+          if (Object.values(counts).some((count) => !Number.isInteger(count) || count < 0)) {
+            throw httpError(409, "Category counts are inconsistent. Run the catalogue audit before changing this plan.");
+          }
+          transaction.set(delta.ref, {
+            networkId: delta.networkId,
+            categoryKey: delta.categoryKey,
+            label: delta.label,
+            sortOrder: delta.sortOrder,
+            ...counts,
+            ...(existing ? {} : { createdAt: new Date().toISOString() }),
+            updatedAt: new Date().toISOString(),
+          }, { merge: true });
+        }
+
+        if (operation === "delete") {
+          transaction.delete(planRef);
+          return { id: planRef.id, deleted: true };
+        }
+        const timestamp = new Date().toISOString();
+        transaction.set(planRef, {
+          ...next,
+          ...(current ? {} : { createdAt: timestamp }),
+          updatedAt: timestamp,
+        }, { merge: false });
+        return { id: planRef.id, plan: next };
+      });
+
+      return res.set("Cache-Control", "no-store").status(operation === "create" ? 201 : 200).json(result);
+    } catch (error) {
+      const status = Number.isInteger(error?.status) ? error.status : 500;
+      if (status === 500) console.error("Admin data plan mutation failed:", error?.message);
+      return res.status(status).json({
+        error: status === 500 ? "Unable to save the data plan right now." : error.message,
+      });
+    }
+  }
+
+  router.post("/", (req, res) => mutatePlan(req, res, "create"));
+  router.put("/:planId", (req, res) => mutatePlan(req, res, "update"));
+  router.patch("/:planId/status", (req, res) => mutatePlan(req, res, "status"));
+  router.delete("/:planId", (req, res) => mutatePlan(req, res, "delete"));
+  return router;
+}
