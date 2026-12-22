@@ -35,6 +35,9 @@ export default function MoreServicesPage() {
   const [promotions, setPromotions] = useState<Promotion[]>([]);
   const [groups, setGroups] = useState<{ title: string; description: string; icon: typeof Smartphone; services: Service[] }[]>([]);
   const [catalogueLoading, setCatalogueLoading] = useState(true);
+  const [servicesCursor, setServicesCursor] = useState<string | null>(null);
+  const [hasMoreServices, setHasMoreServices] = useState(false);
+  const [loadingMoreServices, setLoadingMoreServices] = useState(false);
   const [activePromotion, setActivePromotion] = useState(0);
   const touchStartX = useRef<number | null>(null);
 
@@ -57,7 +60,7 @@ export default function MoreServicesPage() {
     async function loadServices() {
       try {
         const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
-        const response = await fetch(`${apiBase}/api/services`, { cache: "no-store" });
+        const response = await fetch(`${apiBase}/api/services/page`, { cache: "no-store" });
         if (!response.ok) throw new Error("Unable to load service catalogue");
         const data = await response.json();
         const available = (Array.isArray(data.services) ? data.services : [])
@@ -68,7 +71,7 @@ export default function MoreServicesPage() {
           icon: categoryDetails[title].icon,
           services: available.filter((item: Service) => item.category === title),
         })).filter((group) => group.services.length > 0);
-        if (!cancelled) setGroups(nextGroups);
+        if (!cancelled) { setGroups(nextGroups); setServicesCursor(typeof data.nextCursor === "string" ? data.nextCursor : null); setHasMoreServices(data.hasMore === true); }
       } catch (error) {
         console.error("KizzPay service catalogue could not be loaded:", error);
         if (!cancelled) setGroups([]);
@@ -79,6 +82,29 @@ export default function MoreServicesPage() {
     loadServices();
     return () => { cancelled = true; };
   }, []);
+
+  async function loadMoreServices() {
+    if (!servicesCursor || loadingMoreServices) return;
+    setLoadingMoreServices(true);
+    try {
+      const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+      const response = await fetch(`${apiBase}/api/services/page?cursor=${encodeURIComponent(servicesCursor)}`, { cache: "no-store" });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "More services could not be loaded.");
+      const incoming = Array.isArray(data.services) ? data.services.filter((item: Service) => item.status === "active" || item.status === "coming_soon") : [];
+      setGroups((current) => categoryOrder.map((title) => {
+        const existing = current.find((group) => group.title === title);
+        const additions = incoming.filter((item: Service) => item.category === title);
+        return { title, description: categoryDetails[title].description, icon: categoryDetails[title].icon, services: [...(existing?.services || []), ...additions] };
+      }).filter((group) => group.services.length > 0));
+      setServicesCursor(typeof data.nextCursor === "string" ? data.nextCursor : null);
+      setHasMoreServices(data.hasMore === true);
+    } catch (error) {
+      console.error("Could not load more services:", error);
+    } finally {
+      setLoadingMoreServices(false);
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -224,6 +250,7 @@ export default function MoreServicesPage() {
             );
           })}
         </div>}
+        {hasMoreServices && <button type="button" onClick={loadMoreServices} disabled={loadingMoreServices} style={{display:"block",margin:"16px auto",padding:"10px 18px",borderRadius:12,border:"1px solid #8da9dc",background:"transparent",color:"inherit",fontWeight:700}}>{loadingMoreServices ? "Loading..." : "Load more services"}</button>}
         <p className="kp-catalogue-footnote">Service availability depends on provider connections and account eligibility. Some services are still being prepared.</p>
       </div>
 
