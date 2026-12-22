@@ -9,13 +9,16 @@ export async function readFirestoreCollection(db, collectionName, filters = []) 
     throw new TypeError("Firestore filters must be an array.");
   }
 
-  let query = db.collection(collectionName);
   for (const filter of filters) {
     if (!Array.isArray(filter) || filter.length !== 3
       || typeof filter[0] !== "string" || typeof filter[1] !== "string") {
       throw new TypeError("Each Firestore filter must contain a field, operator and value.");
     }
-    query = query.where(filter[0], filter[1], filter[2]);
+  }
+
+  let query = db.collection(collectionName);
+  for (const [field, operator, value] of filters) {
+    query = query.where(field, operator, value);
   }
 
   const snapshot = await query.get();
