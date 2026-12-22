@@ -76,25 +76,25 @@ service cloud.firestore {
 
     // Service catalogue shown to customers.
     match /serviceCatalog/{serviceId} {
-      allow read: if true;
+      allow read: if isVerifiedAdmin();
       allow create, update, delete: if isVerifiedAdmin();
     }
 
     // Airtime network catalogue.
     match /airtimeNetworks/{networkId} {
-      allow read: if true;
+      allow read: if isVerifiedAdmin();
       allow create, update, delete: if isVerifiedAdmin();
     }
 
     // Mobile data plans.
     match /dataPlans/{planId} {
-      allow read: if true;
+      allow read: if isVerifiedAdmin();
       allow create, update, delete: if isVerifiedAdmin();
     }
 
     // Public product details only. Do not store provider secrets here.
     match /serviceProducts/{productId} {
-      allow read: if true;
+      allow read: if isVerifiedAdmin();
       allow create, update, delete: if isVerifiedAdmin();
     }
 
@@ -105,19 +105,19 @@ service cloud.firestore {
 
     // Games catalogue.
     match /games/{gameId} {
-      allow read: if true;
+      allow read: if isVerifiedAdmin();
       allow create, update, delete: if isVerifiedAdmin();
     }
 
     // Game packages.
     match /gamePacks/{packId} {
-      allow read: if true;
+      allow read: if isVerifiedAdmin();
       allow create, update, delete: if isVerifiedAdmin();
     }
 
     // Promotion banners.
     match /promotions/{promotionId} {
-      allow read: if true;
+      allow read: if isVerifiedAdmin();
       allow create, update, delete: if isVerifiedAdmin();
     }
   }
