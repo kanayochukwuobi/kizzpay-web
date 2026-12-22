@@ -34,7 +34,9 @@ export default function GamesPage() {
   const [loadingGames, setLoadingGames] = useState(true);
   const [loadingPacks, setLoadingPacks] = useState(false);
   const [promoIndex, setPromoIndex] = useState(0);
-  const touchStart = useRef<number | null>(null);\n  const activeGameId = useRef(gameId);\n  activeGameId.current = gameId;
+  const touchStart = useRef<number | null>(null);
+  const activeGameId = useRef(gameId);
+  activeGameId.current = gameId;
   const selectedGame = games.find((game) => game.id === gameId) || null;
   const selectedPack = packs.find((pack) => pack.id === packId) || null;
   const filteredGames = useMemo(() => games.filter((game) => game.name.toLowerCase().includes(search.toLowerCase())), [games, search]);
