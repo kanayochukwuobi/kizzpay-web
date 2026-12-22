@@ -94,7 +94,7 @@ export function buildDataPlanPaginationAudit({ plans, networks, lookups }) {
     report.planCount += 1;
     const fields = effectiveDataPlanOrderFields(plan.data);
     for (const [field, valid] of Object.entries(fields)) {
-      if (!valid) report.invalidOrderFields[field] += 1;
+      if (!valid) report.invalidOrderFields[field.replace(/Valid$/, "")] += 1;
     }
 
     const category = typeof plan.data.category === "string" ? plan.data.category.trim() : "";
