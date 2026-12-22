@@ -158,3 +158,14 @@ The Games customer page and administrator manager use bounded catalogue reads:
 These endpoints require the same protected `CATALOGUE_CURSOR_SECRET` used by the other catalogue pagination routes. Four composite indexes are defined for customer/admin game and game-pack queries in `firestore.indexes.json`; deploy them and wait for index creation before relying on the new endpoints.
 
 The legacy `/api/games` and `/api/game-packs?gameId=...` endpoints remain for older clients and still perform unbounded reads. The current web customer and admin screens have moved to the paginated routes. Do not use the legacy endpoints in new clients, and remove them only after any separate mobile client has migrated.
+
+
+## Promotion pagination
+
+Customer carousel consumers now use `GET /api/promotions/page?placement=...`, which returns a bounded page of active promotions for the selected placement. Dashboard, More Services and Airtime also include the legacy `both` placement. Results use stable order, title and document-ID ordering with a signed, expiring cursor.
+
+The administrator manager uses `GET /api/admin/promotions/page`, which requires a verified Firebase session and administrator role and returns up to 50 active or draft promotions per page. The admin placement filters operate over records loaded so far; the page no longer presents partial per-placement counts as collection totals.
+
+Promotion pagination requires `CATALOGUE_CURSOR_SECRET` and the two promotion composite indexes in `firestore.indexes.json`. The catalogue normalization script now assigns missing or invalid legacy promotion placements to `dashboard`, preserving the previous customer API's default. Run its dry-run, review the report, take a Firestore backup, and only apply the normalization with explicit project-owner approval before relying on the indexed promotion route.
+
+The older `GET /api/promotions?placement=...` compatibility endpoint remains unbounded for clients not yet migrated. The current web customer and admin screens use the paginated routes. Do not use the legacy endpoint in new clients, and remove it only after all other clients have moved.
