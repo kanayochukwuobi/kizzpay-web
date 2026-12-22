@@ -450,7 +450,7 @@ useEffect(() => {
         });
       setQuickServices((current) => {
         const known = new Set(current.map((service) => service.id));
-        return [...current, ...incoming.filter((service) => !known.has(service.id))];
+        return [...current, ...incoming.filter((service: QuickService) => !known.has(service.id))];
       });
       setServiceCatalogueCursor(typeof result.nextCursor === "string" ? result.nextCursor : null);
       setServiceCatalogueHasMore(result.hasMore === true);
