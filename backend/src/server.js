@@ -208,7 +208,7 @@ app.get("/api/service-products", async (req, res) => {
   if (!SERVICE_PRODUCT_TYPES.has(service)) return res.status(400).json({ error: "A valid service is required." });
   if (!FIREBASE_PROJECT_ID) return res.status(503).json({ error: "Service catalogue is not configured." });
   try {
-    const products = (await readFirestoreCollection("serviceProducts", [["service", "==", service], ["active", "==", true]])).map((document) => {
+    const products = (await readFirestoreCollection("serviceProducts", [["service", "==", service]])).map((document) => {
       const { id, value } = mapFirestoreDocument(document);
       return { id, service: value("service") || "", name: value("name") || "", description: value("description") || "", imageUrl: value("imageUrl") || "", category: value("category") || "", price: Number(value("price") || 0), currency: value("currency") || "NGN", sortOrder: Number(value("sortOrder") ?? 0), active: value("active") === true };
     }).filter((item) => item.service === service && item.name && item.active)
@@ -239,7 +239,7 @@ app.get("/api/game-packs", async (req, res) => {
   const gameId = String(req.query.gameId || "").trim();
   if (!gameId) return res.status(400).json({ error: "A gameId is required." });
   try {
-    const packs = (await readFirestoreCollection("gamePacks", [["gameId", "==", gameId], ["active", "==", true]])).map((document) => {
+    const packs = (await readFirestoreCollection("gamePacks", [["gameId", "==", gameId]])).map((document) => {
       const { id, value } = mapFirestoreDocument(document);
       return { id, gameId: String(value("gameId") || ""), name: value("name") || "", description: value("description") || "", price: Number(value("price") || 0), currency: value("currency") || "NGN", sortOrder: Number(value("sortOrder") ?? 0), active: value("active") === true };
     }).filter((pack) => pack.gameId === gameId && pack.name && pack.price > 0 && pack.active).sort((a, b) => a.sortOrder - b.sortOrder || a.price - b.price);
@@ -282,10 +282,11 @@ app.get("/api/data-plans", async (req, res) => {
     const requestedNetworkId = String(req.query.networkId || "").trim();
     const requestedNetworkCode = String(req.query.networkCode || "").trim().toUpperCase();
     const requestedCategory = String(req.query.category || "").trim().toLowerCase();
-    const filters = [["status", "==", "active"]];
+    // Keep each Firestore query to one equality field so it uses the built-in
+    // single-field index; status/category are safely filtered after retrieval.
+    const filters = [];
     if (requestedNetworkId) filters.push(["networkId", "==", requestedNetworkId]);
     else if (requestedNetworkCode) filters.push(["networkCode", "==", requestedNetworkCode]);
-    if (requestedCategory) filters.push(["category", "==", requestedCategory]);
     const documents = await readFirestoreCollection("dataPlans", filters);
     const plans = documents.map((document) => {
       const fields = document.data || {};
