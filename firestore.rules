@@ -208,6 +208,11 @@ service cloud.firestore {
       allow read, create, update, delete: if false;
     }
 
+    // Catalogue migration state is backend-owned and never client-accessible.
+    match /catalogueMigrationState/{migrationId} {
+      allow read, create, update, delete: if false;
+    }
+
     // Public product details only. Do not store provider secrets here.
     match /serviceProducts/{productId} {
       allow read: if isVerifiedAdmin();
