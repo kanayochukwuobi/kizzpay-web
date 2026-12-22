@@ -1,4 +1,4 @@
-name: Dependency Override Experiment
+name: Dependency Security Validation
 
 on:
   push:
@@ -6,7 +6,7 @@ on:
       - kizzpay-rebuild
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   validate:
@@ -45,6 +45,17 @@ jobs:
         run: npm install --no-save --package-lock=false --prefix frontend @firebase/rules-unit-testing@4.0.1 firebase-tools@14.12.1
       - name: Run Firestore rules tests
         run: frontend/node_modules/.bin/firebase emulators:exec --only firestore --project demo-kizzpay-firestore "node --test frontend/test/firestore.rules.test.mjs"
+      - name: Commit regenerated frontend lockfile
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add frontend/package-lock.json
+          if git diff --cached --quiet; then
+            echo "Frontend lockfile is already current."
+          else
+            git commit -m "Update frontend dependency lockfile"
+            git push
+          fi
       - name: Upload generated frontend lockfile for review
         uses: actions/upload-artifact@v4
         with:
