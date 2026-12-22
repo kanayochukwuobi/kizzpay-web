@@ -188,7 +188,7 @@ app.get("/api/services", async (_req, res) => {
 
 async function readCatalogueCollection(collectionName, filters = []) {
   const db = getFirestore(getFirebaseAdminApp());
-  return readCatalogueCollection(db, collectionName, filters);
+  return readFirestoreCollection(db, collectionName, filters);
 }
 
 function mapFirestoreDocument(document) {
