@@ -66,7 +66,8 @@ test("admin service catalogue is bounded and includes disabled entries", async (
     const response = await fetch(base + "/api/admin/services/page");
     const body = await response.json();
     assert.equal(response.status, 200);
-    assert.equal(body.services[0].status, "disabled");\n    assert.equal(body.services[1].category, "Legacy Group");
+    assert.equal(body.services[0].status, "disabled");
+    assert.equal(body.services[1].category, "Legacy Group");
     assert.deepEqual(query[1].filters, []);
     assert.deepEqual(query[1].orderBy, [
       { field: "sortOrder", direction: "asc" },
