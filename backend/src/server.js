@@ -278,6 +278,9 @@ app.get("/api/data-plans", async (req, res) => {
     const requestedNetworkId = String(req.query.networkId || "").trim();
     const requestedNetworkCode = String(req.query.networkCode || "").trim().toUpperCase();
     const requestedCategory = String(req.query.category || "").trim().toLowerCase();
+    if (!requestedNetworkId && !requestedNetworkCode) {
+      return res.status(400).json({ error: "A networkId or networkCode is required." });
+    }
     // Keep each Firestore query to one equality field so it uses the built-in
     // single-field index; status/category are safely filtered after retrieval.
     let documents;
