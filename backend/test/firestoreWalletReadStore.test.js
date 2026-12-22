@@ -125,14 +125,14 @@ test("reads ledger records using the authenticated owner UID", async () => {
     { id: "two", data: { ownerUid: "customer-b", transaction: { entries: [] } } },
   ]);
   const store = createFirestoreWalletReadStore({ db });
-  const records = await store.listOwnerTransactions("customer-a");
+  const page = await store.listOwnerTransactionsPage("customer-a", { limit: 50 });
   assert.equal(db.queriedOwner, "customer-a");
-  assert.deepEqual(records.map((record) => record.id), ["one"]);
+  assert.deepEqual(page.records.map((record) => record.id), ["one"]);
 });
 
 test("rejects a missing owner UID before querying Firestore", async () => {
   const store = createFirestoreWalletReadStore({ db: fakeDb([]) });
-  await assert.rejects(() => store.listOwnerTransactions(" "), /wallet owner/);
+  await assert.rejects(() => store.listOwnerTransactionsPage(" ", { limit: 50 }), /wallet owner/);
 });
 
 test("requires a Firestore database dependency", () => {
@@ -166,13 +166,13 @@ test("limits latest transaction reads at the Firestore query", async () => {
     { id: "other", data: { ownerUid: "customer-b", postedAt: "2026-12-21T10:00:00.000Z", transaction: {} } },
   ]);
   const store = createFirestoreWalletReadStore({ db });
-  const records = await store.listOwnerTransactions("customer-a", { limit: 1 });
-  assert.deepEqual(records.map((record) => record.id), ["new"]);
+  const page = await store.listOwnerTransactionsPage("customer-a", { limit: 1 });
+  assert.deepEqual(page.records.map((record) => record.id), ["new"]);
 });
 
 test("rejects invalid bounded wallet history limits", async () => {
   const store = createFirestoreWalletReadStore({ db: fakeDb([]) });
-  await assert.rejects(() => store.listOwnerTransactions("customer-a", { limit: 101 }), /between 1 and 100/);
+  await assert.rejects(() => store.listOwnerTransactionsPage("customer-a", { limit: 101 }), /between 1 and 100/);
 });
 
 
