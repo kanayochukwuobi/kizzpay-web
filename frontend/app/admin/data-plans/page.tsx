@@ -93,7 +93,7 @@ export default function AdminDataPlansPage() {
         if (!profile.exists() || profile.data().role !== "admin") { router.replace("/admin/login"); return; }
         if (!alive) return;
         setAuthorized(true);
-        try { await load(); } catch (error) { console.error(error); if (alive) setNotice("Admin access verified, but plan records could not be loaded. Check dataPlans Firestore permissions."); }
+        try { await load(); } catch (error) { console.error(error); if (alive) setNotice("Admin access verified, but the plan list could not be loaded. Check the admin API and catalogue migration readiness."); }
       } catch (error) { console.error(error); if (alive) setNotice("Could not verify administrator access. Check your connection and try again."); }
       finally { if (alive) setChecking(false); }
     }
