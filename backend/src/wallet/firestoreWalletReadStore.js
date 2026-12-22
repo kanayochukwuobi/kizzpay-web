@@ -1,9 +1,60 @@
+import { FieldValue } from "firebase-admin/firestore";
 import { buildWalletBalanceDocumentId, buildWalletBalanceMigrationDocumentId } from "./walletBalanceIds.js";
 
 /**
  * Read-only access to a customer's wallet ledger.
  * The UID must come from verified backend authentication, never request input.
  */
+const WALLET_DEFINITIONS = [
+  ["spend", "NGN"],
+  ["savings", "NGN"],
+  ["savings", "USD"],
+  ["savings", "GBP"],
+];
+
+function migrationRequiredError() {
+  const error = new Error("Wallet balance migration is required before balances can be displayed.");
+  error.code = "WALLET_BALANCE_MIGRATION_REQUIRED";
+  return error;
+}
+
+async function initializeEmptyWalletForNewOwner(db, ownerUid, migrationRef) {
+  if (typeof db.runTransaction !== "function") {
+    throw new TypeError("Firestore transactions are required to initialize wallet balances.");
+  }
+  await db.runTransaction(async (transaction) => {
+    const migration = await transaction.get(migrationRef);
+    if (migration.exists) return;
+
+    const existingLedger = await transaction.get(
+      db.collection("walletLedger").where("ownerUid", "==", ownerUid).limit(1),
+    );
+    if (!existingLedger.empty && existingLedger.docs.length > 0) {
+      throw migrationRequiredError();
+    }
+
+    for (const [walletType, currency] of WALLET_DEFINITIONS) {
+      const ref = db.collection("walletAccounts")
+        .doc(buildWalletBalanceDocumentId(ownerUid, walletType, currency));
+      transaction.set(ref, {
+        ownerUid,
+        walletType,
+        currency,
+        balanceMinor: 0,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    }
+    transaction.create(migrationRef, {
+      ownerUid,
+      status: "complete",
+      version: 1,
+      ledgerRecords: 0,
+      completedAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+  });
+}
+
 export function createFirestoreWalletReadStore({ db }) {
   if (!db || typeof db.collection !== "function") {
     throw new TypeError("A valid Firestore Admin database instance is required.");
@@ -17,28 +68,24 @@ export function createFirestoreWalletReadStore({ db }) {
       const normalizedOwner = ownerUid.trim();
       const migrationRef = db.collection("walletBalanceMigrations")
         .doc(buildWalletBalanceMigrationDocumentId(normalizedOwner));
-      const migration = await migrationRef.get();
+      let migration = await migrationRef.get();
+      if (!migration.exists) {
+        await initializeEmptyWalletForNewOwner(db, normalizedOwner, migrationRef);
+        migration = await migrationRef.get();
+      }
       if (!migration.exists || migration.data()?.status !== "complete"
         || migration.data()?.version !== 1) {
-        const error = new Error("Wallet balance migration is required before balances can be displayed.");
-        error.code = "WALLET_BALANCE_MIGRATION_REQUIRED";
-        throw error;
+        throw migrationRequiredError();
       }
 
-      const definitions = [
-        ["spend", "NGN"],
-        ["savings", "NGN"],
-        ["savings", "USD"],
-        ["savings", "GBP"],
-      ];
-      const snapshots = await Promise.all(definitions.map(([walletType, currency]) =>
+      const snapshots = await Promise.all(WALLET_DEFINITIONS.map(([walletType, currency]) =>
         db.collection("walletAccounts")
           .doc(buildWalletBalanceDocumentId(normalizedOwner, walletType, currency))
           .get()
       ));
 
       return snapshots.map((snapshot, index) => {
-        const [walletType, currency] = definitions[index];
+        const [walletType, currency] = WALLET_DEFINITIONS[index];
         if (!snapshot.exists) {
           const error = new Error("A migrated wallet balance record is missing.");
           error.code = "WALLET_BALANCE_SUMMARY_MISSING";
