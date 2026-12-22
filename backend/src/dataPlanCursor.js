@@ -28,13 +28,25 @@ function validCursorValues(values) {
       && values[3].length <= 150;
   }
   // Admin catalogue ordering: sortOrder, document ID.
-  return values.length === 2
+  if (values.length === 2) {
+    return typeof values[0] === "number"
+      && Number.isFinite(values[0])
+      && values[0] >= 0
+      && typeof values[1] === "string"
+      && values[1].length > 0
+      && values[1].length <= 150;
+  }
+  // Service products: sortOrder, name, document ID.
+  return values.length === 3
     && typeof values[0] === "number"
     && Number.isFinite(values[0])
     && values[0] >= 0
     && typeof values[1] === "string"
     && values[1].length > 0
-    && values[1].length <= 150;
+    && values[1].length <= 150
+    && typeof values[2] === "string"
+    && values[2].length > 0
+    && values[2].length <= 150;
 }
 
 export function createDataPlanCursorCodec({
