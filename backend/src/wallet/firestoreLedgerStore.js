@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { createLedgerTransaction } from "./ledgerModel.js";
+import { buildWalletBalanceDocumentId, buildWalletBalanceMigrationDocumentId } from "./walletBalanceIds.js";
 
 function hash(value) {
   return createHash("sha256").update(value).digest("hex");
@@ -58,7 +59,7 @@ export function createFirestoreLedgerStore({ db, serverTimestamp }) {
       const ledgerRef = db.collection("walletLedger").doc(ledgerId);
       const ownerUid = validatedRecord.ownerUid;
       const migrationRef = db.collection("walletBalanceMigrations")
-        .doc(buildBalanceMigrationDocumentId(ownerUid));
+        .doc(buildWalletBalanceMigrationDocumentId(ownerUid));
       const deltas = new Map();
       for (const entry of validatedRecord.entries) {
         if (entry.accountKind !== "wallet") continue;
