@@ -18,8 +18,14 @@ export default function GamesPage() {
   const { user, loading } = useAuth();
   const router = useRouter();
   const [theme, setTheme] = useState<"light" | "dark">("dark");
-  const [games, setGames] = useState<Game[]>([]);\n  const [gamesCursor, setGamesCursor] = useState<string | null>(null);\n  const [hasMoreGames, setHasMoreGames] = useState(false);\n  const [loadingMoreGames, setLoadingMoreGames] = useState(false);
-  const [packs, setPacks] = useState<Pack[]>([]);\n  const [packsCursor, setPacksCursor] = useState<string | null>(null);\n  const [hasMorePacks, setHasMorePacks] = useState(false);\n  const [loadingMorePacks, setLoadingMorePacks] = useState(false);
+  const [games, setGames] = useState<Game[]>([]);
+  const [gamesCursor, setGamesCursor] = useState<string | null>(null);
+  const [hasMoreGames, setHasMoreGames] = useState(false);
+  const [loadingMoreGames, setLoadingMoreGames] = useState(false);
+  const [packs, setPacks] = useState<Pack[]>([]);
+  const [packsCursor, setPacksCursor] = useState<string | null>(null);
+  const [hasMorePacks, setHasMorePacks] = useState(false);
+  const [loadingMorePacks, setLoadingMorePacks] = useState(false);
   const [promotions, setPromotions] = useState<Promotion[]>([]);
   const [gameId, setGameId] = useState("");
   const [packId, setPackId] = useState("");
@@ -47,7 +53,9 @@ export default function GamesPage() {
       fetch(`${apiBase}/api/promotions?placement=games`, { cache: "no-store" }).then((r) => r.ok ? r.json() : { promotions: [] }),
     ]).then(([gameData, promoData]) => {
       if (!live) return;
-      setGames(Array.isArray(gameData.games) ? gameData.games : []);\n      setGamesCursor(typeof gameData.nextCursor === "string" ? gameData.nextCursor : null);\n      setHasMoreGames(gameData.hasMore === true);
+      setGames(Array.isArray(gameData.games) ? gameData.games : []);
+      setGamesCursor(typeof gameData.nextCursor === "string" ? gameData.nextCursor : null);
+      setHasMoreGames(gameData.hasMore === true);
       setPromotions(Array.isArray(promoData.promotions) ? promoData.promotions : []);
     }).catch((error) => console.error("Games page data could not be loaded:", error)).finally(() => { if (live) setLoadingGames(false); });
     return () => { live = false; };
