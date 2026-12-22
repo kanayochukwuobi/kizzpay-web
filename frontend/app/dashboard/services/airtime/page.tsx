@@ -63,13 +63,13 @@ export default function AirtimeRechargePage() {
     async function loadPageData() {
       try {
         const [servicesRes, networksRes, promosRes] = await Promise.all([
-          fetch(`${api}/api/services`, { cache: "no-store" }),
+          fetch(`${api}/api/services/status?name=Airtime`, { cache: "no-store" }),
           fetch(`${api}/api/airtime-networks`, { cache: "no-store" }),
           fetch(`${api}/api/promotions/page?placement=airtime`, { cache: "no-store" }),
         ]);
         if (!servicesRes.ok) throw new Error("Could not verify service availability");
         const servicesData = await servicesRes.json();
-        const airtime = (servicesData.services || []).find((item: { name: string; status: string }) => item.name.toLowerCase() === "airtime");
+        const airtime = servicesData.service as { name: string; status: string } | null;
         if (cancelled) return;
         setServiceStatus(airtime?.status || "disabled");
         setServiceReady(airtime?.status === "active");
