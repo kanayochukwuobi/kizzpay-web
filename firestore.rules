@@ -90,13 +90,15 @@ service cloud.firestore {
     }
 
     function validDataPlan(data, allowLegacyNetworkFields) {
-      return data.keys().hasOnly(['name', 'networkId', 'networkCode', 'networkName', 'dataAmount', 'validity', 'price', 'category', 'categoryLabel', 'categoryOrder', 'description', 'featured', 'sortOrder', 'status', 'createdAt', 'updatedAt'])
-        && data.keys().hasAll(['name', 'networkCode', 'dataAmount', 'validity', 'price', 'category', 'categoryLabel', 'status'])
-        // New records must carry the selected network ID and display name.
-        // Existing code-only records remain editable during the legacy migration.
-        && (allowLegacyNetworkFields || data.keys().hasAll(['networkId', 'networkName']))
+      return data.keys().hasOnly(['name', 'networkId', 'networkCode', 'networkName', 'code', 'dataAmount', 'validity', 'price', 'category', 'categoryLabel', 'categoryOrder', 'description', 'featured', 'sortOrder', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasAll(['name', 'dataAmount', 'validity', 'price', 'category', 'categoryLabel', 'status'])
+        // New records require the selected network ID, code and display name.
+        // Existing code-only records remain editable while they are migrated.
+        && (allowLegacyNetworkFields || data.keys().hasAll(['networkId', 'networkCode', 'networkName']))
+        && (data.keys().hasAny(['networkCode']) || (allowLegacyNetworkFields && data.keys().hasAny(['code'])))
         && data.name is string && data.name.size() > 0 && data.name.size() <= 100
-        && data.networkCode is string
+        && (!data.keys().hasAny(['networkCode']) || data.networkCode is string)
+        && (!data.keys().hasAny(['code']) || data.code is string)
         && (!data.keys().hasAny(['networkId']) || data.networkId is string)
         && (!data.keys().hasAny(['networkName']) || data.networkName is string)
         && data.dataAmount is string && data.validity is string
