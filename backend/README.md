@@ -60,8 +60,10 @@ script fills missing display-order values in `serviceCatalog`, `airtimeNetworks`
 `dataPlans`, `serviceProducts`, `games`, `gamePacks`, and `promotions`.
 For data plans, it resolves legacy `code` / `networkCode` values against
 `airtimeNetworks` and fills missing `networkId`, `networkCode`, and
-`networkName` where a unique code match exists. Existing non-empty values are
-not overwritten.
+`networkName` where a unique code match exists. It also normalizes each plan's
+`category` field to the canonical category key used by the paginated query.
+Existing network references are repaired from a valid `networkId`; ambiguous
+legacy network matches are not guessed.
 
 Only after reviewing the report and taking an appropriate Firestore backup,
 run the explicit write mode:
