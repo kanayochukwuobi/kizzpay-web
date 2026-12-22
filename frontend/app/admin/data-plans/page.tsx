@@ -29,6 +29,9 @@ export default function AdminDataPlansPage() {
   const [checking, setChecking] = useState(true);
   const [networks, setNetworks] = useState<Network[]>([]);
   const [plans, setPlans] = useState<Plan[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [hasMorePlans, setHasMorePlans] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [form, setForm] = useState<PlanForm>(blank);
   const [editing, setEditing] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
@@ -50,10 +53,35 @@ export default function AdminDataPlansPage() {
   }, [user]);
 
   const load = useCallback(async () => {
-    const [networkSnap, planSnap] = await Promise.all([getDocs(collection(db, "airtimeNetworks")), getDocs(collection(db, "dataPlans"))]);
+    const [networkSnap, planPage] = await Promise.all([
+      getDocs(collection(db, "airtimeNetworks")),
+      adminPlanRequest("/", "GET"),
+    ]);
     setNetworks(networkSnap.docs.map((item) => ({ id: item.id, name: item.data().name || "", code: item.data().code || "" })).sort((a,b)=>a.name.localeCompare(b.name)));
-    setPlans(planSnap.docs.map((item) => ({ id: item.id, ...item.data() } as Plan)).sort((a,b)=>a.sortOrder-b.sortOrder));
-  }, []);
+    setPlans(Array.isArray(planPage.plans) ? planPage.plans as Plan[] : []);
+    setNextCursor(typeof planPage.nextCursor === "string" ? planPage.nextCursor : null);
+    setHasMorePlans(planPage.hasMore === true);
+  }, [adminPlanRequest]);
+
+  const loadMorePlans = useCallback(async () => {
+    if (!nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const page = await adminPlanRequest("/?cursor=" + encodeURIComponent(nextCursor), "GET");
+      const incoming = Array.isArray(page.plans) ? page.plans as Plan[] : [];
+      setPlans((current) => {
+        const known = new Set(current.map((plan) => plan.id));
+        return [...current, ...incoming.filter((plan) => !known.has(plan.id))];
+      });
+      setNextCursor(typeof page.nextCursor === "string" ? page.nextCursor : null);
+      setHasMorePlans(page.hasMore === true);
+      setNotice("");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not load more data plans.");
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [adminPlanRequest, nextCursor, loadingMore]);
 
   useEffect(() => {
     let alive = true;
@@ -160,6 +188,7 @@ export default function AdminDataPlansPage() {
             <button type="button" className="kp-admin-edit" onClick={()=>edit(plan)}>Edit</button>
             <button type="button" className="kp-admin-edit" onClick={()=>remove(plan)} aria-label={"Delete "+plan.name}><Trash2 size={16}/></button>
           </article>)}</div>}
+        {hasMorePlans && <div className="kp-admin-form-actions"><button type="button" onClick={loadMorePlans} disabled={loadingMore}>{loadingMore ? "Loading more..." : "Load more plans"}</button></div>}
       </section>
     </div>
   </main>;
