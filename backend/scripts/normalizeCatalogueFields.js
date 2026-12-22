@@ -48,7 +48,7 @@ async function buildNetworkLookups(db) {
       }
     }
   }
-  return { byId, byCode };
+  return { byId, byCode, ambiguousCodes: [...ambiguousCodes].sort() };
 }
 
 async function normalizeCollection(db, collectionName, orderField, lookups) {
@@ -66,6 +66,7 @@ async function normalizeCollection(db, collectionName, orderField, lookups) {
   let missingOrder = 0;
   let normalizedNetworkFields = 0;
   let unresolvedNetworkPlans = 0;
+  const unresolvedPlanIds = [];
   let updatedDocuments = 0;
   let pendingWrites = 0;
   let batch = db.batch();
@@ -92,7 +93,10 @@ async function normalizeCollection(db, collectionName, orderField, lookups) {
         const networkResolution = resolveDataPlanNetworkFields(data, lookups);
         Object.assign(patch, networkResolution.patch);
         if (Object.keys(networkResolution.patch).length) normalizedNetworkFields += 1;
-        if (networkResolution.unresolved) unresolvedNetworkPlans += 1;
+        if (networkResolution.unresolved) {
+          unresolvedNetworkPlans += 1;
+          if (unresolvedPlanIds.length < 100) unresolvedPlanIds.push(document.id);
+        }
       }
 
       if (Object.keys(patch).length) {
@@ -104,7 +108,7 @@ async function normalizeCollection(db, collectionName, orderField, lookups) {
     }
   }
   await flush();
-  return { collection: collectionName, documents, missingOrder, normalizedNetworkFields, unresolvedNetworkPlans, updatedDocuments };
+  return { collection: collectionName, documents, missingOrder, normalizedNetworkFields, unresolvedNetworkPlans, unresolvedPlanIds, updatedDocuments };
 }
 
 async function main() {
@@ -118,6 +122,7 @@ async function main() {
   console.log(JSON.stringify({
     mode: APPLY ? "APPLY" : "DRY RUN",
     pageSize: PAGE_SIZE,
+    duplicateNetworkCodes: lookups.ambiguousCodes,
     summary,
     documentsToUpdate,
   }, null, 2));
