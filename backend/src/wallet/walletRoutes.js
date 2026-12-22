@@ -1,6 +1,5 @@
 import { Router } from "express";
 import { WALLET_TYPES, WALLET_CURRENCIES, createWalletAccountRecord } from "./walletModel.js";
-import { calculateWalletBalance } from "./ledgerModel.js";
 
 const WALLET_DEFINITIONS = Object.freeze([
   { walletType: WALLET_TYPES.SPEND, currency: "NGN" },
@@ -59,7 +58,8 @@ export function createWalletRouter({ requireFirebaseAuth, walletReadStore }) {
   if (typeof requireFirebaseAuth !== "function") {
     throw new TypeError("Wallet routes require Firebase authentication middleware.");
   }
-  if (!walletReadStore || typeof walletReadStore.listOwnerTransactions !== "function"
+  if (!walletReadStore || typeof walletReadStore.getOwnerWalletBalances !== "function"
+    || typeof walletReadStore.listOwnerTransactions !== "function"
     || typeof walletReadStore.listOwnerTransactionsPage !== "function"
     || typeof walletReadStore.getOwnerTransaction !== "function") {
     throw new TypeError("Wallet routes require a wallet read store.");
@@ -71,25 +71,21 @@ export function createWalletRouter({ requireFirebaseAuth, walletReadStore }) {
   router.get("/", async (req, res) => {
     try {
       const ownerUid = req.firebaseUser.uid;
-      const records = await walletReadStore.listOwnerTransactions(ownerUid);
-      const transactions = records
-        .filter((record) => record.ownerUid === ownerUid)
-        .map((record) => record.transaction)
-        .filter(Boolean);
-
+      const balances = await walletReadStore.getOwnerWalletBalances(ownerUid);
       const wallets = WALLET_DEFINITIONS.map(({ walletType, currency }) => {
+        const balance = balances.find((item) => item.walletType === walletType && item.currency === currency);
+        if (!balance) throw new Error("A wallet balance summary is missing.");
         const account = createWalletAccountRecord({ userId: ownerUid, walletType, currency });
-        const balanceMinor = calculateWalletBalance({
-          userId: ownerUid,
-          walletType,
-          currency,
-          transactions,
-        });
-        return { ...account, balanceMinor };
+        return { ...account, balanceMinor: balance.balanceMinor };
       });
 
       return res.set("Cache-Control", "no-store").json({ wallets });
     } catch (error) {
+      if (error.code === "WALLET_BALANCE_MIGRATION_REQUIRED") {
+        return res.status(503).set("Cache-Control", "no-store").json({
+          error: "Wallet balances are being prepared. Please try again later.",
+        });
+      }
       console.error("Wallet summary request failed:", error);
       return res.status(500).json({ error: "Unable to load your wallets right now." });
     }
