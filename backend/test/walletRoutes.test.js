@@ -42,10 +42,6 @@ function makeApp({ uid = "customer-a", records = [], fail = false } = {}) {
         balanceMinor: calculateWalletBalance({ userId: ownerUid, walletType, currency, transactions }),
       }));
     },
-    async listOwnerTransactions(ownerUid) {
-      if (fail) throw new Error("private Firestore detail");
-      return records.filter((record) => record.ownerUid === ownerUid);
-    },
     async listOwnerTransactionsPage(ownerUid, { limit = 50 } = {}) {
       if (fail) throw new Error("private Firestore detail");
       const owned = records.filter((record) => record.ownerUid === ownerUid);
