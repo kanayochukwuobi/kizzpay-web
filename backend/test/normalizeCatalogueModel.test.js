@@ -43,8 +43,19 @@ test("conflicting legacy codes are left unresolved instead of guessing", () => {
   });
 });
 
-test("unknown or ambiguous codes remain unresolved", () => {
+test("unknown codes remain unresolved", () => {
   assert.deepEqual(resolveDataPlanNetworkFields({ networkId: "missing", networkCode: "UNKNOWN" }, lookups), {
+    patch: {}, unresolved: true,
+  });
+});
+
+test("duplicate network codes remain unresolved when the lookup marks them ambiguous", () => {
+  const ambiguousLookups = {
+    byId: lookups.byId,
+    // The migration deliberately removes duplicate codes from byCode.
+    byCode: new Map([["AIRTEL", lookups.byCode.get("AIRTEL")]]),
+  };
+  assert.deepEqual(resolveDataPlanNetworkFields({ networkCode: "DUPLICATE" }, ambiguousLookups), {
     patch: {}, unresolved: true,
   });
 });
