@@ -92,7 +92,7 @@ async function main() {
         status: "blocked",
         version: MIGRATION_VERSION,
         blockedAt: new Date().toISOString(),
-        reason: "Source plans contain unresolved network/category metadata.",
+        reason: "Source plans contain unresolved network/category metadata or invalid customer-visible fields.",
         invalidPlanCount: preview.invalidPlanCount,
         missingNetworkReferenceCount,
         conflictingCategoryCount: report.conflictingCategories.length,
