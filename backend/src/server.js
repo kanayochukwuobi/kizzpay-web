@@ -12,6 +12,7 @@ import { createDataPlanAdminRouter } from "./dataPlanAdminRoutes.js";
 import { createServiceProductPaginationRouter } from "./serviceProductPaginationRoutes.js";
 import { createGamePaginationRouter } from "./gamePaginationRoutes.js";
 import { createPromotionPaginationRouter } from "./promotionPaginationRoutes.js";
+import { createServiceCataloguePaginationRouter } from "./serviceCataloguePaginationRoutes.js";
 import { createFirestoreWalletReadStore } from "./wallet/firestoreWalletReadStore.js";
 import { createWalletRouter } from "./wallet/walletRoutes.js";
 import { createConfiguredPaymentProvider } from "./payments/paymentProviderConfig.js";
@@ -175,6 +176,13 @@ app.use("/api", createGamePaginationRouter({
 }));
 
 app.use("/api", createPromotionPaginationRouter({
+  readCollectionPage: readCatalogueCollectionPage,
+  requireFirebaseAuth,
+  requireAdmin,
+  cursorSecret: process.env.CATALOGUE_CURSOR_SECRET,
+}));
+
+app.use("/api", createServiceCataloguePaginationRouter({
   readCollectionPage: readCatalogueCollectionPage,
   requireFirebaseAuth,
   requireAdmin,
