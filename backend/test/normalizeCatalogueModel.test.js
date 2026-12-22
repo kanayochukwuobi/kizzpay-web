@@ -168,3 +168,19 @@ test("pagination audit bounds per-category conflict tracking for many distinct v
   assert.equal(category.sortOrder, 0);
   assert.equal(audit.networks[0].paginationReadyAfterNormalization, false);
 });
+
+
+test("pagination audit blocks plans missing customer-visible fields or a valid price", async () => {
+  const { buildDataPlanPaginationAudit } = await import("../src/normalizeCatalogueModel.js");
+  const audit = buildDataPlanPaginationAudit({
+    lookups,
+    networks: [lookups.byId.get("mtn-id")],
+    plans: [
+      { id: "incomplete", data: { networkId: "mtn-id", category: "monthly", categoryLabel: "Monthly", categoryOrder: 1, sortOrder: 1, featured: false, price: 0 } },
+    ],
+  });
+  const network = audit.networks[0];
+  assert.deepEqual(network.invalidPlanFields, { name: 1, dataAmount: 1, price: 1 });
+  assert.equal(network.invalidPlanFieldCount, 3);
+  assert.equal(network.paginationReadyAfterNormalization, false);
+});
