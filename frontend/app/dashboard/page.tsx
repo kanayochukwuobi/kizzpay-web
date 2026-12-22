@@ -233,7 +233,7 @@ export default function DashboardPage() {
       try {
         const token = await user!.getIdToken();
         const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
-        const response = await fetch(`${apiBase}/api/wallets/history`, {
+        const response = await fetch(`${apiBase}/api/wallets/history?limit=1`, {
           headers: { Authorization: `Bearer ${token}` },
           cache: "no-store",
         });
