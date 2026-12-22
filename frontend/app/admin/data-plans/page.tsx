@@ -10,7 +10,7 @@ import { useAuth } from "@/components/AuthProvider";
 
 type Network = { id: string; name: string; code: string };
 type PlanStatus = "active" | "disabled";
-type Plan = { id: string; name: string; networkId: string; networkCode: string; networkName: string; dataAmount: string; validity: string; price: number; category: string; categoryLabel?: string; categoryOrder: number; description: string; featured: boolean; sortOrder: number; status: PlanStatus };
+type Plan = { id: string; name: string; networkId: string; networkCode: string; networkName: string; code?: string; dataAmount: string; validity: string; price: number; category: string; categoryLabel?: string; categoryOrder: number; description: string; featured: boolean; sortOrder: number; status: PlanStatus };
 type PlanForm = Omit<Plan, "id"> & { categoryLabel: string };
 const blank: PlanForm = { name: "", networkId: "", networkCode: "", networkName: "", dataAmount: "", validity: "", price: 0, category: "", categoryOrder: 0, categoryLabel: "", description: "", featured: false, sortOrder: 0, status: "active" };
 
@@ -81,8 +81,23 @@ export default function AdminDataPlansPage() {
 
   function edit(plan: Plan) {
     setEditing(plan.id);
-    const { id: _id, ...values } = plan;
-    setForm({ ...blank, ...values, categoryLabel: values.categoryLabel || categoryName(values.category || "") });
+    const { id: _id, code: legacyCode, ...values } = plan;
+    const networkCode = values.networkCode || legacyCode || "";
+    const matchedNetwork = networks.find((network) =>
+      network.id === values.networkId
+      || network.code.toUpperCase() === networkCode.toUpperCase()
+    );
+    setForm({
+      ...blank,
+      ...values,
+      networkId: values.networkId || matchedNetwork?.id || "",
+      networkCode,
+      networkName: values.networkName || matchedNetwork?.name || "",
+      categoryLabel: values.categoryLabel || categoryName(values.category || ""),
+    });
+    setNotice(matchedNetwork
+      ? "Legacy plan loaded. Saving it will attach the current network ID and name."
+      : "Legacy plan loaded. Select its current network before saving to complete the migration.");
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
