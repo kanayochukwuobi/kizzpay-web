@@ -1,7 +1,10 @@
 import "dotenv/config";
 import { FieldPath, getFirestore } from "firebase-admin/firestore";
 import { getFirebaseAdminApp } from "../src/firebaseAdmin.js";
-import { resolveDataPlanNetworkFields } from "../src/normalizeCatalogueModel.js";
+import {
+  buildDataPlanPaginationAudit,
+  resolveDataPlanNetworkFields,
+} from "../src/normalizeCatalogueModel.js";
 
 const PAGE_SIZE = 400;
 const WRITE_BATCH_SIZE = 450;
@@ -129,6 +132,15 @@ async function normalizeCollection(db, collectionName, orderField, lookups) {
 async function main() {
   const db = getFirestore(getFirebaseAdminApp());
   const lookups = await buildNetworkLookups(db);
+  const dataPlanRecords = [];
+  for await (const page of readPages(db, "dataPlans")) {
+    for (const document of page) dataPlanRecords.push({ id: document.id, data: document.data() });
+  }
+  const paginationAudit = buildDataPlanPaginationAudit({
+    plans: dataPlanRecords,
+    networks: [...lookups.byId.values()],
+    lookups,
+  });
   const summary = [];
   for (const [collectionName, orderField] of ORDER_FIELDS) {
     summary.push(await normalizeCollection(db, collectionName, orderField, lookups));
@@ -138,6 +150,7 @@ async function main() {
     mode: APPLY ? "APPLY" : "DRY RUN",
     pageSize: PAGE_SIZE,
     duplicateNetworkCodes: lookups.ambiguousCodes,
+    dataPlanPaginationAudit: paginationAudit,
     summary,
     documentsToUpdate,
   }, null, 2));
