@@ -169,3 +169,10 @@ The administrator manager uses `GET /api/admin/promotions/page`, which requires 
 Promotion pagination requires `CATALOGUE_CURSOR_SECRET` and the two promotion composite indexes in `firestore.indexes.json`. The catalogue normalization script now assigns missing or invalid legacy promotion placements to `dashboard`, preserving the previous customer API's default. Run its dry-run, review the report, take a Firestore backup, and only apply the normalization with explicit project-owner approval before relying on the indexed promotion route.
 
 The older `GET /api/promotions?placement=...` compatibility endpoint remains unbounded for clients not yet migrated. The current web customer and admin screens use the paginated routes. Do not use the legacy endpoint in new clients, and remove it only after all other clients have moved.
+
+
+## Remaining compatibility and reference catalogues
+
+The current web Mobile Data screen and admin plan manager use paginated APIs. The older `GET /api/data-plans?networkId=...` route remains as an unbounded compatibility endpoint for clients not yet migrated. Do not use it in new clients; remove it after any separate mobile client has moved to the customer page API.
+
+The `serviceCatalog` and `airtimeNetworks` collections remain on their simple list endpoints for now. They are curated reference lists (service definitions and network operators), not per-service product inventories; current expected growth is small. Revisit pagination if their record counts or admin loading times show material growth. The product-heavy service catalogue, game packs and promotion records have separate bounded page endpoints.
