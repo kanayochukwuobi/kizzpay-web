@@ -30,6 +30,10 @@ function makeApp({ uid = "customer-a", records = [], fail = false } = {}) {
       if (fail) throw new Error("private Firestore detail");
       return records.filter((record) => record.ownerUid === ownerUid);
     },
+    async listOwnerTransactionsPage(ownerUid, { limit = 50 } = {}) {
+      if (fail) throw new Error("private Firestore detail");
+      return { records: records.filter((record) => record.ownerUid === ownerUid).slice(0, limit), nextCursor: null };
+    },
     async getOwnerTransaction(ownerUid, ledgerId) {
       if (fail) throw new Error("private Firestore detail");
       return records.find((record) => record.ownerUid === ownerUid && record.id === ledgerId) || null;
