@@ -60,3 +60,58 @@ test("duplicate network codes remain unresolved when the migration omits ambiguo
     patch: {}, unresolved: true,
   });
 });
+
+
+test("pagination audit reports per-network counts, categories, and normalizable ordering fields", async () => {
+  const { buildDataPlanPaginationAudit } = await import("../src/normalizeCatalogueModel.js");
+  const audit = buildDataPlanPaginationAudit({
+    lookups,
+    networks: [...lookups.byId.values()],
+    plans: [
+      { id: "p1", data: { networkId: "mtn-id", category: "Daily", categoryOrder: 1, sortOrder: 2, featured: false, price: 100 } },
+      { id: "p2", data: { networkCode: "MTN", category: "Weekly", categoryOrder: 2, featured: true, price: "200" } },
+      { id: "p3", data: { networkId: "airtel-id", category: "Daily", categoryOrder: 1, sortOrder: 1, featured: false, price: 50 } },
+    ],
+  });
+
+  const mtn = audit.networks.find((network) => network.networkId === "mtn-id");
+  const airtel = audit.networks.find((network) => network.networkId === "airtel-id");
+  assert.equal(audit.totalPlans, 3);
+  assert.equal(audit.unresolvedNetworkPlans, 0);
+  assert.equal(mtn.planCount, 2);
+  assert.deepEqual(mtn.categories.map((category) => category.label), ["Daily", "Weekly"]);
+  assert.equal(mtn.invalidOrderFields.sortOrder, 1);
+  assert.equal(mtn.paginationReadyAfterNormalization, true);
+  assert.equal(airtel.planCount, 1);
+  assert.equal(airtel.paginationReadyAfterNormalization, true);
+});
+
+test("pagination audit blocks a network with conflicting category ordering", async () => {
+  const { buildDataPlanPaginationAudit } = await import("../src/normalizeCatalogueModel.js");
+  const audit = buildDataPlanPaginationAudit({
+    lookups,
+    networks: [lookups.byId.get("mtn-id")],
+    plans: [
+      { id: "p1", data: { networkId: "mtn-id", category: "Daily", categoryOrder: 1, sortOrder: 1, featured: false, price: 100 } },
+      { id: "p2", data: { networkId: "mtn-id", category: "Daily", categoryOrder: 3, sortOrder: 2, featured: false, price: 120 } },
+    ],
+  });
+
+  assert.equal(audit.networks[0].categoryOrderConflicts, 1);
+  assert.equal(audit.networks[0].paginationReadyAfterNormalization, false);
+});
+
+test("unattributed unresolved plans prevent any network from being marked ready", async () => {
+  const { buildDataPlanPaginationAudit } = await import("../src/normalizeCatalogueModel.js");
+  const audit = buildDataPlanPaginationAudit({
+    lookups,
+    networks: [...lookups.byId.values()],
+    plans: [
+      { id: "p1", data: { networkId: "missing", networkCode: "UNKNOWN", category: "Daily" } },
+    ],
+  });
+
+  assert.equal(audit.unresolvedNetworkPlans, 1);
+  assert.equal(audit.unattributedUnresolvedNetworkPlans, 1);
+  assert.ok(audit.networks.every((network) => network.paginationReadyAfterNormalization === false));
+});
