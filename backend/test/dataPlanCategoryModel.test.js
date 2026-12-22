@@ -20,9 +20,9 @@ test("normalizes category keys and creates stable network-scoped document IDs", 
 
 test("builds category metadata per network and counts disabled plans too", () => {
   const result = buildDataPlanCategoryMetadata([
-    { id: "p1", data: { networkId: "mtn-id", category: "daily", categoryLabel: "Daily", categoryOrder: 1, status: "active" } },
-    { id: "p2", data: { networkId: "mtn-id", category: "daily", categoryLabel: "Daily", categoryOrder: 1, status: "disabled" } },
-    { id: "p3", data: { networkId: "airtel-id", category: "daily", categoryLabel: "Daily", categoryOrder: 2, status: "active" } },
+    { id: "p1", data: { name: "Plan", dataAmount: "1GB", price: 500, networkId: "mtn-id", category: "daily", categoryLabel: "Daily", categoryOrder: 1, status: "active" } },
+    { id: "p2", data: { name: "Plan", dataAmount: "1GB", price: 500, networkId: "mtn-id", category: "daily", categoryLabel: "Daily", categoryOrder: 1, status: "disabled" } },
+    { id: "p3", data: { name: "Plan", dataAmount: "1GB", price: 500, networkId: "airtel-id", category: "daily", categoryLabel: "Daily", categoryOrder: 2, status: "active" } },
   ]);
 
   assert.equal(result.ready, true);
@@ -36,8 +36,8 @@ test("builds category metadata per network and counts disabled plans too", () =>
 
 test("blocks metadata migration when plans disagree on label or category order", () => {
   const result = buildDataPlanCategoryMetadata([
-    { id: "p1", data: { networkId: "mtn-id", category: "daily", categoryLabel: "Daily", categoryOrder: 1, status: "active" } },
-    { id: "p2", data: { networkId: "mtn-id", category: "daily", categoryLabel: "Every Day", categoryOrder: 2, status: "disabled" } },
+    { id: "p1", data: { name: "Plan", dataAmount: "1GB", price: 500, networkId: "mtn-id", category: "daily", categoryLabel: "Daily", categoryOrder: 1, status: "active" } },
+    { id: "p2", data: { name: "Plan", dataAmount: "1GB", price: 500, networkId: "mtn-id", category: "daily", categoryLabel: "Every Day", categoryOrder: 2, status: "disabled" } },
   ]);
 
   assert.equal(result.ready, false);
@@ -48,8 +48,8 @@ test("blocks metadata migration when plans disagree on label or category order",
 
 test("reports plans that cannot safely contribute to category metadata", () => {
   const result = buildDataPlanCategoryMetadata([
-    { id: "legacy-plan", data: { networkCode: "MTN", category: "daily", categoryLabel: "Daily" } },
-    { id: "bad-order", data: { networkId: "mtn-id", category: "weekly", categoryLabel: "Weekly", categoryOrder: -1 } },
+    { id: "legacy-plan", data: { name: "Plan", dataAmount: "1GB", price: 500, networkCode: "MTN", category: "daily", categoryLabel: "Daily" } },
+    { id: "bad-order", data: { name: "Plan", dataAmount: "1GB", price: 500, networkId: "mtn-id", category: "weekly", categoryLabel: "Weekly", categoryOrder: -1 } },
   ]);
 
   assert.equal(result.ready, false);
@@ -63,9 +63,9 @@ test("reports plans that cannot safely contribute to category metadata", () => {
 test("incremental category aggregation matches the in-memory builder across batches", async () => {
   const { createDataPlanCategoryMetadataAccumulator } = await import("../src/dataPlanCategoryModel.js");
   const plans = [
-    { id: "p1", data: { networkId: "n1", category: "daily", categoryLabel: "Daily", categoryOrder: 1, status: "active" } },
-    { id: "p2", data: { networkId: "n1", category: "daily", categoryLabel: "Daily", categoryOrder: 1, status: "disabled" } },
-    { id: "p3", data: { networkId: "n2", category: "weekly", categoryLabel: "Weekly", categoryOrder: 2, status: "active" } },
+    { id: "p1", data: { name: "Plan", dataAmount: "1GB", price: 500, networkId: "n1", category: "daily", categoryLabel: "Daily", categoryOrder: 1, status: "active" } },
+    { id: "p2", data: { name: "Plan", dataAmount: "1GB", price: 500, networkId: "n1", category: "daily", categoryLabel: "Daily", categoryOrder: 1, status: "disabled" } },
+    { id: "p3", data: { name: "Plan", dataAmount: "1GB", price: 500, networkId: "n2", category: "weekly", categoryLabel: "Weekly", categoryOrder: 2, status: "active" } },
   ];
   const accumulator = createDataPlanCategoryMetadataAccumulator();
   accumulator.add(plans[0]);
@@ -90,9 +90,9 @@ test("bounds invalid-plan diagnostics while preserving the total invalid count",
 test("incremental aggregation flags conflicts without retaining every distinct label or order", async () => {
   const { createDataPlanCategoryMetadataAccumulator } = await import("../src/dataPlanCategoryModel.js");
   const accumulator = createDataPlanCategoryMetadataAccumulator();
-  accumulator.add({ id: "one", data: { networkId: "n1", category: "daily", categoryLabel: "Daily", categoryOrder: 1, status: "active" } });
-  accumulator.add({ id: "two", data: { networkId: "n1", category: "daily", categoryLabel: "Every Day", categoryOrder: 2, status: "active" } });
-  accumulator.add({ id: "three", data: { networkId: "n1", category: "daily", categoryLabel: "Daily", categoryOrder: 1, status: "active" } });
+  accumulator.add({ id: "one", data: { name: "Plan", dataAmount: "1GB", price: 500, networkId: "n1", category: "daily", categoryLabel: "Daily", categoryOrder: 1, status: "active" } });
+  accumulator.add({ id: "two", data: { name: "Plan", dataAmount: "1GB", price: 500, networkId: "n1", category: "daily", categoryLabel: "Every Day", categoryOrder: 2, status: "active" } });
+  accumulator.add({ id: "three", data: { name: "Plan", dataAmount: "1GB", price: 500, networkId: "n1", category: "daily", categoryLabel: "Daily", categoryOrder: 1, status: "active" } });
   const category = accumulator.finish().categories[0];
   assert.equal(category.conflictingLabels, true);
   assert.equal(category.conflictingSortOrder, true);
