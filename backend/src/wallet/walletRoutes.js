@@ -119,6 +119,9 @@ export function createWalletRouter({ requireFirebaseAuth, walletReadStore }) {
         nextCursor: page.nextCursor,
       });
     } catch (error) {
+      if (error instanceof TypeError) {
+        return res.status(400).json({ error: "The transaction history cursor is invalid." });
+      }
       console.error("Unified transaction history request failed:", error);
       return res.status(500).json({ error: "Unable to load your transaction history right now." });
     }
