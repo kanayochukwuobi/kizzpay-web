@@ -43,7 +43,7 @@ export default function AdminServiceProductsPage({ serviceKind }: { serviceKind:
   }catch(error){setNotice(error instanceof Error?error.message:"Could not load more products.")}
   finally{setLoadingMore(false)}
  },[adminRequest,nextCursor,loadingMore]);
- useEffect(()=>{let live=true;async function verify(){if(loading)return;if(!user){router.replace("/admin/login");return;}try{const p=await getDoc(doc(db,"users",user.uid));if(!p.exists()||p.data().role!=="admin"){await signOut(auth);router.replace("/admin/login");return;}if(live){setAuthorized(true);try{await load()}catch(e){console.error(e);setNotice("Could not read product records. Check Firestore permissions.")}}}catch(e){console.error(e);if(live)setNotice("Could not verify admin access.")}finally{if(live)setChecking(false)}}verify();return()=>{live=false}},[user,loading,router,load]);
+ useEffect(()=>{let live=true;async function verify(){if(loading)return;if(!user){router.replace("/admin/login");return;}try{const p=await getDoc(doc(db,"users",user.uid));if(!p.exists()||p.data().role!=="admin"){await signOut(auth);router.replace("/admin/login");return;}if(live){setAuthorized(true);try{await load()}catch(e){console.error(e);setNotice(e instanceof Error ? e.message : "Could not read product records through the admin catalogue API.")}}}catch(e){console.error(e);if(live)setNotice("Could not verify admin access.")}finally{if(live)setChecking(false)}}verify();return()=>{live=false}},[user,loading,router,load]);
  function reset(){setForm({...blank,service:serviceKind});setEditing(null)}
  async function save(e:FormEvent){
   e.preventDefault();setSaving(true);
