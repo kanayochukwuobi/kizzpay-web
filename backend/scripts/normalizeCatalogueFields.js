@@ -2,7 +2,7 @@ import "dotenv/config";
 import { FieldPath, getFirestore } from "firebase-admin/firestore";
 import { getFirebaseAdminApp } from "../src/firebaseAdmin.js";
 import {
-  buildDataPlanPaginationAudit,
+  createDataPlanPaginationAuditAccumulator,
   resolveDataPlanNetworkFields,
 } from "../src/normalizeCatalogueModel.js";
 
@@ -132,15 +132,16 @@ async function normalizeCollection(db, collectionName, orderField, lookups) {
 async function main() {
   const db = getFirestore(getFirebaseAdminApp());
   const lookups = await buildNetworkLookups(db);
-  const dataPlanRecords = [];
-  for await (const page of readPages(db, "dataPlans")) {
-    for (const document of page) dataPlanRecords.push({ id: document.id, data: document.data() });
-  }
-  const paginationAudit = buildDataPlanPaginationAudit({
-    plans: dataPlanRecords,
+  const paginationAuditAccumulator = createDataPlanPaginationAuditAccumulator({
     networks: [...lookups.byId.values()],
     lookups,
   });
+  for await (const page of readPages(db, "dataPlans")) {
+    for (const document of page) {
+      paginationAuditAccumulator.addPlan({ id: document.id, data: document.data() });
+    }
+  }
+  const paginationAudit = paginationAuditAccumulator.finish();
   const summary = [];
   for (const [collectionName, orderField] of ORDER_FIELDS) {
     summary.push(await normalizeCollection(db, collectionName, orderField, lookups));
