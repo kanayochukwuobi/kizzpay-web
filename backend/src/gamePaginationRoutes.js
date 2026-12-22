@@ -1,0 +1,104 @@
+import express from "express";
+import { createDataPlanCursorCodec } from "./dataPlanCursor.js";
+
+const GAME_PAGE_SIZE = 24;
+const PACK_PAGE_SIZE = 24;
+const ADMIN_PAGE_SIZE = 50;
+const GAME_SCOPES = {
+  customerGames: { networkId: "games", category: "active_games" },
+  adminGames: { networkId: "admin_all", category: "admin_games" },
+  adminPacks: { networkId: "admin_all", category: "admin_game_packs" },
+};
+
+function mapGame({ id, data = {} }) {
+  return {
+    id, name: String(data.name || ""), description: String(data.description || ""),
+    imageUrl: String(data.imageUrl || ""), playerIdLabel: String(data.playerIdLabel || "Player ID"),
+    playerIdHint: String(data.playerIdHint || ""), instructions: String(data.instructions || ""),
+    active: data.active === true, sortOrder: Number(data.sortOrder ?? 0),
+  };
+}
+function mapPack({ id, data = {} }) {
+  return {
+    id, gameId: String(data.gameId || ""), name: String(data.name || ""),
+    description: String(data.description || ""), price: Number(data.price || 0),
+    currency: String(data.currency || "NGN"), active: data.active === true,
+    sortOrder: Number(data.sortOrder ?? 0),
+  };
+}
+
+export function createGamePaginationRouter({
+  readCollectionPage, requireFirebaseAuth, requireAdmin, cursorSecret,
+  gamePageSize = GAME_PAGE_SIZE, packPageSize = PACK_PAGE_SIZE, adminPageSize = ADMIN_PAGE_SIZE,
+}) {
+  if (typeof readCollectionPage !== "function" || !requireFirebaseAuth || !requireAdmin) {
+    throw new TypeError("Paginated game catalogue readers and administrator middleware are required.");
+  }
+  if (![gamePageSize, packPageSize, adminPageSize].every((n) => Number.isInteger(n) && n >= 1 && n <= 100)) {
+    throw new TypeError("Game catalogue page sizes must be between 1 and 100.");
+  }
+  const codec = typeof cursorSecret === "string" && Buffer.byteLength(cursorSecret, "utf8") >= 32
+    ? createDataPlanCursorCodec({ secret: cursorSecret }) : null;
+  const router = express.Router();
+
+  async function page(req, res, { collection, scope, filters, orderBy, limit, mapper, extraScope }) {
+    if (!codec) return res.status(503).json({ error: "Game catalogue pagination is not configured." });
+    const token = req.query.cursor === undefined ? "" : String(req.query.cursor);
+    let startAfter = [];
+    if (token) {
+      const decoded = codec.decode(token, scope);
+      if (!decoded.ok) return res.status(400).json({ error: "The page cursor is invalid, expired or belongs to another catalogue. Reload the list." });
+      startAfter = decoded.values;
+    }
+    try {
+      const result = await readCollectionPage(collection, { filters, orderBy, limit, startAfter });
+      const records = result.documents.map(mapper).filter((item) => item.name && item.sortOrder >= 0
+        && Number.isFinite(item.sortOrder) && (collection !== "gamePacks" || (item.price > 0 && item.gameId)));
+      const nextCursor = result.hasMore && result.nextCursor
+        ? codec.encode({ ...scope, values: result.nextCursor }) : null;
+      return res.set("Cache-Control", "no-store").json({
+        [collection === "games" ? "games" : "packs"]: records,
+        hasMore: result.hasMore === true, nextCursor, pageSize: limit,
+        ...(extraScope || {}),
+      });
+    } catch (error) {
+      console.error("Game catalogue page read failed:", error?.message || error);
+      return res.status(503).json({ error: "Game catalogue records are temporarily unavailable." });
+    }
+  }
+
+  router.get("/games/page", (req, res) => page(req, res, {
+    collection: "games", scope: GAME_SCOPES.customerGames,
+    filters: [["active", "==", true]],
+    orderBy: [{ field: "sortOrder", direction: "asc" }, { field: "name", direction: "asc" }, { field: "__name__", direction: "asc" }],
+    limit: gamePageSize, mapper: mapGame,
+  }));
+
+  router.get("/game-packs/page", (req, res) => {
+    const gameId = String(req.query.gameId || "").trim();
+    if (!gameId || gameId.length > 128) return res.status(400).json({ error: "A valid gameId is required." });
+    return page(req, res, {
+      collection: "gamePacks", scope: { networkId: gameId, category: "game_packs" },
+      filters: [["gameId", "==", gameId], ["active", "==", true]],
+      orderBy: [
+        { field: "sortOrder", direction: "asc" }, { field: "price", direction: "asc" },
+        { field: "name", direction: "asc" }, { field: "__name__", direction: "asc" },
+      ],
+      limit: packPageSize, mapper: mapPack,
+    });
+  });
+
+  router.get("/admin/games/page", requireFirebaseAuth, requireAdmin, (req, res) => page(req, res, {
+    collection: "games", scope: GAME_SCOPES.adminGames, filters: [],
+    orderBy: [{ field: "sortOrder", direction: "asc" }, { field: "name", direction: "asc" }, { field: "__name__", direction: "asc" }],
+    limit: adminPageSize, mapper: mapGame,
+  }));
+
+  router.get("/admin/game-packs/page", requireFirebaseAuth, requireAdmin, (req, res) => page(req, res, {
+    collection: "gamePacks", scope: GAME_SCOPES.adminPacks, filters: [],
+    orderBy: [{ field: "sortOrder", direction: "asc" }, { field: "name", direction: "asc" }, { field: "__name__", direction: "asc" }],
+    limit: adminPageSize, mapper: mapPack,
+  }));
+
+  return router;
+}
