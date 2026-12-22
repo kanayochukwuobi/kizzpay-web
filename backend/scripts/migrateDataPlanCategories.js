@@ -77,7 +77,7 @@ async function main() {
       planCount,
       networkCount: networks.size,
       categoryCount: preview.categories.length,
-      invalidPlans: preview.invalidPlans,
+      invalidPlanCount: preview.invalidPlanCount,\n      invalidPlans: preview.invalidPlans,
       missingNetworkReferences,
       missingNetworkReferenceCount,
       conflictingCategories: preview.categories
@@ -92,7 +92,7 @@ async function main() {
         version: MIGRATION_VERSION,
         blockedAt: new Date().toISOString(),
         reason: "Source plans contain unresolved network/category metadata.",
-        invalidPlanCount: preview.invalidPlans.length,
+        invalidPlanCount: preview.invalidPlanCount,
         missingNetworkReferenceCount,
         conflictingCategoryCount: report.conflictingCategories.length,
       });
