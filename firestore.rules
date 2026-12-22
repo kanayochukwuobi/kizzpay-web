@@ -195,12 +195,17 @@ service cloud.firestore {
       allow delete: if isVerifiedAdmin();
     }
 
-    // Mobile data plans.
+    // Mobile data plans are read by administrators in the admin console.
+    // All mutations go through the authenticated backend transaction so the
+    // plan and its network-scoped category counts cannot drift apart.
     match /dataPlans/{planId} {
       allow read: if isVerifiedAdmin();
-      allow create: if isVerifiedAdmin() && validDataPlan(request.resource.data, false);
-      allow update: if isVerifiedAdmin() && validDataPlan(request.resource.data, true);
-      allow delete: if isVerifiedAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // Category metadata is backend-owned and never client-accessible.
+    match /dataPlanCategories/{categoryId} {
+      allow read, create, update, delete: if false;
     }
 
     // Public product details only. Do not store provider secrets here.
