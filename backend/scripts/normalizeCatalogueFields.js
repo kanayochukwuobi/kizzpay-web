@@ -58,7 +58,8 @@ async function normalizeCollection(db, collectionName, orderField, lookups) {
     for (const doc of page) {
       documents += 1;
       const value = doc.data()[orderField];
-      if (Number.isFinite(value) && value >= 0) maximumOrder = Math.max(maximumOrder, value);
+      const numericValue = Number(value);
+      if (Number.isFinite(numericValue) && numericValue >= 0) maximumOrder = Math.max(maximumOrder, numericValue);
     }
   }
 
@@ -83,13 +84,23 @@ async function normalizeCollection(db, collectionName, orderField, lookups) {
       const data = document.data();
       const patch = {};
       const currentOrder = data[orderField];
-      if (!Number.isFinite(currentOrder) || currentOrder < 0) {
+      const numericOrder = Number(currentOrder);
+      if (!Number.isFinite(numericOrder) || numericOrder < 0) {
         nextOrder += 1;
         patch[orderField] = nextOrder;
         missingOrder += 1;
+      } else if (typeof currentOrder !== "number") {
+        // Preserve the API's existing numeric-string interpretation so
+        // Firestore ordering matches the former in-memory sort.
+        patch[orderField] = numericOrder;
       }
 
       if (collectionName === "dataPlans") {
+        // Firestore orderBy excludes documents missing ordered fields. Persist
+        // the same defaults the public API already applies before pagination.
+        if (typeof data.featured !== "boolean") patch.featured = data.featured === true;
+        const numericPrice = Number(data.price || 0);
+        if (Number.isFinite(numericPrice) && typeof data.price !== "number") patch.price = numericPrice;
         const networkResolution = resolveDataPlanNetworkFields(data, lookups);
         Object.assign(patch, networkResolution.patch);
         if (Object.keys(networkResolution.patch).length) normalizedNetworkFields += 1;
