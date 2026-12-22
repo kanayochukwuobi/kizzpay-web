@@ -30,6 +30,10 @@ function makeApp({ uid = "customer-a", records = [], fail = false } = {}) {
       if (fail) throw new Error("private Firestore detail");
       return records.filter((record) => record.ownerUid === ownerUid);
     },
+    async getOwnerTransaction(ownerUid, ledgerId) {
+      if (fail) throw new Error("private Firestore detail");
+      return records.find((record) => record.ownerUid === ownerUid && record.id === ledgerId) || null;
+    },
   };
   app.use("/api/wallets", createWalletRouter({ requireFirebaseAuth: auth, walletReadStore }));
   return app;
