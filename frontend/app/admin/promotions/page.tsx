@@ -99,7 +99,7 @@ export default function AdminPromotionsPage() {
           await loadItems();
         } catch (error) {
           console.error("Admin verified, but promotions could not be loaded:", error);
-          if (!cancelled) setNotice("Your admin access is valid, but promotions could not be loaded. Check the promotions Firestore read rules and select Refresh.");
+          if (!cancelled) setNotice("Your admin access is valid, but the promotion page could not be loaded. Check the admin API, cursor secret and required Firestore index, then select Refresh.");
         }
       } catch (error) {
         console.error("Promotion admin access check failed:", error);
@@ -118,7 +118,7 @@ export default function AdminPromotionsPage() {
       setNotice("Promotion list refreshed.");
     } catch (error) {
       console.error("Could not refresh promotions:", error);
-      setNotice("Could not load promotion records. Check promotions Firestore read permissions and try again.");
+      setNotice("Could not load promotion records. Check the admin API, cursor secret and required Firestore index, then try again.");
     }
   }
 
@@ -217,7 +217,7 @@ export default function AdminPromotionsPage() {
         </section>
 
         <section className="kp-portal-panel kp-portal-promo-list">
-          <div className="kp-portal-panel-heading"><div><h2>Loaded banners <span>{visibleItems.length}</span></h2><p>Review and control every promotion by the customer page where it appears.</p></div><Megaphone size={21} /></div>
+          <div className="kp-portal-panel-heading"><div><h2>Loaded banners <span>{visibleItems.length}</span></h2><p>Review promotions by customer page. Placement filters apply to loaded records; use Load More to browse the rest.</p></div><Megaphone size={21} /></div>
           <div className="kp-portal-promo-filters" role="group" aria-label="Filter promotions by page">
             {([
               ["all", "All pages"],
