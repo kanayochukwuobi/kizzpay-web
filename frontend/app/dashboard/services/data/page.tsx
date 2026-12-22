@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/AuthProvider";
@@ -41,6 +41,8 @@ export default function MobileDataPage() {
   const [loadingCategories, setLoadingCategories] = useState(false);
   const [loadingPlans, setLoadingPlans] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState("");
+  const loadMoreController = useRef<AbortController | null>(null);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [planError, setPlanError] = useState("");
@@ -169,18 +171,28 @@ export default function MobileDataPage() {
       }
     }
     loadFirstPlanPage();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      loadMoreController.current?.abort();
+      loadMoreController.current = null;
+    };
   }, [api, selectedNetwork?.id, selectedNetwork?.status, category]);
 
   async function loadMorePlans() {
     if (!selectedNetwork || !category || !nextCursor || loadingMore) return;
+    const controller = new AbortController();
+    loadMoreController.current = controller;
     setLoadingMore(true);
-    setPlanError("");
+    setLoadMoreError("");
     try {
       const query = new URLSearchParams({ networkId: selectedNetwork.id, category, cursor: nextCursor });
-      const response = await fetch(`${api}/api/data-plans/page?${query.toString()}`, { cache: "no-store" });
+      const response = await fetch(`${api}/api/data-plans/page?${query.toString()}`, {
+        cache: "no-store",
+        signal: controller.signal,
+      });
       if (!response.ok) throw new Error("We couldn't load more plans. Please try again.");
       const data = await response.json();
+      if (controller.signal.aborted) return;
       const nextPage: DataPlan[] = Array.isArray(data.plans) ? data.plans : [];
       setPlans((current) => {
         const seen = new Set(current.map((plan) => plan.id));
@@ -189,8 +201,11 @@ export default function MobileDataPage() {
       setNextCursor(typeof data.nextCursor === "string" ? data.nextCursor : null);
       setHasMore(data.hasMore === true);
     } catch (error) {
-      setPlanError(error instanceof Error ? error.message : "Unable to load more plans.");
+      if (!controller.signal.aborted) {
+        setLoadMoreError(error instanceof Error ? error.message : "Unable to load more plans.");
+      }
     } finally {
+      if (loadMoreController.current === controller) loadMoreController.current = null;
       setLoadingMore(false);
     }
   }
@@ -254,9 +269,10 @@ export default function MobileDataPage() {
                 <b>{plan.dataAmount}</b><span>{plan.name}</span><small>{plan.validity}</small><strong>{formatNaira(plan.price)}</strong>
                 {selectedPlan === plan.id && <i><Check size={13} /></i>}
               </button>)}</div>}
+          {loadMoreError && <p className="kp-data-plan-message error">{loadMoreError}</p>}
           {!loadingCategories && !loadingPlans && !planError && hasMore && (
             <button className="kp-data-load-more" type="button" onClick={loadMorePlans} disabled={loadingMore}>
-              {loadingMore ? "Loading more plans..." : "Load more plans"}
+              {loadingMore ? "Loading more plans..." : loadMoreError ? "Try loading more again" : "Load more plans"}
             </button>
           )}
         </section>
