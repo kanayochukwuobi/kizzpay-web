@@ -1,0 +1,142 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import express from "express";
+import { createServer } from "node:http";
+import { createDataPlanPaginationRouter } from "../src/dataPlanPaginationRoutes.js";
+
+const SECRET = "test-only-catalogue-cursor-secret-32-bytes-minimum";
+
+async function withApi({
+  readCollection = async () => [],
+  readCollectionPage = async () => ({ documents: [], hasMore: false, nextCursor: null }),
+  readDocument = async () => ({ id: "dataPlanCategories", data: { status: "ready", version: 1 } }),
+  cursorSecret = SECRET,
+  pageSize = 2,
+} = {}, run) {
+  const app = express();
+  app.use("/api", createDataPlanPaginationRouter({
+    readCollection, readCollectionPage, readDocument, cursorSecret, pageSize,
+  }));
+  const server = createServer(app);
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  try {
+    await run("http://127.0.0.1:" + address.port);
+  } finally {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+}
+
+test("category endpoint returns only valid categories with active plans in stable order", async () => {
+  let query;
+  await withApi({
+    readCollection: async (...args) => {
+      query = args;
+      return [
+        { id: "n1__monthly", data: { categoryKey: "monthly", label: "Monthly", sortOrder: 2, activePlanCount: 3 } },
+        { id: "n1__weekly", data: { categoryKey: "weekly", label: "Weekly", sortOrder: 1, activePlanCount: 2 } },
+        { id: "n1__empty", data: { categoryKey: "empty", label: "Empty", sortOrder: 0, activePlanCount: 0 } },
+        { id: "n1__invalid", data: { categoryKey: "invalid", label: "Invalid", sortOrder: -1, activePlanCount: 5 } },
+      ];
+    },
+  }, async (base) => {
+    const response = await fetch(base + "/api/data-plan-categories?networkId=n1");
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).categories.map((item) => item.id), ["weekly", "monthly"]);
+    assert.deepEqual(query, ["dataPlanCategories", [["networkId", "==", "n1"]]]);
+  });
+});
+
+test("category endpoint requires migration readiness and a valid network ID", async () => {
+  await withApi({
+    readDocument: async () => ({ data: { status: "running", version: 1 } }),
+  }, async (base) => {
+    assert.equal((await fetch(base + "/api/data-plan-categories?networkId=n1")).status, 503);
+    assert.equal((await fetch(base + "/api/data-plan-categories")).status, 400);
+  });
+});
+
+test("paginated plan endpoint applies network/category/status filters and stable ordering", async () => {
+  let query;
+  await withApi({
+    readCollectionPage: async (...args) => {
+      query = args;
+      return {
+        documents: [{
+          id: "plan-1",
+          data: {
+            networkId: "n1", networkCode: "MTN", networkName: "MTN",
+            name: "1GB", dataAmount: "1GB", validity: "30 days",
+            price: 500, category: "monthly", categoryLabel: "Monthly",
+            featured: true, sortOrder: 1, status: "active",
+          },
+        }],
+        hasMore: false,
+        nextCursor: null,
+      };
+    },
+  }, async (base) => {
+    const response = await fetch(base + "/api/data-plans/page?networkId=n1&category=monthly");
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.deepEqual(body.plans.map((plan) => plan.id), ["plan-1"]);
+    assert.equal(body.hasMore, false);
+    assert.equal(body.nextCursor, null);
+    assert.deepEqual(query, ["dataPlans", {
+      filters: [
+        ["networkId", "==", "n1"],
+        ["category", "==", "monthly"],
+        ["status", "==", "active"],
+      ],
+      orderBy: [
+        { field: "featured", direction: "desc" },
+        { field: "sortOrder", direction: "asc" },
+        { field: "price", direction: "asc" },
+        { field: "__name__", direction: "asc" },
+      ],
+      limit: 2,
+      startAfter: [],
+    }]);
+  });
+});
+
+test("paginated endpoint signs continuation cursor and validates it against request scope", async () => {
+  let lastQuery;
+  await withApi({
+    readCollectionPage: async (_collection, options) => {
+      lastQuery = options;
+      return {
+        documents: [],
+        hasMore: true,
+        nextCursor: [true, 3, 600, "plan-next"],
+      };
+    },
+  }, async (base) => {
+    const first = await fetch(base + "/api/data-plans/page?networkId=n1&category=monthly");
+    const token = (await first.json()).nextCursor;
+    assert.equal(typeof token, "string");
+    const next = await fetch(base + "/api/data-plans/page?networkId=n1&category=monthly&cursor=" + encodeURIComponent(token));
+    assert.equal(next.status, 200);
+    assert.deepEqual(lastQuery.startAfter, [true, 3, 600, "plan-next"]);
+    const mismatch = await fetch(base + "/api/data-plans/page?networkId=n2&category=monthly&cursor=" + encodeURIComponent(token));
+    assert.equal(mismatch.status, 400);
+  });
+});
+
+test("paginated endpoint rejects invalid cursors and missing migration readiness", async () => {
+  await withApi({
+    readDocument: async () => null,
+  }, async (base) => {
+    const invalid = await fetch(base + "/api/data-plans/page?networkId=n1&category=monthly&cursor=bad");
+    assert.equal(invalid.status, 400);
+    const notReady = await fetch(base + "/api/data-plans/page?networkId=n1&category=monthly");
+    assert.equal(notReady.status, 503);
+  });
+});
+
+test("pagination fails closed when cursor signing is not configured", async () => {
+  await withApi({ cursorSecret: "weak" }, async (base) => {
+    assert.equal((await fetch(base + "/api/data-plan-categories?networkId=n1")).status, 503);
+    assert.equal((await fetch(base + "/api/data-plans/page?networkId=n1&category=monthly")).status, 503);
+  });
+});
