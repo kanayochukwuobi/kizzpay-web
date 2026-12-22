@@ -136,6 +136,10 @@ const walletReadStore = {
     const db = getFirestore(getFirebaseAdminApp());
     return createFirestoreWalletReadStore({ db }).listOwnerTransactions(ownerUid);
   },
+  async getOwnerTransaction(ownerUid, ledgerId) {
+    const db = getFirestore(getFirebaseAdminApp());
+    return createFirestoreWalletReadStore({ db }).getOwnerTransaction(ownerUid, ledgerId);
+  },
 };
 app.use("/api/wallets", createWalletRouter({
   requireFirebaseAuth,
