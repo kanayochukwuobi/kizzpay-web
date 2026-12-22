@@ -28,7 +28,8 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
     throw new TypeError("A payment provider is required.");
   }
   if (!paymentStore || typeof paymentStore.create !== "function"
-    || typeof paymentStore.get !== "function" || typeof paymentStore.markCredited !== "function") {
+    || typeof paymentStore.get !== "function" || typeof paymentStore.markCredited !== "function"
+    || typeof paymentStore.markInitializationFailed !== "function") {
     throw new TypeError("A payment store is required.");
   }
   if (!ledgerStore || typeof ledgerStore.post !== "function") {
@@ -57,13 +58,26 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
 
       // Persist the owner-bound payment before returning an initialization result.
       await paymentStore.create(payment);
-      const initialized = await provider.initialize({
-        reference,
-        amountMinor,
-        currency: PAYMENT_CURRENCY,
-        customerUid: payment.ownerUid,
-        customerEmail,
-      });
+      let initialized;
+      try {
+        initialized = await provider.initialize({
+          reference,
+          amountMinor,
+          currency: PAYMENT_CURRENCY,
+          customerUid: payment.ownerUid,
+          customerEmail,
+        });
+      } catch (error) {
+        // Do not leave an initialization that failed at the provider marked as
+        // a usable pending payment. The transition is owner-scoped and retry-safe.
+        try {
+          await paymentStore.markInitializationFailed(reference, payment.ownerUid);
+        } catch {
+          // Preserve the original provider error; a later reconciliation can
+          // inspect any record whose failure transition could not be persisted.
+        }
+        throw error;
+      }
 
       return Object.freeze({
         reference,
