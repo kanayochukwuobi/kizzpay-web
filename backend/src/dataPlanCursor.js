@@ -13,18 +13,28 @@ function sign(value, secret) {
 }
 
 function validCursorValues(values) {
-  return Array.isArray(values)
-    && values.length === 4
-    && typeof values[0] === "boolean"
-    && typeof values[1] === "number"
-    && Number.isFinite(values[1])
-    && values[1] >= 0
-    && typeof values[2] === "number"
-    && Number.isFinite(values[2])
-    && values[2] > 0
-    && typeof values[3] === "string"
-    && values[3].length > 0
-    && values[3].length <= 150;
+  if (!Array.isArray(values)) return false;
+  // Customer catalogue ordering: featured, sortOrder, price, document ID.
+  if (values.length === 4) {
+    return typeof values[0] === "boolean"
+      && typeof values[1] === "number"
+      && Number.isFinite(values[1])
+      && values[1] >= 0
+      && typeof values[2] === "number"
+      && Number.isFinite(values[2])
+      && values[2] > 0
+      && typeof values[3] === "string"
+      && values[3].length > 0
+      && values[3].length <= 150;
+  }
+  // Admin catalogue ordering: sortOrder, document ID.
+  return values.length === 2
+    && typeof values[0] === "number"
+    && Number.isFinite(values[0])
+    && values[0] >= 0
+    && typeof values[1] === "string"
+    && values[1].length > 0
+    && values[1].length <= 150;
 }
 
 export function createDataPlanCursorCodec({
