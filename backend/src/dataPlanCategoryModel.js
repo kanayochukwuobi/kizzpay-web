@@ -42,18 +42,21 @@ export function createDataPlanCategoryMetadataAccumulator({ invalidSampleLimit =
       const networkId = String(data.networkId || "").trim();
       const categoryKey = normalizeDataPlanCategoryKey(data.category);
       const label = String(data.categoryLabel || "").trim();
-      if (!networkId || !categoryKey || !label) {
-        recordInvalid(planId, [
-          ...(!networkId ? ["networkId"] : []),
-          ...(!categoryKey ? ["category"] : []),
-          ...(!label ? ["categoryLabel"] : []),
-        ]);
-        return;
-      }
-
+      const name = String(data.name || "").trim();
+      const dataAmount = String(data.dataAmount || data.volume || "").trim();
+      const price = Number(data.price);
       const order = Number(data.categoryOrder ?? 0);
-      if (!Number.isFinite(order) || order < 0) {
-        recordInvalid(planId, ["validCategoryOrder"]);
+      const missing = [
+        ...(!networkId ? ["networkId"] : []),
+        ...(!categoryKey ? ["category"] : []),
+        ...(!label ? ["categoryLabel"] : []),
+        ...(!name ? ["name"] : []),
+        ...(!dataAmount ? ["dataAmount"] : []),
+        ...(!Number.isFinite(price) || price <= 0 ? ["validPrice"] : []),
+        ...(!Number.isFinite(order) || order < 0 ? ["validCategoryOrder"] : []),
+      ];
+      if (missing.length) {
+        recordInvalid(planId, missing);
         return;
       }
 
