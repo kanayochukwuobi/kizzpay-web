@@ -18,8 +18,8 @@ export default function GamesPage() {
   const { user, loading } = useAuth();
   const router = useRouter();
   const [theme, setTheme] = useState<"light" | "dark">("dark");
-  const [games, setGames] = useState<Game[]>([]);
-  const [packs, setPacks] = useState<Pack[]>([]);
+  const [games, setGames] = useState<Game[]>([]);\n  const [gamesCursor, setGamesCursor] = useState<string | null>(null);\n  const [hasMoreGames, setHasMoreGames] = useState(false);\n  const [loadingMoreGames, setLoadingMoreGames] = useState(false);
+  const [packs, setPacks] = useState<Pack[]>([]);\n  const [packsCursor, setPacksCursor] = useState<string | null>(null);\n  const [hasMorePacks, setHasMorePacks] = useState(false);\n  const [loadingMorePacks, setLoadingMorePacks] = useState(false);
   const [promotions, setPromotions] = useState<Promotion[]>([]);
   const [gameId, setGameId] = useState("");
   const [packId, setPackId] = useState("");
@@ -43,11 +43,11 @@ export default function GamesPage() {
   useEffect(() => {
     let live = true;
     Promise.all([
-      fetch(`${apiBase}/api/games`, { cache: "no-store" }).then((r) => { if (!r.ok) throw new Error("Games could not be loaded"); return r.json(); }),
+      fetch(`${apiBase}/api/games/page`, { cache: "no-store" }).then((r) => { if (!r.ok) throw new Error("Games could not be loaded"); return r.json(); }),
       fetch(`${apiBase}/api/promotions?placement=games`, { cache: "no-store" }).then((r) => r.ok ? r.json() : { promotions: [] }),
     ]).then(([gameData, promoData]) => {
       if (!live) return;
-      setGames(Array.isArray(gameData.games) ? gameData.games : []);
+      setGames(Array.isArray(gameData.games) ? gameData.games : []);\n      setGamesCursor(typeof gameData.nextCursor === "string" ? gameData.nextCursor : null);\n      setHasMoreGames(gameData.hasMore === true);
       setPromotions(Array.isArray(promoData.promotions) ? promoData.promotions : []);
     }).catch((error) => console.error("Games page data could not be loaded:", error)).finally(() => { if (live) setLoadingGames(false); });
     return () => { live = false; };
@@ -58,11 +58,11 @@ export default function GamesPage() {
   }, [user, loading, router]);
 
   useEffect(() => {
-    if (!gameId) { setPacks([]); setPackId(""); return; }
+    if (!gameId) { setPacks([]); setPackId(""); setPacksCursor(null); setHasMorePacks(false); return; }
     let live = true; setLoadingPacks(true); setPackId("");
-    fetch(`${apiBase}/api/game-packs?gameId=${encodeURIComponent(gameId)}`, { cache: "no-store" })
+    fetch(`${apiBase}/api/game-packs/page?gameId=${encodeURIComponent(gameId)}`, { cache: "no-store" })
       .then((r) => { if (!r.ok) throw new Error("Game packs could not be loaded"); return r.json(); })
-      .then((data) => { if (live) setPacks(Array.isArray(data.packs) ? data.packs : []); })
+      .then((data) => { if (live) { setPacks(Array.isArray(data.packs) ? data.packs : []); setPacksCursor(typeof data.nextCursor === "string" ? data.nextCursor : null); setHasMorePacks(data.hasMore === true); } })
       .catch((error) => { console.error(error); if (live) setPacks([]); })
       .finally(() => { if (live) setLoadingPacks(false); });
     return () => { live = false; };
@@ -93,7 +93,7 @@ export default function GamesPage() {
         <section className="kp-games-panel">
           <div className="kp-games-section-title"><span><Gamepad2 size={23} /></span><div><h2>Select Game</h2><p>Search and choose a game</p></div></div>
           <label className="kp-games-search"><Search size={21} /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search game" /></label>
-          {loadingGames ? <p className="kp-games-empty">Loading available games...</p> : filteredGames.length ? <div className="kp-games-grid">{filteredGames.map((game) => <button type="button" key={game.id} className={gameId === game.id ? "selected" : ""} onClick={() => { setGameId(game.id); setPlayerId(""); }}><span className="kp-games-art">{game.imageUrl ? <img src={game.imageUrl} alt="" /> : <Gamepad2 size={34} />}</span><b>{game.name}</b></button>)}</div> : <p className="kp-games-empty">No games are available right now.</p>}
+          {loadingGames ? <p className="kp-games-empty">Loading available games...</p> : filteredGames.length ? <div className="kp-games-grid">{filteredGames.map((game) => <button type="button" key={game.id} className={gameId === game.id ? "selected" : ""} onClick={() => { setGameId(game.id); setPlayerId(""); }}><span className="kp-games-art">{game.imageUrl ? <img src={game.imageUrl} alt="" /> : <Gamepad2 size={34} />}</span><b>{game.name}</b></button>)}</div> : <p className="kp-games-empty">No games are available right now.</p>}{!loadingGames && hasMoreGames && <button type="button" onClick={loadMoreGames} disabled={loadingMoreGames} style={{display:"block",margin:"16px auto 0",padding:"10px 18px",borderRadius:12,border:"1px solid #8da9dc",background:"transparent",color:"inherit",fontWeight:700}}>{loadingMoreGames?"Loading...":"Load more games"}</button>}
         </section>
 
         <section className="kp-games-panel">
@@ -104,7 +104,7 @@ export default function GamesPage() {
 
         <section className="kp-games-panel">
           <div className="kp-games-section-title"><span><Gem size={23} /></span><div><h2>Select Pack</h2><p>{selectedGame ? `Available packs for ${selectedGame.name}` : "Packs appear here"}</p></div></div>
-          {!selectedGame ? <p className="kp-games-empty">Select a game to see its packs</p> : loadingPacks ? <p className="kp-games-empty">Loading packs...</p> : packs.length ? <div className="kp-games-pack-grid">{packs.map((pack) => <button type="button" key={pack.id} className={packId === pack.id ? "selected" : ""} onClick={() => setPackId(pack.id)}><b>{pack.name}</b>{pack.description && <small>{pack.description}</small>}<strong>{money(pack.price, pack.currency)}</strong></button>)}</div> : <p className="kp-games-empty">No packs are currently available for this game.</p>}
+          {!selectedGame ? <p className="kp-games-empty">Select a game to see its packs</p> : loadingPacks ? <p className="kp-games-empty">Loading packs...</p> : packs.length ? <div className="kp-games-pack-grid">{packs.map((pack) => <button type="button" key={pack.id} className={packId === pack.id ? "selected" : ""} onClick={() => setPackId(pack.id)}><b>{pack.name}</b>{pack.description && <small>{pack.description}</small>}<strong>{money(pack.price, pack.currency)}</strong></button>)}</div> : <p className="kp-games-empty">No packs are currently available for this game.</p>}{hasMorePacks && <button type="button" onClick={loadMorePacks} disabled={loadingMorePacks} style={{display:"block",margin:"16px auto 0",padding:"10px 18px",borderRadius:12,border:"1px solid #8da9dc",background:"transparent",color:"inherit",fontWeight:700}}>{loadingMorePacks?"Loading...":"Load more packs"}</button>}
         </section>
 
         <section className="kp-games-panel kp-games-summary">
