@@ -88,6 +88,13 @@ export function createDataPlanAdminRouter({ getDb, requireFirebaseAuth, requireA
         ? null : validatePlan(req.body);
 
       const result = await db.runTransaction(async (transaction) => {
+        const migrationStateRef = db.doc("catalogueMigrationState/dataPlanCategories");
+        const migrationStateSnapshot = await transaction.get(migrationStateRef);
+        const migrationState = migrationStateSnapshot.exists ? migrationStateSnapshot.data() : null;
+        if (migrationState?.status !== "ready" || migrationState?.version !== 1) {
+          throw httpError(503, "Data-plan category metadata is not ready yet. Plan changes are temporarily paused.");
+        }
+
         const currentSnapshot = operation === "create" ? null : await transaction.get(planRef);
         if (operation !== "create" && !currentSnapshot.exists) {
           throw httpError(404, "The data plan was not found.");
