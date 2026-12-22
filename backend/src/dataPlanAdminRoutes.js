@@ -1,5 +1,10 @@
 import express from "express";
 import { dataPlanCategoryDocumentId, normalizeDataPlanCategoryKey } from "./dataPlanCategoryModel.js";
+import { createDataPlanCursorCodec } from "./dataPlanCursor.js";
+
+const ADMIN_PAGE_SIZE = 50;
+const MIGRATION_STATE_PATH = "catalogueMigrationState/dataPlanCategories";
+const ADMIN_CURSOR_SCOPE = { networkId: "__admin_all__", category: "__admin_all__" };
 
 function httpError(status, message) {
   const error = new Error(message);
@@ -69,7 +74,9 @@ function combineDeltas(items) {
   return [...combined.values()];
 }
 
-export function createDataPlanAdminRouter({ getDb, requireFirebaseAuth, requireAdmin }) {
+export function createDataPlanAdminRouter({
+  getDb, requireFirebaseAuth, requireAdmin, readCollectionPage, readDocument, cursorSecret,
+}) {
   if (typeof getDb !== "function" || !requireFirebaseAuth || !requireAdmin) {
     throw new TypeError("Firestore and administrator middleware are required.");
   }
