@@ -109,7 +109,7 @@ test("posts a ledger transaction atomically to the wallet ledger collection", as
   assert.equal(result.status, "posted");
   assert.equal(documents.size, 3);
 
-  const [stored] = documents.values();
+  const stored = documents.get(`walletLedger/${result.ledgerId}`);
   assert.equal(stored.ownerUid, "customer-1");
   assert.equal(stored.idempotencyKey, "purchase-0001");
   assert.equal(stored.postedAt, "SERVER_TIMESTAMP");
