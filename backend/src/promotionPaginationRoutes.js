@@ -55,7 +55,11 @@ export function createPromotionPaginationRouter({
         : [["active", "==", true], ["placement", "in", customerPlacements(placement)]];
       const result = await readCollectionPage("promotions", {
         filters,
-        orderBy: [
+        // Document-ID ordering lets admins locate legacy records missing
+        // display fields so they can repair them.
+        orderBy: admin ? [
+          { field: "__name__", direction: "asc" },
+        ] : [
           { field: "order", direction: "asc" },
           { field: "title", direction: "asc" },
           { field: "__name__", direction: "asc" },
@@ -63,10 +67,10 @@ export function createPromotionPaginationRouter({
         limit: admin ? adminPageSize : customerPageSize,
         startAfter,
       });
-      const promotions = result.documents.map(mapPromotion).filter((item) =>
+      const promotions = result.documents.map(mapPromotion).filter((item) => admin || (
         item.title && Number.isFinite(item.order) && item.order >= 0
-        && (admin || (item.active && customerPlacements(placement).includes(item.placement)))
-      );
+        && item.active && customerPlacements(placement).includes(item.placement)
+      ));
       const nextCursor = result.hasMore && result.nextCursor
         ? codec.encode({ ...scope, values: result.nextCursor }) : null;
       return res.set("Cache-Control", "no-store").json({
