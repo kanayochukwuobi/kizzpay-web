@@ -27,10 +27,7 @@ export function createAirtimeNetworkAdminPaginationRouter({
     try {
       const result = await readCollectionPage("airtimeNetworks", {
         filters: [],
-        orderBy: [
-          { field: "sortOrder", direction: "asc" },
-          { field: "__name__", direction: "asc" },
-        ],
+        orderBy: [{ field: "__name__", direction: "asc" }],
         limit: pageSize,
         startAfter,
       });
