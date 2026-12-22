@@ -14,6 +14,7 @@ import { createGamePaginationRouter } from "./gamePaginationRoutes.js";
 import { createPromotionPaginationRouter } from "./promotionPaginationRoutes.js";
 import { createServiceCataloguePaginationRouter } from "./serviceCataloguePaginationRoutes.js";
 import { createAirtimeNetworkAdminPaginationRouter } from "./airtimeNetworkAdminPaginationRoutes.js";
+import { createAdminOverviewRouter } from "./adminOverviewRoutes.js";
 import { createFirestoreWalletReadStore } from "./wallet/firestoreWalletReadStore.js";
 import { createWalletRouter } from "./wallet/walletRoutes.js";
 import { createConfiguredPaymentProvider } from "./payments/paymentProviderConfig.js";
@@ -94,6 +95,14 @@ async function readCatalogueCollection(collectionName, filters = []) {
 async function readCatalogueCollectionPage(collectionName, options) {
   const db = getFirestore(getFirebaseAdminApp());
   return readFirestoreCollectionPage(db, collectionName, options);
+}
+
+async function countCatalogueDocuments(collectionName, filters = []) {
+  const db = getFirestore(getFirebaseAdminApp());
+  let query = db.collection(collectionName);
+  for (const [field, operator, value] of filters) query = query.where(field, operator, value);
+  const snapshot = await query.count().get();
+  return snapshot.data().count;
 }
 
 async function readCatalogueDocument(documentPath) {
@@ -188,6 +197,12 @@ app.use("/api", createServiceCataloguePaginationRouter({
   requireFirebaseAuth,
   requireAdmin,
   cursorSecret: process.env.CATALOGUE_CURSOR_SECRET,
+}));
+
+app.use("/api", createAdminOverviewRouter({
+  countDocuments: countCatalogueDocuments,
+  requireFirebaseAuth,
+  requireAdmin,
 }));
 
 app.use("/api", createAirtimeNetworkAdminPaginationRouter({
