@@ -80,8 +80,58 @@ export function createDataPlanAdminRouter({
   if (typeof getDb !== "function" || !requireFirebaseAuth || !requireAdmin) {
     throw new TypeError("Firestore and administrator middleware are required.");
   }
+  if (typeof readCollectionPage !== "function" || typeof readDocument !== "function") {
+    throw new TypeError("Paginated admin catalogue readers are required.");
+  }
+  const cursorCodec = typeof cursorSecret === "string" && Buffer.byteLength(cursorSecret, "utf8") >= 32
+    ? createDataPlanCursorCodec({ secret: cursorSecret })
+    : null;
   const router = express.Router();
   router.use(requireFirebaseAuth, requireAdmin);
+
+  router.get("/", async (req, res) => {
+    if (!cursorCodec) {
+      return res.status(503).json({ error: "Admin catalogue pagination is not configured." });
+    }
+    const token = req.query.cursor === undefined ? "" : String(req.query.cursor);
+    let startAfter = [];
+    if (token) {
+      const decoded = cursorCodec.decode(token, ADMIN_CURSOR_SCOPE);
+      if (!decoded.ok) {
+        return res.status(400).json({ error: "The admin page cursor is invalid or expired. Reload the list to continue." });
+      }
+      startAfter = decoded.values;
+    }
+    try {
+      const state = await readDocument(MIGRATION_STATE_PATH);
+      if (state?.data?.status !== "ready" || state.data.version !== 1) {
+        return res.status(503).json({ error: "Data-plan catalogue migration is not ready. The admin list is temporarily unavailable." });
+      }
+      const page = await readCollectionPage("dataPlans", {
+        orderBy: [
+          { field: "sortOrder", direction: "asc" },
+          { field: "__name__", direction: "asc" },
+        ],
+        limit: ADMIN_PAGE_SIZE,
+        startAfter,
+      });
+      const plans = page.documents.map(({ id, data = {} }) => ({
+        id,
+        ...data,
+        dataAmount: String(data.dataAmount || data.volume || ""),
+        status: data.status === "active" ? "active" : "disabled",
+      }));
+      const nextCursor = page.hasMore && page.nextCursor
+        ? cursorCodec.encode({ ...ADMIN_CURSOR_SCOPE, values: page.nextCursor })
+        : null;
+      return res.set("Cache-Control", "no-store").json({
+        plans, hasMore: page.hasMore === true, nextCursor, pageSize: ADMIN_PAGE_SIZE,
+      });
+    } catch (error) {
+      console.error("Admin data plan page read failed:", error?.message || error);
+      return res.status(503).json({ error: "Unable to load data plans right now." });
+    }
+  });
 
   async function mutatePlan(req, res, operation) {
     try {
