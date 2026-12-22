@@ -436,7 +436,18 @@ useEffect(() => {
       const response = await fetch(`${apiBase}/api/services/page?cursor=${encodeURIComponent(serviceCatalogueCursor)}`, { cache: "no-store" });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || "More services could not be loaded.");
-      const incoming = Array.isArray(result.services) ? result.services as QuickService[] : [];
+      const incoming = (Array.isArray(result.services) ? result.services : [])
+        .filter((item: any) => item && typeof item.name === "string" && ["active", "coming_soon", "disabled"].includes(item.status))
+        .map((item: any): QuickService => {
+          const status = item.status as QuickService["status"];
+          const encodedName = encodeURIComponent(item.name);
+          const href = status !== "active"
+            ? `/dashboard/services/unavailable?name=${encodedName}&status=${status}`
+            : item.name === "Airtime" ? "/dashboard/services/airtime"
+            : item.name === "Mobile Data" || item.name === "Data" ? "/dashboard/services/data"
+            : "/dashboard/services";
+          return { id: String(item.id || item.name), name: item.name, icon: quickServiceIconMap[item.icon] || Smartphone, href, status };
+        });
       setQuickServices((current) => {
         const known = new Set(current.map((service) => service.id));
         return [...current, ...incoming.filter((service) => !known.has(service.id))];
