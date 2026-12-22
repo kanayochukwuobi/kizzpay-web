@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { collection, doc, getDoc, getDocs } from "firebase/firestore";
+import { doc, getDoc } from "firebase/firestore";
 import { ArrowLeft, Save, Trash2 } from "lucide-react";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/components/AuthProvider";
@@ -52,16 +52,28 @@ export default function AdminDataPlansPage() {
     return result;
   }, [user]);
 
+  const adminNetworkRequest = useCallback(async () => {
+    if (!user) throw new Error("Your administrator session has expired. Sign in again.");
+    const token = await user.getIdToken();
+    const baseUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+    const response = await fetch(baseUrl + "/api/admin/airtime-networks/page", {
+      headers: { Authorization: "Bearer " + token }, cache: "no-store",
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || "Airtime networks could not be loaded.");
+    return result;
+  }, [user]);
+
   const load = useCallback(async () => {
-    const [networkSnap, planPage] = await Promise.all([
-      getDocs(collection(db, "airtimeNetworks")),
+    const [networkPage, planPage] = await Promise.all([
+      adminNetworkRequest(),
       adminPlanRequest("/", "GET"),
     ]);
-    setNetworks(networkSnap.docs.map((item) => ({ id: item.id, name: item.data().name || "", code: item.data().code || "" })).sort((a,b)=>a.name.localeCompare(b.name)));
+    setNetworks((Array.isArray(networkPage.networks) ? networkPage.networks as Network[] : []).sort((a,b)=>a.name.localeCompare(b.name)));
     setPlans(Array.isArray(planPage.plans) ? planPage.plans as Plan[] : []);
     setNextCursor(typeof planPage.nextCursor === "string" ? planPage.nextCursor : null);
     setHasMorePlans(planPage.hasMore === true);
-  }, [adminPlanRequest]);
+  }, [adminPlanRequest, adminNetworkRequest]);
 
   const loadMorePlans = useCallback(async () => {
     if (!nextCursor || loadingMore) return;
