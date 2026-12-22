@@ -1,3 +1,7 @@
+export function normalizeDataPlanCategoryLabel(value) {
+  return String(value || "").trim().replace(/[_-]+/g, " ").replace(/\\b\\w/g, (letter) => letter.toUpperCase());
+}
+
 export function resolveDataPlanNetworkFields(data, lookups) {
   const existingId = typeof data.networkId === "string" ? data.networkId.trim() : "";
   const existingNetwork = existingId ? lookups.byId.get(existingId) : null;
@@ -107,7 +111,9 @@ export function createDataPlanPaginationAuditAccumulator({ networks, lookups }) 
     }
 
     const rawCategory = typeof plan.data.category === "string" ? plan.data.category.trim() : "";
-    const rawLabel = typeof plan.data.categoryLabel === "string" ? plan.data.categoryLabel.trim() : "";
+    const rawLabel = typeof plan.data.categoryLabel === "string" && plan.data.categoryLabel.trim()
+      ? plan.data.categoryLabel.trim()
+      : normalizeDataPlanCategoryLabel(rawCategory);
     if (!rawCategory || !rawLabel) {
       report.missingCategoryPlans += 1;
       return;
