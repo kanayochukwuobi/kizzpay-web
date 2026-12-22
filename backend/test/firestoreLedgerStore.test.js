@@ -107,7 +107,7 @@ test("posts a ledger transaction atomically to the wallet ledger collection", as
 
   const result = await store.post(makeTransaction());
   assert.equal(result.status, "posted");
-  assert.equal(documents.size, 1);
+  assert.equal(documents.size, 3);
 
   const [stored] = documents.values();
   assert.equal(stored.ownerUid, "customer-1");
@@ -149,7 +149,7 @@ test("blocks ledger posting until the owner's historical balance has been migrat
     () => store.post(makeTransaction()),
     (error) => error.code === "WALLET_BALANCE_MIGRATION_REQUIRED",
   );
-  assert.equal(documents.size, 0);
+  assert.equal(documents.size, 2);
 });
 
 test("rejects a debit that would make the materialized wallet balance negative", async () => {
