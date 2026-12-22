@@ -13,7 +13,7 @@ function mapPlan(document) {
     networkCode: String(data.networkCode || ""),
     networkName: String(data.networkName || ""),
     name: String(data.name || ""),
-    dataAmount: String(data.dataAmount || ""),
+    dataAmount: String(data.dataAmount || data.volume || ""),
     validity: String(data.validity || ""),
     price: Number(data.price),
     category: String(data.category || ""),
@@ -126,7 +126,10 @@ export function createDataPlanPaginationRouter({
         limit: pageSize,
         startAfter,
       });
-      const plans = page.documents.map(mapPlan);
+      const plans = page.documents.map(mapPlan).filter((plan) =>
+        plan.name && plan.category === category && plan.categoryLabel
+        && plan.dataAmount && Number.isFinite(plan.price) && plan.price > 0
+      );
       const nextCursor = page.hasMore && page.nextCursor
         ? cursorCodec.encode({ networkId, category, values: page.nextCursor })
         : null;
