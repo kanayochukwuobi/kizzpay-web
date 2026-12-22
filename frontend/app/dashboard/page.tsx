@@ -106,6 +106,9 @@ export default function DashboardPage() {
   const [activeMobileTab, setActiveMobileTab] = useState("home");
   const [quickServices, setQuickServices] = useState<QuickService[]>(fallbackQuickServices);
   const [serviceCatalogueLoaded, setServiceCatalogueLoaded] = useState(false);
+  const [serviceCatalogueCursor, setServiceCatalogueCursor] = useState<string | null>(null);
+  const [serviceCatalogueHasMore, setServiceCatalogueHasMore] = useState(false);
+  const [loadingMoreServices, setLoadingMoreServices] = useState(false);
   const [preferredServiceNames, setPreferredServiceNames] = useState<string[]>([]);
   const [preferencesLoaded, setPreferencesLoaded] = useState(false);
   const [editingPreferredServices, setEditingPreferredServices] = useState(false);
@@ -116,7 +119,7 @@ export default function DashboardPage() {
     async function loadQuickServices() {
       try {
         const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
-        const response = await fetch(`${apiBase}/api/services`, { cache: "no-store" });
+        const response = await fetch(`${apiBase}/api/services/page`, { cache: "no-store" });
         if (!response.ok) throw new Error("Unable to load service catalogue");
         const data = await response.json();
         const services = (Array.isArray(data.services) ? data.services : [])
@@ -131,7 +134,11 @@ export default function DashboardPage() {
               : "/dashboard/services";
             return { id: String(item.id || item.name), name: item.name, icon: quickServiceIconMap[item.icon] || Smartphone, href, status };
           });
-        if (!cancelled && services.length) setQuickServices(services);
+        if (!cancelled) {
+          if (services.length) setQuickServices(services);
+          setServiceCatalogueCursor(typeof data.nextCursor === "string" ? data.nextCursor : null);
+          setServiceCatalogueHasMore(data.hasMore === true);
+        }
       } catch (error) {
         console.warn("Dashboard services could not be loaded; using fallback shortcuts:", error);
       } finally {
@@ -419,6 +426,28 @@ useEffect(() => {
   function openPreferredServicesEditor() {
     setDraftPreferredServiceNames(normalizeDashboardSelection(preferredServiceNames));
     setEditingPreferredServices(true);
+  }
+
+  async function loadMoreCatalogueServices() {
+    if (!serviceCatalogueCursor || loadingMoreServices) return;
+    setLoadingMoreServices(true);
+    try {
+      const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+      const response = await fetch(`${apiBase}/api/services/page?cursor=${encodeURIComponent(serviceCatalogueCursor)}`, { cache: "no-store" });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || "More services could not be loaded.");
+      const incoming = Array.isArray(result.services) ? result.services as QuickService[] : [];
+      setQuickServices((current) => {
+        const known = new Set(current.map((service) => service.id));
+        return [...current, ...incoming.filter((service) => !known.has(service.id))];
+      });
+      setServiceCatalogueCursor(typeof result.nextCursor === "string" ? result.nextCursor : null);
+      setServiceCatalogueHasMore(result.hasMore === true);
+    } catch (error) {
+      console.error("More dashboard services could not be loaded:", error);
+    } finally {
+      setLoadingMoreServices(false);
+    }
   }
 
   function removeDashboardService(name: string) {
@@ -985,6 +1014,11 @@ useEffect(() => {
                       <p className="kp-preferred-empty">All available services are already in your dashboard.</p>
                     )}
                   </div>
+                  {serviceCatalogueHasMore && (
+                    <button type="button" className="kp-portal-secondary" onClick={loadMoreCatalogueServices} disabled={loadingMoreServices}>
+                      {loadingMoreServices ? "Loading..." : "Load more services"}
+                    </button>
+                  )}
                 </section>
 
                 <footer className="kp-preferred-modal-footer">
