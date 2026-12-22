@@ -1,3 +1,5 @@
+import { buildWalletBalanceDocumentId, buildWalletBalanceMigrationDocumentId } from "./walletBalanceIds.js";
+
 /**
  * Read-only access to a customer's wallet ledger.
  * The UID must come from verified backend authentication, never request input.
@@ -8,6 +10,52 @@ export function createFirestoreWalletReadStore({ db }) {
   }
 
   return Object.freeze({
+    async getOwnerWalletBalances(ownerUid) {
+      if (typeof ownerUid !== "string" || !ownerUid.trim()) {
+        throw new TypeError("A valid wallet owner is required.");
+      }
+      const normalizedOwner = ownerUid.trim();
+      const migrationRef = db.collection("walletBalanceMigrations")
+        .doc(buildWalletBalanceMigrationDocumentId(normalizedOwner));
+      const migration = await migrationRef.get();
+      if (!migration.exists || migration.data()?.status !== "complete"
+        || migration.data()?.version !== 1) {
+        const error = new Error("Wallet balance migration is required before balances can be displayed.");
+        error.code = "WALLET_BALANCE_MIGRATION_REQUIRED";
+        throw error;
+      }
+
+      const definitions = [
+        ["spend", "NGN"],
+        ["savings", "NGN"],
+        ["savings", "USD"],
+        ["savings", "GBP"],
+      ];
+      const snapshots = await Promise.all(definitions.map(([walletType, currency]) =>
+        db.collection("walletAccounts")
+          .doc(buildWalletBalanceDocumentId(normalizedOwner, walletType, currency))
+          .get()
+      ));
+
+      return snapshots.map((snapshot, index) => {
+        const [walletType, currency] = definitions[index];
+        if (!snapshot.exists) {
+          const error = new Error("A migrated wallet balance record is missing.");
+          error.code = "WALLET_BALANCE_SUMMARY_MISSING";
+          throw error;
+        }
+        const data = snapshot.data();
+        if (data.ownerUid !== normalizedOwner || data.walletType !== walletType
+          || data.currency !== currency || !Number.isSafeInteger(data.balanceMinor)
+          || data.balanceMinor < 0) {
+          const error = new Error("A wallet balance record is invalid.");
+          error.code = "WALLET_BALANCE_SUMMARY_INVALID";
+          throw error;
+        }
+        return { walletType, currency, balanceMinor: data.balanceMinor };
+      });
+    },
+
     async listOwnerTransactionsPage(ownerUid, { limit = 50, cursor } = {}) {
       if (typeof ownerUid !== "string" || !ownerUid.trim()) {
         throw new TypeError("A valid wallet owner is required.");
