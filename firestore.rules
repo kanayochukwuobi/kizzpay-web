@@ -176,6 +176,11 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Migration state is trusted backend metadata and is never client-accessible.
+    match /walletBalanceMigrations/{migrationId} {
+      allow read, write: if false;
+    }
+
     // Service catalogue shown to customers.
     match /serviceCatalog/{serviceId} {
       allow read: if isVerifiedAdmin();
