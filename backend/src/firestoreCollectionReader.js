@@ -92,7 +92,7 @@ export async function readFirestoreDocument(db, documentPath) {
     throw new TypeError("A Firestore database instance is required.");
   }
   if (typeof documentPath !== "string"
-    || !/^[A-Za-z][A-Za-z0-9_]*\\/[A-Za-z0-9_-]+$/.test(documentPath)) {
+    || !/^[A-Za-z][A-Za-z0-9_]*\/[A-Za-z0-9_-]+$/.test(documentPath)) {
     throw new TypeError("A valid Firestore document path is required.");
   }
   const snapshot = await db.doc(documentPath).get();
