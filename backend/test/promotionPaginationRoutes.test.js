@@ -62,15 +62,22 @@ test("admin promotion page is bounded and includes inactive campaigns", async ()
   let query;
   await withApi({ readCollectionPage: async (...args) => {
     query = args;
-    return { documents: [{ id: "draft", data: { title: "Draft", active: false, placement: "games", order: 4 } }], hasMore: true, nextCursor: [4, "Draft", "draft"] };
+    return { documents: [
+      { id: "draft", data: { title: "Draft", active: false, placement: "games", order: 4 } },
+      { id: "legacy-broken", data: { active: true } },
+    ], hasMore: true, nextCursor: ["legacy-broken"] };
   } }, async (base) => {
     const response = await fetch(base + "/api/admin/promotions/page");
     const body = await response.json();
     assert.equal(response.status, 200);
     assert.equal(body.promotions[0].active, false);
+    assert.equal(body.promotions.length, 2);
+    assert.equal(body.promotions[1].id, "legacy-broken");
+    assert.equal(body.promotions[1].title, "");
     assert.equal(body.hasMore, true);
     assert.equal(typeof body.nextCursor, "string");
     assert.deepEqual(query[1].filters, []);
+    assert.deepEqual(query[1].orderBy, [{ field: "__name__", direction: "asc" }]);
     assert.equal(query[1].limit, 2);
   });
 });
