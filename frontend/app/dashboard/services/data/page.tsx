@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/AuthProvider";
@@ -10,7 +10,7 @@ import ServiceUnavailable from "../_components/ServiceUnavailable";
 
 type Network = { id: string; name: string; code: string; logoUrl?: string; prefixes: string[]; status: "active" | "coming_soon" | "disabled"; sortOrder: number };
 type DataPlan = { id: string; networkId: string; networkCode: string; networkName: string; name: string; dataAmount: string; validity: string; price: number; category: string; categoryLabel: string; description: string; featured: boolean; sortOrder: number };
-type PlanCategory = { id: string; label: string; sortOrder: number };
+type PlanCategory = { id: string; label: string; sortOrder: number; activePlanCount?: number };
 
 function formatNaira(value: number) {
   return `₦${Number(value || 0).toLocaleString("en-NG")}`;
@@ -38,7 +38,11 @@ export default function MobileDataPage() {
   const [category, setCategory] = useState("");
   const [categories, setCategories] = useState<PlanCategory[]>([]);
   const [selectedPlan, setSelectedPlan] = useState("");
+  const [loadingCategories, setLoadingCategories] = useState(false);
   const [loadingPlans, setLoadingPlans] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [hasMore, setHasMore] = useState(false);
   const [planError, setPlanError] = useState("");
 
   const api = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
@@ -108,25 +112,55 @@ export default function MobileDataPage() {
 
   useEffect(() => {
     let cancelled = false;
-    async function loadPlans() {
+    async function loadCategories() {
       setPlans([]);
       setCategories([]);
       setCategory("");
       setSelectedPlan("");
+      setNextCursor(null);
+      setHasMore(false);
       setPlanError("");
       if (!selectedNetwork || selectedNetwork.status !== "active") return;
-      setLoadingPlans(true);
+      setLoadingCategories(true);
       try {
-        const query = new URLSearchParams({ networkId: selectedNetwork.id, networkCode: selectedNetwork.code });
-        const response = await fetch(`${api}/api/data-plans?${query.toString()}`, { cache: "no-store" });
-        if (!response.ok) throw new Error("We couldn't load plans for this network. Please try again.");
+        const query = new URLSearchParams({ networkId: selectedNetwork.id });
+        const response = await fetch(`${api}/api/data-plan-categories?${query.toString()}`, { cache: "no-store" });
+        if (!response.ok) throw new Error("We couldn't load data categories for this network. Please try again.");
         const data = await response.json();
         if (!cancelled) {
-          const nextPlans: DataPlan[] = Array.isArray(data.plans) ? data.plans : [];
           const nextCategories: PlanCategory[] = Array.isArray(data.categories) ? data.categories : [];
-          setPlans(nextPlans);
           setCategories(nextCategories);
-          setCategory((current) => nextCategories.some((item) => item.id === current) ? current : nextCategories[0]?.id || "");
+          setCategory(nextCategories[0]?.id || "");
+        }
+      } catch (error) {
+        if (!cancelled) setPlanError(error instanceof Error ? error.message : "Unable to load data categories.");
+      } finally {
+        if (!cancelled) setLoadingCategories(false);
+      }
+    }
+    loadCategories();
+    return () => { cancelled = true; };
+  }, [api, selectedNetwork?.id, selectedNetwork?.status]);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadFirstPlanPage() {
+      setPlans([]);
+      setNextCursor(null);
+      setHasMore(false);
+      setSelectedPlan("");
+      if (!selectedNetwork || selectedNetwork.status !== "active" || !category) return;
+      setLoadingPlans(true);
+      setPlanError("");
+      try {
+        const query = new URLSearchParams({ networkId: selectedNetwork.id, category });
+        const response = await fetch(`${api}/api/data-plans/page?${query.toString()}`, { cache: "no-store" });
+        if (!response.ok) throw new Error("We couldn't load plans for this category. Please try again.");
+        const data = await response.json();
+        if (!cancelled) {
+          setPlans(Array.isArray(data.plans) ? data.plans : []);
+          setNextCursor(typeof data.nextCursor === "string" ? data.nextCursor : null);
+          setHasMore(data.hasMore === true);
         }
       } catch (error) {
         if (!cancelled) setPlanError(error instanceof Error ? error.message : "Unable to load data plans.");
@@ -134,11 +168,35 @@ export default function MobileDataPage() {
         if (!cancelled) setLoadingPlans(false);
       }
     }
-    loadPlans();
+    loadFirstPlanPage();
     return () => { cancelled = true; };
-  }, [api, selectedNetwork?.id, selectedNetwork?.code, selectedNetwork?.status]);
+  }, [api, selectedNetwork?.id, selectedNetwork?.status, category]);
 
-  const visiblePlans = useMemo(() => plans.filter((plan) => plan.category === category), [plans, category]);
+  async function loadMorePlans() {
+    if (!selectedNetwork || !category || !nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    setPlanError("");
+    try {
+      const query = new URLSearchParams({ networkId: selectedNetwork.id, category, cursor: nextCursor });
+      const response = await fetch(`${api}/api/data-plans/page?${query.toString()}`, { cache: "no-store" });
+      if (!response.ok) throw new Error("We couldn't load more plans. Please try again.");
+      const data = await response.json();
+      const nextPage: DataPlan[] = Array.isArray(data.plans) ? data.plans : [];
+      setPlans((current) => {
+        const seen = new Set(current.map((plan) => plan.id));
+        return [...current, ...nextPage.filter((plan) => !seen.has(plan.id))];
+      });
+      setNextCursor(typeof data.nextCursor === "string" ? data.nextCursor : null);
+      setHasMore(data.hasMore === true);
+    } catch (error) {
+      setPlanError(error instanceof Error ? error.message : "Unable to load more plans.");
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
+
+  const visiblePlans = plans;
   const activePlan = plans.find((plan) => plan.id === selectedPlan);
 
   if (loading || !user || serviceReady === null) return <main data-theme={theme} className="kp-data-page kp-data-loading">Checking Mobile Data availability...</main>;
@@ -188,7 +246,7 @@ export default function MobileDataPage() {
           </div>
           {!selectedNetwork ? <div className="kp-data-plan-message">Enter your number to identify your network and see its available plans.</div>
             : selectedNetwork.status !== "active" ? <div className="kp-data-plan-message">Data plans are unavailable for this network right now.</div>
-            : loadingPlans ? <div className="kp-data-plan-message">Loading available plans...</div>
+            : loadingCategories || loadingPlans ? <div className="kp-data-plan-message">Loading available plans...</div>
             : planError ? <div className="kp-data-plan-message error">{planError}</div>
             : visiblePlans.length === 0 ? <div className="kp-data-plan-message"><span>No {categories.find((item) => item.id === category)?.label.toLowerCase() || "data"} plans are available for {selectedNetwork.name} yet.</span><small>Plans are managed from the KizzPay admin portal.</small></div>
             : <div className="kp-data-plan-grid">{visiblePlans.map((plan) => <button key={plan.id} type="button" className={`kp-data-plan ${selectedPlan === plan.id ? "selected" : ""}`} onClick={() => setSelectedPlan(plan.id)} aria-pressed={selectedPlan === plan.id}>
@@ -196,6 +254,11 @@ export default function MobileDataPage() {
                 <b>{plan.dataAmount}</b><span>{plan.name}</span><small>{plan.validity}</small><strong>{formatNaira(plan.price)}</strong>
                 {selectedPlan === plan.id && <i><Check size={13} /></i>}
               </button>)}</div>}
+          {!loadingCategories && !loadingPlans && !planError && hasMore && (
+            <button className="kp-data-load-more" type="button" onClick={loadMorePlans} disabled={loadingMore}>
+              {loadingMore ? "Loading more plans..." : "Load more plans"}
+            </button>
+          )}
         </section>
 
         {activePlan && <section className="kp-data-summary"><div><span>Selected plan</span><b>{activePlan.dataAmount} · {activePlan.validity}</b></div><strong>{formatNaira(activePlan.price)}</strong></section>}
