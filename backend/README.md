@@ -189,3 +189,12 @@ The current customer Services page, service search, and administrator Services m
 The service catalogue uses the generic catalogue normalization script to populate missing or non-numeric `sortOrder` values. Review the script's dry-run output and take a Firestore backup before any explicitly approved `--apply` run. The two service-catalogue composite indexes are defined in `firestore.indexes.json`; deploy and wait for them before using the new endpoints.
 
 The legacy `GET /api/services` endpoint remains for older clients. The current web customer and admin screens use the paginated routes. Do not use the legacy endpoint in new clients; remove it only after any separate mobile client has migrated.
+
+
+## Airtime network administration pagination
+
+The admin airtime-network manager now uses `GET /api/admin/airtime-networks/page`, protected by Firebase authentication and administrator authorization. It returns up to 50 records at a time with a signed, expiring document-ID cursor. Document-ID ordering intentionally includes older records that may not yet have a normalized `sortOrder`; the admin screen applies display ordering after loading each page.
+
+The customer `GET /api/airtime-networks` endpoint remains a complete list because it supplies the small operator selector used by the data-plan purchase screen. Keep this collection curated and small; if it becomes a large or frequently changing catalogue, introduce customer pagination and update its selector contract together.
+
+The older `GET /api/data-plans` endpoint remains an unbounded compatibility route. The current web customer screen uses the paginated data-plan endpoints. Keep the compatibility route until the separate mobile client has migrated; do not use it for new web features.
