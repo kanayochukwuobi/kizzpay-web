@@ -70,7 +70,7 @@ export default function AdminServicesPage() {
 
   const loadServices = useCallback(async () => {
     const page = await adminRequest();
-    setServices(Array.isArray(page.services) ? page.services as ServiceRecord[] : []);
+    setServices((Array.isArray(page.services) ? page.services as ServiceRecord[] : []).sort((a: ServiceRecord, b: ServiceRecord) => categories.indexOf(a.category) - categories.indexOf(b.category) || a.sortOrder - b.sortOrder || a.name.localeCompare(b.name)));
     setServicesCursor(typeof page.nextCursor === "string" ? page.nextCursor : null);
     setHasMoreServices(page.hasMore === true);
   }, [adminRequest]);
@@ -83,7 +83,7 @@ export default function AdminServicesPage() {
       const incoming = Array.isArray(page.services) ? page.services as ServiceRecord[] : [];
       setServices((current) => {
         const known = new Set(current.map((item) => item.id));
-        return [...current, ...incoming.filter((item) => !known.has(item.id))];
+        return [...current, ...incoming.filter((item) => !known.has(item.id))].sort((a: ServiceRecord, b: ServiceRecord) => categories.indexOf(a.category) - categories.indexOf(b.category) || a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
       });
       setServicesCursor(typeof page.nextCursor === "string" ? page.nextCursor : null);
       setHasMoreServices(page.hasMore === true);
