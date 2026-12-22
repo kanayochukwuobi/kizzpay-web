@@ -2,7 +2,9 @@ import { FieldValue } from "firebase-admin/firestore";
 import { buildWalletBalanceDocumentId, buildWalletBalanceMigrationDocumentId } from "./walletBalanceIds.js";
 
 /**
- * Read-only access to a customer's wallet ledger.
+ * Reads owner-scoped wallet summaries and ledger history.
+ * A missing owner is initialized only after a transactional check confirms
+ * there is no historical ledger activity or existing summary to overwrite.
  * The UID must come from verified backend authentication, never request input.
  */
 const WALLET_DEFINITIONS = [
