@@ -62,6 +62,36 @@ export function createFirestorePaymentStore({ db, serverTimestamp }) {
       return Object.freeze({ ...snapshot.data() });
     },
 
+    async markInitializationFailed(reference, ownerUid) {
+      if (typeof ownerUid !== "string" || !ownerUid.trim()) {
+        throw new TypeError("A payment owner is required.");
+      }
+      const ref = collection.doc(paymentDocumentId(reference));
+      return db.runTransaction(async (transaction) => {
+        const snapshot = await transaction.get(ref);
+        if (!snapshot.exists || snapshot.data().ownerUid !== ownerUid.trim()) {
+          const error = new Error("Payment was not found.");
+          error.code = "PAYMENT_NOT_FOUND";
+          throw error;
+        }
+        const payment = snapshot.data();
+        if (payment.status === "initialization_failed") {
+          return Object.freeze({ status: "already_failed" });
+        }
+        if (payment.status !== "pending") {
+          const error = new Error("Payment cannot be marked as initialization-failed from its current state.");
+          error.code = "PAYMENT_STATE_CONFLICT";
+          throw error;
+        }
+        transaction.update(ref, {
+          status: "initialization_failed",
+          initializationFailedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        return Object.freeze({ status: "initialization_failed" });
+      });
+    },
+
     async markCredited(reference, ownerUid, ledgerId) {
       if (typeof ownerUid !== "string" || !ownerUid.trim()
         || typeof ledgerId !== "string" || !ledgerId.trim()) {
