@@ -3,6 +3,7 @@ import { FieldPath, getFirestore } from "firebase-admin/firestore";
 import { getFirebaseAdminApp } from "../src/firebaseAdmin.js";
 import {
   createDataPlanPaginationAuditAccumulator,
+  normalizeDataPlanCategoryLabel,
   resolveDataPlanNetworkFields,
 } from "../src/normalizeCatalogueModel.js";
 
@@ -102,6 +103,10 @@ async function normalizeCollection(db, collectionName, orderField, lookups) {
         // Firestore orderBy excludes documents missing ordered fields. Persist
         // the same defaults the public API already applies before pagination.
         if (typeof data.featured !== "boolean") patch.featured = data.featured === true;
+        if (typeof data.categoryLabel !== "string" || !data.categoryLabel.trim()) {
+          const derivedLabel = normalizeDataPlanCategoryLabel(data.category);
+          if (derivedLabel) patch.categoryLabel = derivedLabel;
+        }
         const numericPrice = Number(data.price || 0);
         patch.price = Number.isFinite(numericPrice) && numericPrice > 0 ? numericPrice : 0;
         const numericCategoryOrder = Number(data.categoryOrder ?? 0);
