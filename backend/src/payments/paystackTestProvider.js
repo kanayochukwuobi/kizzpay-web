@@ -95,9 +95,17 @@ export function createPaystackTestProvider({ secretKey, fetchImpl = globalThis.f
         }),
       });
 
+      let checkoutUrl;
+      try {
+        checkoutUrl = new URL(data.authorization_url);
+      } catch {
+        throw providerError();
+      }
       if (data.reference !== reference
-        || typeof data.authorization_url !== "string"
-        || !data.authorization_url.startsWith("https://")) {
+        || checkoutUrl.protocol !== "https:"
+        || checkoutUrl.hostname !== "checkout.paystack.com"
+        || (checkoutUrl.port && checkoutUrl.port !== "443")
+        || checkoutUrl.username || checkoutUrl.password) {
         throw providerError();
       }
 
