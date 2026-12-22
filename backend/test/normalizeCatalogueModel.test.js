@@ -68,8 +68,8 @@ test("pagination audit reports per-network counts, categories, and normalizable 
     lookups,
     networks: [...lookups.byId.values()],
     plans: [
-      { id: "p1", data: { networkId: "mtn-id", category: "Daily", categoryOrder: 1, sortOrder: 2, featured: false, price: 100 } },
-      { id: "p2", data: { networkCode: "MTN", category: "Weekly", categoryOrder: 2, featured: true, price: "200" } },
+      { id: "p1", data: { networkId: "mtn-id", category: "daily", categoryLabel: "Daily", categoryOrder: 1, sortOrder: 2, featured: false, price: 100 } },
+      { id: "p2", data: { networkCode: "MTN", category: "weekly", categoryLabel: "Weekly", categoryOrder: 2, featured: true, price: "200" } },
       { id: "p3", data: { networkId: "airtel-id", category: "Daily", categoryOrder: 1, sortOrder: 1, featured: false, price: 50 } },
     ],
   });
@@ -114,4 +114,23 @@ test("unattributed unresolved plans prevent any network from being marked ready"
   assert.equal(audit.unresolvedNetworkPlans, 1);
   assert.equal(audit.unattributedUnresolvedNetworkPlans, 1);
   assert.ok(audit.networks.every((network) => network.paginationReadyAfterNormalization === false));
+});
+
+
+test("pagination audit preserves category slugs and customer-facing labels separately", async () => {
+  const { buildDataPlanPaginationAudit } = await import("../src/normalizeCatalogueModel.js");
+  const audit = buildDataPlanPaginationAudit({
+    lookups,
+    networks: [lookups.byId.get("mtn-id")],
+    plans: [
+      { id: "p1", data: { networkId: "mtn-id", category: "three_months", categoryLabel: "Three Months", categoryOrder: 1, sortOrder: 1, featured: false, price: 100 } },
+      { id: "p2", data: { networkId: "mtn-id", category: "three_months", categoryLabel: "3 Months", categoryOrder: 1, sortOrder: 2, featured: false, price: 120 } },
+    ],
+  });
+
+  const category = audit.networks[0].categories[0];
+  assert.equal(category.key, "three_months");
+  assert.equal(category.conflictingLabels, true);
+  assert.equal(audit.networks[0].categoryLabelConflicts, 1);
+  assert.equal(audit.networks[0].paginationReadyAfterNormalization, false);
 });
