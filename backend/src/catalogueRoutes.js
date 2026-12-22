@@ -168,15 +168,20 @@ export function createCatalogueRouter({ readCollection, projectId }) {
       }
       let documents;
       if (requestedNetworkId && requestedNetworkCode) {
-        const [byId, byCode] = await Promise.all([
+        const [byId, byNetworkCode, byLegacyCode] = await Promise.all([
           readCollection("dataPlans", [["networkId", "==", requestedNetworkId]]),
           readCollection("dataPlans", [["networkCode", "==", requestedNetworkCode]]),
+          readCollection("dataPlans", [["code", "==", requestedNetworkCode]]),
         ]);
-        documents = [...new Map([...byId, ...byCode].map((item) => [item.id, item])).values()];
+        documents = [...new Map([...byId, ...byNetworkCode, ...byLegacyCode].map((item) => [item.id, item])).values()];
       } else if (requestedNetworkId) {
         documents = await readCollection("dataPlans", [["networkId", "==", requestedNetworkId]]);
       } else {
-        documents = await readCollection("dataPlans", [["networkCode", "==", requestedNetworkCode]]);
+        const [byNetworkCode, byLegacyCode] = await Promise.all([
+          readCollection("dataPlans", [["networkCode", "==", requestedNetworkCode]]),
+          readCollection("dataPlans", [["code", "==", requestedNetworkCode]]),
+        ]);
+        documents = [...new Map([...byNetworkCode, ...byLegacyCode].map((item) => [item.id, item])).values()];
       }
       const plans = documents.map((document) => {
         const fields = document.data || {};
