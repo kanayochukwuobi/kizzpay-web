@@ -284,10 +284,21 @@ app.get("/api/data-plans", async (req, res) => {
     const requestedCategory = String(req.query.category || "").trim().toLowerCase();
     // Keep each Firestore query to one equality field so it uses the built-in
     // single-field index; status/category are safely filtered after retrieval.
-    const filters = [];
-    if (requestedNetworkId) filters.push(["networkId", "==", requestedNetworkId]);
-    else if (requestedNetworkCode) filters.push(["networkCode", "==", requestedNetworkCode]);
-    const documents = await readFirestoreCollection("dataPlans", filters);
+    let documents;
+    if (requestedNetworkId && requestedNetworkCode) {
+      // Support both current networkId records and older networkCode-only records.
+      const [byId, byCode] = await Promise.all([
+        readFirestoreCollection("dataPlans", [["networkId", "==", requestedNetworkId]]),
+        readFirestoreCollection("dataPlans", [["networkCode", "==", requestedNetworkCode]]),
+      ]);
+      documents = [...new Map([...byId, ...byCode].map((item) => [item.id, item])).values()];
+    } else if (requestedNetworkId) {
+      documents = await readFirestoreCollection("dataPlans", [["networkId", "==", requestedNetworkId]]);
+    } else if (requestedNetworkCode) {
+      documents = await readFirestoreCollection("dataPlans", [["networkCode", "==", requestedNetworkCode]]);
+    } else {
+      documents = await readFirestoreCollection("dataPlans");
+    }
     const plans = documents.map((document) => {
       const fields = document.data || {};
       const value = (key) => readFirestoreValue(fields[key]);
