@@ -4,7 +4,7 @@ import { createDataPlanCursorCodec } from "./dataPlanCursor.js";
 
 const ADMIN_PAGE_SIZE = 50;
 const MIGRATION_STATE_PATH = "catalogueMigrationState/dataPlanCategories";
-const ADMIN_CURSOR_SCOPE = { networkId: "__admin_all__", category: "__admin_all__" };
+const ADMIN_CURSOR_SCOPE = { networkId: "admin_all", category: "admin_all" };
 
 function httpError(status, message) {
   const error = new Error(message);
