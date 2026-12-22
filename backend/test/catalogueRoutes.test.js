@@ -53,26 +53,29 @@ test("promotions endpoint applies active query, placement rules and order", asyn
   });
 });
 
-test("data plans require a network and merge current and legacy network matches", async () => {
+test("data plans require a network and merge current, networkCode and legacy code matches", async () => {
   const queries = [];
   await withApi({ readCollection: async (...args) => {
     queries.push(args);
-    if (args[1][0][0] === "networkId") return [{ id: "current", data: { networkId: "n1", networkCode: "MTN", name: "1GB", dataAmount: "1GB", validity: "30 days", price: 500, category: "monthly", categoryLabel: "Monthly", status: "active" } }];
-    return [
+    const field = args[1][0][0];
+    if (field === "networkId") return [{ id: "current", data: { networkId: "n1", networkCode: "MTN", name: "1GB", dataAmount: "1GB", validity: "30 days", price: 500, category: "monthly", categoryLabel: "Monthly", status: "active" } }];
+    if (field === "networkCode") return [
       { id: "current", data: { networkId: "n1", networkCode: "MTN", name: "1GB", dataAmount: "1GB", validity: "30 days", price: 500, category: "monthly", categoryLabel: "Monthly", status: "active" } },
       { id: "legacy", data: { networkCode: "MTN", name: "2GB", dataAmount: "2GB", validity: "30 days", price: 900, category: "monthly", categoryLabel: "Monthly", status: "active" } },
     ];
+    return [{ id: "legacy-code", data: { code: "MTN", name: "3GB", dataAmount: "3GB", validity: "30 days", price: 1200, category: "monthly", categoryLabel: "Monthly", status: "active" } }];
   } }, async (base) => {
     const missing = await fetch(`${base}/api/data-plans`);
     assert.equal(missing.status, 400);
     const response = await fetch(`${base}/api/data-plans?networkId=n1&networkCode=mtn`);
     assert.equal(response.status, 200);
     const body = await response.json();
-    assert.deepEqual(body.plans.map((item) => item.id), ["current", "legacy"]);
+    assert.deepEqual(body.plans.map((item) => item.id), ["current", "legacy", "legacy-code"]);
     assert.equal("status" in body.plans[0], false);
     assert.deepEqual(queries, [
       ["dataPlans", [["networkId", "==", "n1"]]],
       ["dataPlans", [["networkCode", "==", "MTN"]]],
+      ["dataPlans", [["code", "==", "MTN"]]],
     ]);
   });
 });
