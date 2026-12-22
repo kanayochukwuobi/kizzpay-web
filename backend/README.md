@@ -144,3 +144,17 @@ The admin list no longer performs an automatic metadata migration when opened. L
 Two composite indexes are defined for `serviceProducts`: one for customer reads filtered by `service` and `active`, and one for admin reads filtered by `service`. Deploy `firestore.indexes.json` and wait for both indexes to finish building before relying on these endpoints.
 
 The older `GET /api/service-products?service=...` compatibility endpoint remains in the catalogue router for clients not yet migrated. It still performs an unbounded read and must not be used by new clients; remove it only after all other clients (including any separate mobile app) have moved to the paginated endpoint.
+
+
+## Game catalogue pagination
+
+The Games customer page and administrator manager use bounded catalogue reads:
+
+- `GET /api/games/page` returns up to 24 active games, ordered by display order, name and document ID.
+- `GET /api/game-packs/page?gameId=...` returns up to 24 active packs for the selected game, ordered by display order, price, name and document ID.
+- `GET /api/admin/games/page` and `GET /api/admin/game-packs/page` require a verified Firebase session and administrator role; each returns up to 50 records, including inactive records.
+- Continuation cursors are signed, expire after 30 minutes and are bound to the selected game or admin catalogue.
+
+These endpoints require the same protected `CATALOGUE_CURSOR_SECRET` used by the other catalogue pagination routes. Four composite indexes are defined for customer/admin game and game-pack queries in `firestore.indexes.json`; deploy them and wait for index creation before relying on the new endpoints.
+
+The legacy `/api/games` and `/api/game-packs?gameId=...` endpoints remain for older clients and still perform unbounded reads. The current web customer and admin screens have moved to the paginated routes. Do not use the legacy endpoints in new clients, and remove them only after any separate mobile client has migrated.
