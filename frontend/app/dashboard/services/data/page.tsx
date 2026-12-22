@@ -74,12 +74,12 @@ export default function MobileDataPage() {
     async function loadSetup() {
       try {
         const [servicesRes, networksRes] = await Promise.all([
-          fetch(`${api}/api/services`, { cache: "no-store" }),
+          fetch(`${api}/api/services/status?name=Mobile%20Data`, { cache: "no-store" }),
           fetch(`${api}/api/airtime-networks`, { cache: "no-store" }),
         ]);
         if (!servicesRes.ok) throw new Error("Could not verify Mobile Data availability.");
         const servicesData = await servicesRes.json();
-        const service = (servicesData.services || []).find((item: { name: string }) => item.name.toLowerCase() === "mobile data");
+        const service = servicesData.service as { name: string; status: string } | null;
         if (cancelled) return;
         setServiceStatus(service?.status || "disabled");
         setServiceReady(service?.status === "active");
