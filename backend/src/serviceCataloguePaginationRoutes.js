@@ -61,7 +61,7 @@ export function createServiceCataloguePaginationRouter({
         startAfter,
       });
       const services = result.documents.map(mapService).filter((item) =>
-        item.name && CATEGORIES.includes(item.category)
+        item.name
         && (admin || (CATEGORIES.includes(item.category) && ["active", "coming_soon"].includes(item.status)))
         && Number.isFinite(item.sortOrder) && item.sortOrder >= 0
       );
