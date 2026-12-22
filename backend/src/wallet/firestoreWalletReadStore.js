@@ -105,34 +105,6 @@ export function createFirestoreWalletReadStore({ db }) {
       };
     },
 
-    async listOwnerTransactions(ownerUid, { limit } = {}) {
-      if (typeof ownerUid !== "string" || !ownerUid.trim()) {
-        throw new TypeError("A valid wallet owner is required.");
-      }
-
-      let query = db.collection("walletLedger")
-        .where("ownerUid", "==", ownerUid.trim());
-      if (limit !== undefined) {
-        if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
-          throw new TypeError("A transaction page limit between 1 and 100 is required.");
-        }
-        query = query.orderBy("postedAt", "desc").limit(limit);
-      }
-      const snapshot = await query.get();
-
-      return snapshot.docs.map((document) => {
-        const data = document.data();
-        // Treat stored data as untrusted and verify ownership again.
-        if (data.ownerUid !== ownerUid.trim()) return null;
-        return {
-          id: document.id,
-          ownerUid: data.ownerUid,
-          transaction: data.transaction,
-          postedAt: data.postedAt ?? null,
-        };
-      }).filter(Boolean);
-    },
-
     async getOwnerTransaction(ownerUid, ledgerId) {
       if (typeof ownerUid !== "string" || !ownerUid.trim()) {
         throw new TypeError("A valid wallet owner is required.");
