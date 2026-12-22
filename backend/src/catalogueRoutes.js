@@ -192,7 +192,7 @@ export function createCatalogueRouter({ readCollection, projectId }) {
           validity: String(value("validity") || ""),
           price: Number(value("price") || 0),
           category: String(value("category") || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, ""),
-          categoryLabel: String(value("categoryLabel") || value("category") || "").replace(/[_-]+/g, " ").replace(/\\b\\w/g, (letter) => letter.toUpperCase()),
+          categoryLabel: String(value("categoryLabel") || value("category") || "").replace(/[_-]+/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase()),
           categoryOrder: Number(value("categoryOrder") ?? 0),
           description: String(value("description") || ""),
           featured: value("featured") === true,
