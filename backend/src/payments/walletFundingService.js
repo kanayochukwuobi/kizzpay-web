@@ -121,7 +121,9 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
         return Object.freeze({ reference, status: "pending", credited: false });
       }
 
-      const timestamp = now().toISOString();
+      // Use the immutable payment creation timestamp so every verification
+      // retry produces the same ledger fingerprint for this idempotency key.
+      const timestamp = payment.createdAt;
       const ledgerRecord = createLedgerTransaction({
         ownerUid: payment.ownerUid,
         transactionType: "wallet_funding",
