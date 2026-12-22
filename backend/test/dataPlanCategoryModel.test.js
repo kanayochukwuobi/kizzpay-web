@@ -8,6 +8,8 @@ import {
 
 test("normalizes category keys and creates stable network-scoped document IDs", () => {
   assert.equal(normalizeDataPlanCategoryKey(" Three Months / Social "), "three_months_social");
+  assert.equal(normalizeDataPlanCategoryKey("Monthly"), "monthly");
+  assert.equal(normalizeDataPlanCategoryKey("three_months-social"), "three_months_social");
   assert.equal(dataPlanCategoryDocumentId("mtn-id", "three_months"), "mtn-id__three_months");
   assert.notEqual(
     dataPlanCategoryDocumentId("mtn-id", "daily"),
