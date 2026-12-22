@@ -8,6 +8,55 @@ export function createFirestoreWalletReadStore({ db }) {
   }
 
   return Object.freeze({
+    async listOwnerTransactionsPage(ownerUid, { limit = 50, cursor } = {}) {
+      if (typeof ownerUid !== "string" || !ownerUid.trim()) {
+        throw new TypeError("A valid wallet owner is required.");
+      }
+      if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+        throw new TypeError("A transaction page limit between 1 and 100 is required.");
+      }
+
+      let query = db.collection("walletLedger")
+        .where("ownerUid", "==", ownerUid.trim())
+        .orderBy("postedAt", "desc");
+
+      if (cursor !== undefined && cursor !== null && cursor !== "") {
+        if (typeof cursor !== "string" || !/^[A-Za-z0-9_-]{1,256}$/.test(cursor)) {
+          throw new TypeError("A valid transaction cursor is required.");
+        }
+        const cursorId = Buffer.from(cursor, "base64url").toString("utf8");
+        if (!cursorId || Buffer.from(cursorId, "utf8").toString("base64url") !== cursor) {
+          throw new TypeError("A valid transaction cursor is required.");
+        }
+        const cursorSnapshot = await db.collection("walletLedger").doc(cursorId).get();
+        if (!cursorSnapshot.exists || cursorSnapshot.data()?.ownerUid !== ownerUid.trim()) {
+          throw new TypeError("The transaction cursor is invalid for this account.");
+        }
+        query = query.startAfter(cursorSnapshot);
+      }
+
+      const snapshot = await query.limit(limit + 1).get();
+      const hasMore = snapshot.docs.length > limit;
+      const pageDocs = hasMore ? snapshot.docs.slice(0, limit) : snapshot.docs;
+      const records = pageDocs.map((document) => {
+        const data = document.data();
+        if (data.ownerUid !== ownerUid.trim()) return null;
+        return {
+          id: document.id,
+          ownerUid: data.ownerUid,
+          transaction: data.transaction,
+          postedAt: data.postedAt ?? null,
+        };
+      }).filter(Boolean);
+
+      return {
+        records,
+        nextCursor: hasMore && pageDocs.length
+          ? Buffer.from(pageDocs[pageDocs.length - 1].id, "utf8").toString("base64url")
+          : null,
+      };
+    },
+
     async listOwnerTransactions(ownerUid, { limit } = {}) {
       if (typeof ownerUid !== "string" || !ownerUid.trim()) {
         throw new TypeError("A valid wallet owner is required.");
