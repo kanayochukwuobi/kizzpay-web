@@ -14,15 +14,28 @@ function sign(value, secret) {
 
 function validCursorValues(values) {
   if (!Array.isArray(values)) return false;
-  // Customer catalogue ordering: featured, sortOrder, price, document ID.
-  if (values.length === 4) {
-    return typeof values[0] === "boolean"
-      && typeof values[1] === "number"
+  // Customer data-plan ordering: featured, sortOrder, price, document ID.
+  if (values.length === 4 && typeof values[0] === "boolean") {
+    return typeof values[1] === "number"
       && Number.isFinite(values[1])
       && values[1] >= 0
       && typeof values[2] === "number"
       && Number.isFinite(values[2])
       && values[2] > 0
+      && typeof values[3] === "string"
+      && values[3].length > 0
+      && values[3].length <= 150;
+  }
+  // Game pack ordering: sortOrder, price, name, document ID.
+  if (values.length === 4) {
+    return typeof values[0] === "number"
+      && Number.isFinite(values[0])
+      && values[0] >= 0
+      && typeof values[1] === "number"
+      && Number.isFinite(values[1])
+      && values[1] > 0
+      && typeof values[2] === "string"
+      && values[2].length <= 150
       && typeof values[3] === "string"
       && values[3].length > 0
       && values[3].length <= 150;
@@ -36,13 +49,24 @@ function validCursorValues(values) {
       && values[1].length > 0
       && values[1].length <= 150;
   }
-  // Service products: sortOrder, name, document ID.
+  // Service products or games: sortOrder, name, document ID.
+  if (values.length === 3 && typeof values[1] === "string") {
+    return typeof values[0] === "number"
+      && Number.isFinite(values[0])
+      && values[0] >= 0
+      && values[1].length <= 150
+      && typeof values[2] === "string"
+      && values[2].length > 0
+      && values[2].length <= 150;
+  }
+  // Game packs with legacy missing name fields still have a bounded cursor.
   return values.length === 3
     && typeof values[0] === "number"
     && Number.isFinite(values[0])
     && values[0] >= 0
-    && typeof values[1] === "string"
-    && values[1].length <= 150
+    && typeof values[1] === "number"
+    && Number.isFinite(values[1])
+    && values[1] > 0
     && typeof values[2] === "string"
     && values[2].length > 0
     && values[2].length <= 150;
