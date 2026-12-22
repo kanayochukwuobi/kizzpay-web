@@ -3,6 +3,7 @@ import { FieldPath, getFirestore } from "firebase-admin/firestore";
 import { getFirebaseAdminApp } from "../src/firebaseAdmin.js";
 
 const PAGE_SIZE = 400;
+const WRITE_BATCH_SIZE = 450;
 const APPLY = process.argv.includes("--apply");
 const ORDER_FIELDS = [
   ["serviceCatalog", "sortOrder"],
@@ -14,56 +15,60 @@ const ORDER_FIELDS = [
   ["promotions", "order"],
 ];
 
-async function readAll(db, collectionName) {
-  const records = [];
-  let query = db.collection(collectionName)
-    .orderBy(FieldPath.documentId())
-    .limit(PAGE_SIZE);
+async function* readPages(db, collectionName) {
+  let cursor = null;
   while (true) {
+    let query = db.collection(collectionName).orderBy(FieldPath.documentId()).limit(PAGE_SIZE);
+    if (cursor) query = query.startAfter(cursor);
     const page = await query.get();
-    records.push(...page.docs);
-    if (page.docs.length < PAGE_SIZE) break;
-    query = db.collection(collectionName)
-      .orderBy(FieldPath.documentId())
-      .startAfter(page.docs[page.docs.length - 1].id)
-      .limit(PAGE_SIZE);
+    if (!page.docs.length) return;
+    yield page.docs;
+    if (page.docs.length < PAGE_SIZE) return;
+    cursor = page.docs[page.docs.length - 1];
   }
-  return records;
 }
 
-function buildNetworkLookups(networks) {
+async function buildNetworkLookups(db) {
   const byId = new Map();
   const byCode = new Map();
-  for (const doc of networks) {
-    const data = doc.data();
-    const network = { id: doc.id, name: String(data.name || ""), code: String(data.code || "").trim().toUpperCase() };
-    byId.set(doc.id, network);
-    if (network.code && !byCode.has(network.code)) byCode.set(network.code, network);
+  for await (const page of readPages(db, "airtimeNetworks")) {
+    for (const doc of page) {
+      const data = doc.data();
+      const network = { id: doc.id, name: String(data.name || ""), code: String(data.code || "").trim().toUpperCase() };
+      byId.set(doc.id, network);
+      if (network.code && !byCode.has(network.code)) byCode.set(network.code, network);
+    }
   }
   return { byId, byCode };
 }
 
-async function main() {
-  const db = getFirestore(getFirebaseAdminApp());
-  const networks = await readAll(db, "airtimeNetworks");
-  const lookups = buildNetworkLookups(networks);
-  const plans = await readAll(db, "dataPlans");
-  const updates = [];
-  const summary = [];
-
-  for (const [collectionName, orderField] of ORDER_FIELDS) {
-    const documents = collectionName === "dataPlans"
-      ? plans
-      : await readAll(db, collectionName);
-    let nextOrder = documents.reduce((max, doc) => {
+async function normalizeCollection(db, collectionName, orderField, lookups) {
+  let maximumOrder = 0;
+  let documents = 0;
+  for await (const page of readPages(db, collectionName)) {
+    for (const doc of page) {
+      documents += 1;
       const value = doc.data()[orderField];
-      return Number.isFinite(value) && value >= 0 ? Math.max(max, value) : max;
-    }, 0);
-    let missingOrder = 0;
-    let normalizedNetworkFields = 0;
-    let unresolvedNetworkPlans = 0;
+      if (Number.isFinite(value) && value >= 0) maximumOrder = Math.max(maximumOrder, value);
+    }
+  }
 
-    for (const document of documents) {
+  let nextOrder = maximumOrder;
+  let missingOrder = 0;
+  let normalizedNetworkFields = 0;
+  let unresolvedNetworkPlans = 0;
+  let pendingWrites = 0;
+  let batch = db.batch();
+
+  async function flush() {
+    if (!pendingWrites) return;
+    if (APPLY) await batch.commit();
+    batch = db.batch();
+    pendingWrites = 0;
+  }
+
+  for await (const page of readPages(db, collectionName)) {
+    for (const document of page) {
       const data = document.data();
       const patch = {};
       const currentOrder = data[orderField];
@@ -82,7 +87,7 @@ async function main() {
           if (!existingId) patch.networkId = matched.id;
           if (!data.networkCode && matched.code) patch.networkCode = matched.code;
           if (!data.networkName && matched.name) patch.networkName = matched.name;
-          if (Object.keys(patch).some((key) => ["networkId", "networkCode", "networkName"].includes(key))) {
+          if (["networkId", "networkCode", "networkName"].some((key) => key in patch)) {
             normalizedNetworkFields += 1;
           }
         } else if (!existingId || !data.networkCode || !data.networkName) {
@@ -90,31 +95,37 @@ async function main() {
         }
       }
 
-      if (Object.keys(patch).length) updates.push({ ref: document.ref, patch });
+      if (Object.keys(patch).length) {
+        pendingWrites += 1;
+        if (APPLY) batch.update(document.ref, patch);
+        if (pendingWrites >= WRITE_BATCH_SIZE) await flush();
+      }
     }
-    summary.push({ collection: collectionName, documents: documents.length, missingOrder, normalizedNetworkFields, unresolvedNetworkPlans });
   }
+  await flush();
+  return { collection: collectionName, documents, missingOrder, normalizedNetworkFields, unresolvedNetworkPlans };
+}
 
+async function main() {
+  const db = getFirestore(getFirebaseAdminApp());
+  const lookups = await buildNetworkLookups(db);
+  const summary = [];
+  for (const [collectionName, orderField] of ORDER_FIELDS) {
+    summary.push(await normalizeCollection(db, collectionName, orderField, lookups));
+  }
+  const documentsToUpdate = summary.reduce((total, item) =>
+    total + item.missingOrder + item.normalizedNetworkFields, 0);
   console.log(JSON.stringify({
     mode: APPLY ? "APPLY" : "DRY RUN",
     pageSize: PAGE_SIZE,
     summary,
-    documentsToUpdate: updates.length,
+    documentsToUpdate,
   }, null, 2));
-
   if (!APPLY) {
-    console.log("No data was changed. Review this report, then rerun with --apply to write the missing fields.");
-    return;
+    console.log("No data was changed. Review unresolved network plans and take a Firestore backup before rerunning with --apply.");
+  } else {
+    console.log("Catalogue normalization completed.");
   }
-
-  for (let index = 0; index < updates.length; index += 450) {
-    const batch = db.batch();
-    for (const update of updates.slice(index, index + 450)) {
-      batch.update(update.ref, update.patch);
-    }
-    await batch.commit();
-  }
-  console.log(`Catalogue normalization completed: ${updates.length} documents updated.`);
 }
 
 main().catch((error) => {
