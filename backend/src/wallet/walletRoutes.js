@@ -147,7 +147,8 @@ export function createWalletRouter({ requireFirebaseAuth, walletReadStore }) {
 
     try {
       const ownerUid = req.firebaseUser.uid;
-      const page = await walletReadStore.listOwnerTransactionsPage(ownerUid, { limit: 100 });
+      const cursor = req.query.cursor === undefined ? undefined : String(req.query.cursor);
+      const page = await walletReadStore.listOwnerTransactionsPage(ownerUid, { limit: 100, cursor });
       const transactions = page.records
         .filter((record) => record.ownerUid === ownerUid)
         .map((record) => safeTransactionSummary(record, walletType, currency))
