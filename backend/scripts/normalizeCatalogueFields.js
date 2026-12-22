@@ -100,7 +100,11 @@ async function normalizeCollection(db, collectionName, orderField, lookups) {
         // the same defaults the public API already applies before pagination.
         if (typeof data.featured !== "boolean") patch.featured = data.featured === true;
         const numericPrice = Number(data.price || 0);
-        if (Number.isFinite(numericPrice) && typeof data.price !== "number") patch.price = numericPrice;
+        patch.price = Number.isFinite(numericPrice) && numericPrice > 0 ? numericPrice : 0;
+        const numericCategoryOrder = Number(data.categoryOrder ?? 0);
+        patch.categoryOrder = Number.isFinite(numericCategoryOrder) && numericCategoryOrder >= 0
+          ? numericCategoryOrder
+          : 0;
         const networkResolution = resolveDataPlanNetworkFields(data, lookups);
         Object.assign(patch, networkResolution.patch);
         if (Object.keys(networkResolution.patch).length) normalizedNetworkFields += 1;
