@@ -5,7 +5,8 @@ import helmet from "helmet";
 import { requireAdmin, requireFirebaseAuth } from "./authMiddleware.js";
 import { getFirestore } from "firebase-admin/firestore";
 import { getFirebaseAdminApp } from "./firebaseAdmin.js";
-import { readFirestoreCollection } from "./firestoreCollectionReader.js";
+import { readFirestoreCollection, readFirestoreCollectionPage, readFirestoreDocument } from "./firestoreCollectionReader.js";
+import { createDataPlanPaginationRouter } from "./dataPlanPaginationRoutes.js";
 import { createCatalogueRouter } from "./catalogueRoutes.js";
 import { createDataPlanAdminRouter } from "./dataPlanAdminRoutes.js";
 import { createFirestoreWalletReadStore } from "./wallet/firestoreWalletReadStore.js";
@@ -85,6 +86,16 @@ async function readCatalogueCollection(collectionName, filters = []) {
   return readFirestoreCollection(db, collectionName, filters);
 }
 
+async function readCatalogueCollectionPage(collectionName, options) {
+  const db = getFirestore(getFirebaseAdminApp());
+  return readFirestoreCollectionPage(db, collectionName, options);
+}
+
+async function readCatalogueDocument(documentPath) {
+  const db = getFirestore(getFirebaseAdminApp());
+  return readFirestoreDocument(db, documentPath);
+}
+
 // Wallet availability is controlled by administrators. Missing settings default
 // to locked so unfinished wallet functionality is never exposed accidentally.
 app.get("/api/platform/features", async (_req, res) => {
@@ -127,6 +138,13 @@ app.get("/api/health", (_req, res) => {
 app.use("/api", createCatalogueRouter({
   projectId: FIREBASE_PROJECT_ID,
   readCollection: readCatalogueCollection,
+}));
+
+app.use("/api", createDataPlanPaginationRouter({
+  readCollection: readCatalogueCollection,
+  readCollectionPage: readCatalogueCollectionPage,
+  readDocument: readCatalogueDocument,
+  cursorSecret: process.env.CATALOGUE_CURSOR_SECRET,
 }));
 
 app.use("/api/admin/data-plans", createDataPlanAdminRouter({
