@@ -44,3 +44,34 @@ New accounts with no ledger history are initialized to four zero-balance summari
 - Deploy Firestore rules and indexes through the Firebase CLI after reviewing the target project.
 - The migration script requires trusted Firebase Admin credentials. Never commit service-account JSON files or paste credentials into chat.
 - The backfill has not been run against a live Firestore project as part of this source change. It must be run and checked in the target environment before wallet balances are enabled.
+
+## Catalogue field normalization
+
+Before enabling cursor pagination on the public catalogue, legacy records need the
+fields used by stable ordering and network filtering. The normalization script is
+read-only by default:
+
+```bash
+npm run catalogue:normalize
+```
+
+Review the dry-run report, especially unresolved data-plan network matches. The
+script fills missing display-order values in `serviceCatalog`, `airtimeNetworks`,
+`dataPlans`, `serviceProducts`, `games`, `gamePacks`, and `promotions`.
+For data plans, it resolves legacy `code` / `networkCode` values against
+`airtimeNetworks` and fills missing `networkId`, `networkCode`, and
+`networkName` where a unique code match exists. Existing non-empty values are
+not overwritten.
+
+Only after reviewing the report and taking an appropriate Firestore backup,
+run the explicit write mode:
+
+```bash
+npm run catalogue:normalize -- --apply
+```
+
+The migration uses paged document-ID reads and batches writes below Firestore's
+500-write batch limit. It does not delete records or alter existing display-order
+values. Unresolved plans are reported for manual review and are not assigned a
+guessed network. Run this with trusted Firebase Admin credentials in the intended
+environment; never commit credentials or share them in chat.
