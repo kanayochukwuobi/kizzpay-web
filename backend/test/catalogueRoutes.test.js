@@ -190,3 +190,18 @@ test("data-plan category order is aggregated independently of featured plan orde
     ]);
   });
 });
+
+
+test("data plans use document ID as the final stable ordering tie-breaker", async () => {
+  const plans = [
+    { id: "plan-c", data: { networkId: "n1", networkCode: "MTN", name: "Plan C", dataAmount: "1GB", validity: "30 days", price: 500, category: "monthly", categoryLabel: "Monthly", categoryOrder: 1, featured: false, sortOrder: 1, status: "active" } },
+    { id: "plan-a", data: { networkId: "n1", networkCode: "MTN", name: "Plan A", dataAmount: "1GB", validity: "30 days", price: 500, category: "monthly", categoryLabel: "Monthly", categoryOrder: 1, featured: false, sortOrder: 1, status: "active" } },
+    { id: "plan-b", data: { networkId: "n1", networkCode: "MTN", name: "Plan B", dataAmount: "1GB", validity: "30 days", price: 500, category: "monthly", categoryLabel: "Monthly", categoryOrder: 1, featured: false, sortOrder: 1, status: "active" } },
+  ];
+  await withApi({ readCollection: async () => plans }, async (base) => {
+    const response = await fetch(`${base}/api/data-plans?networkId=n1&networkCode=MTN`);
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.deepEqual(body.plans.map((item) => item.id), ["plan-a", "plan-b", "plan-c"]);
+  });
+});
