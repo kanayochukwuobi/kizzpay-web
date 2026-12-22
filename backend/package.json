@@ -7,7 +7,8 @@
     "dev": "node --watch src/server.js",
     "start": "node src/server.js",
     "test": "node --test",
-    "wallet:backfill-balances": "node scripts/backfillWalletBalances.js"
+    "wallet:backfill-balances": "node scripts/backfillWalletBalances.js",
+    "catalogue:normalize": "node scripts/normalizeCatalogueFields.js"
   },
   "dependencies": {
     "cors": "^2.8.5",
