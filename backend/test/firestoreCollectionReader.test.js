@@ -118,3 +118,29 @@ test("rejects unsafe pagination parameters before querying Firestore", async () 
   }), /cursor values/);
   assert.deepEqual(calls, []);
 });
+
+
+test("reads only a valid trusted Firestore document path", async () => {
+  const calls = [];
+  const db = {
+    doc(path) {
+      calls.push(path);
+      return {
+        async get() {
+          return {
+            exists: true,
+            id: "dataPlanCategories",
+            data: () => ({ status: "ready", version: 1 }),
+          };
+        },
+      };
+    },
+  };
+  const { readFirestoreDocument } = await import("../src/firestoreCollectionReader.js");
+  assert.deepEqual(await readFirestoreDocument(db, "catalogueMigrationState/dataPlanCategories"), {
+    id: "dataPlanCategories",
+    data: { status: "ready", version: 1 },
+  });
+  await assert.rejects(readFirestoreDocument(db, "catalogueMigrationState/dataPlanCategories/extra"), /valid Firestore document path/);
+  assert.deepEqual(calls, ["catalogueMigrationState/dataPlanCategories"]);
+});
