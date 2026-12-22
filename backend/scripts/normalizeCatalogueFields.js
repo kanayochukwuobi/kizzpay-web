@@ -100,6 +100,13 @@ async function normalizeCollection(db, collectionName, orderField, lookups) {
         patch[orderField] = numericOrder;
       }
 
+      if (collectionName === "promotions"
+        && !["dashboard", "more_services", "airtime", "games", "gift_cards", "foreign_numbers", "cable_tv", "electricity", "both"].includes(data.placement)) {
+        // The legacy customer API treated a missing placement as dashboard.
+        // Persist that default so the indexed placement query retains the same behaviour.
+        patch.placement = "dashboard";
+      }
+
       if (collectionName === "dataPlans") {
         // The page query filters on the canonical category key. Normalize the
         // source field itself, not only the metadata document ID.
