@@ -1,7 +1,7 @@
 import "dotenv/config";
 import { FieldPath, getFirestore } from "firebase-admin/firestore";
 import { getFirebaseAdminApp } from "../src/firebaseAdmin.js";
-import { buildDataPlanCategoryMetadata } from "../src/dataPlanCategoryModel.js";
+import { createDataPlanCategoryMetadataAccumulator } from "../src/dataPlanCategoryModel.js";
 
 const PAGE_SIZE = 400;
 const WRITE_BATCH_SIZE = 400;
@@ -53,27 +53,36 @@ async function main() {
       for (const document of page) networks.set(document.id, document.data());
     }
 
-    const plans = [];
+    const accumulator = createDataPlanCategoryMetadataAccumulator();
+    let planCount = 0;
+    let missingNetworkReferenceCount = 0;
+    const missingNetworkReferences = [];
     for await (const page of readPages(db, "dataPlans")) {
-      for (const document of page) plans.push({ id: document.id, data: document.data() });
+      for (const document of page) {
+        const data = document.data();
+        planCount += 1;
+        accumulator.add({ id: document.id, data });
+        const networkId = String(data.networkId || "").trim();
+        if (!networks.has(networkId)) {
+          missingNetworkReferenceCount += 1;
+          if (missingNetworkReferences.length < 100) missingNetworkReferences.push(document.id);
+        }
+      }
     }
 
-    const preview = buildDataPlanCategoryMetadata(plans);
-    const missingNetworks = plans
-      .filter((plan) => !networks.has(String(plan.data.networkId || "").trim()))
-      .map((plan) => plan.id);
+    const preview = accumulator.finish();
     const report = {
       mode: APPLY ? "APPLY" : "DRY RUN",
       migrationVersion: MIGRATION_VERSION,
-      planCount: plans.length,
+      planCount,
       networkCount: networks.size,
       categoryCount: preview.categories.length,
       invalidPlans: preview.invalidPlans,
-      missingNetworkReferences: missingNetworks.slice(0, 100),
-      missingNetworkReferenceCount: missingNetworks.length,
+      missingNetworkReferences,
+      missingNetworkReferenceCount,
       conflictingCategories: preview.categories
         .filter((category) => category.conflictingLabels || category.conflictingSortOrder),
-      ready: preview.ready && missingNetworks.length === 0,
+      ready: preview.ready && missingNetworkReferenceCount === 0,
     };
     console.log(JSON.stringify(report, null, 2));
 
@@ -84,7 +93,7 @@ async function main() {
         blockedAt: new Date().toISOString(),
         reason: "Source plans contain unresolved network/category metadata.",
         invalidPlanCount: preview.invalidPlans.length,
-        missingNetworkReferenceCount: missingNetworks.length,
+        missingNetworkReferenceCount,
         conflictingCategoryCount: report.conflictingCategories.length,
       });
       process.exitCode = 2;
@@ -124,7 +133,7 @@ async function main() {
     await setMigrationState(stateRef, {
       status: "ready",
       version: MIGRATION_VERSION,
-      planCount: plans.length,
+      planCount,
       categoryCount: preview.categories.length,
       completedAt: new Date().toISOString(),
       reason: null,
