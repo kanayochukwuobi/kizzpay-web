@@ -56,6 +56,30 @@ export function createCatalogueRouter({ readCollection, projectId }) {
     }
   });
 
+  router.get("/services/status", async (req, res) => {
+    if (!projectId) return res.status(503).json({ error: "Service catalogue is not configured." });
+    const requestedName = String(req.query.name || "").trim();
+    if (!["Airtime", "Mobile Data"].includes(requestedName)) {
+      return res.status(400).json({ error: "A supported service name is required." });
+    }
+    try {
+      const documents = await readCollection("serviceCatalog", [["name", "==", requestedName]]);
+      const matches = documents.filter(({ data = {} }) => String(data.name || "") === requestedName);
+      if (matches.length > 1) return res.status(409).json({ error: "The service catalogue contains duplicate entries for this service." });
+      const document = matches[0];
+      const status = document ? String(document.data.status || "coming_soon") : "disabled";
+      if (!["active", "coming_soon", "disabled"].includes(status)) {
+        return res.status(503).json({ error: "The service status is invalid. Contact an administrator." });
+      }
+      return res.set("Cache-Control", "no-store").json({
+        service: document ? { id: document.id, name: requestedName, status } : null,
+      });
+    } catch (error) {
+      console.error("Service status endpoint error:", error?.message || error);
+      return res.status(503).json({ error: "Service availability is temporarily unavailable." });
+    }
+  });
+
   router.get("/services", async (_req, res) => {
     if (!projectId) return res.status(503).json({ error: "Service catalogue is not configured." });
     try {
