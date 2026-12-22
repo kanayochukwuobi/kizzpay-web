@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, updateDoc } from "firebase/firestore";
+import { addDoc, collection, deleteDoc, doc, getDoc, serverTimestamp, updateDoc } from "firebase/firestore";
 import { signOut } from "firebase/auth";
 import { ArrowLeft, Megaphone, Save, ShieldCheck, X, RefreshCw, Trash2, ChevronDown, Check } from "lucide-react";
 import { auth, db } from "@/lib/firebase";
@@ -36,20 +36,49 @@ export default function AdminPromotionsPage() {
   const [notice, setNotice] = useState("");
   const [placementFilter, setPlacementFilter] = useState<"all" | PromotionPlacement>("all");
   const [placementOpen, setPlacementOpen] = useState(false);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  const adminRequest = useCallback(async (cursor?: string) => {
+    if (!user) throw new Error("Your administrator session has expired. Sign in again.");
+    const token = await user.getIdToken();
+    const base = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+    const query = cursor ? "?cursor=" + encodeURIComponent(cursor) : "";
+    const response = await fetch(base + "/api/admin/promotions/page" + query, {
+      headers: { Authorization: "Bearer " + token }, cache: "no-store",
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || "Promotion records could not be loaded.");
+    return result;
+  }, [user]);
 
   const loadItems = useCallback(async () => {
-    const snapshot = await getDocs(collection(db, "promotions"));
-    setItems(snapshot.docs.map((item) => {
-      const data = item.data();
-      return {
-        id: item.id,
-        ...data,
-        placement: data.placement || "dashboard",
-        order: Number(data.order || 0),
-        active: Boolean(data.active),
-      } as Promotion;
-    }).sort((a, b) => a.order - b.order));
-  }, []);
+    const page = await adminRequest();
+    setItems(Array.isArray(page.promotions) ? page.promotions as Promotion[] : []);
+    setNextCursor(typeof page.nextCursor === "string" ? page.nextCursor : null);
+    setHasMore(page.hasMore === true);
+  }, [adminRequest]);
+
+  const loadMoreItems = useCallback(async () => {
+    if (!nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const page = await adminRequest(nextCursor);
+      const incoming = Array.isArray(page.promotions) ? page.promotions as Promotion[] : [];
+      setItems((current) => {
+        const known = new Set(current.map((item) => item.id));
+        return [...current, ...incoming.filter((item) => !known.has(item.id))];
+      });
+      setNextCursor(typeof page.nextCursor === "string" ? page.nextCursor : null);
+      setHasMore(page.hasMore === true);
+      setNotice("");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not load more promotions.");
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [adminRequest, nextCursor, loadingMore]);
 
   useEffect(() => {
     let cancelled = false;
@@ -148,17 +177,7 @@ export default function AdminPromotionsPage() {
   const visibleItems = items.filter((item) =>
     placementFilter === "all" || item.placement === placementFilter || (item.placement === "both" && ["dashboard", "more_services", "airtime"].includes(placementFilter))
   );
-  const placementCounts = {
-    all: items.length,
-    dashboard: items.filter((item) => item.placement === "dashboard" || item.placement === "both").length,
-    more_services: items.filter((item) => item.placement === "more_services" || item.placement === "both").length,
-    airtime: items.filter((item) => item.placement === "airtime" || item.placement === "both").length,
-    games: items.filter((item) => item.placement === "games").length,
-    gift_cards: items.filter((item) => item.placement === "gift_cards").length,
-    foreign_numbers: items.filter((item) => item.placement === "foreign_numbers").length,
-    cable_tv: items.filter((item) => item.placement === "cable_tv").length,
-    electricity: items.filter((item) => item.placement === "electricity").length,
-  };
+
 
   return (
     <main className="kp-portal-subpage">
@@ -198,7 +217,7 @@ export default function AdminPromotionsPage() {
         </section>
 
         <section className="kp-portal-panel kp-portal-promo-list">
-          <div className="kp-portal-panel-heading"><div><h2>Saved banners <span>{visibleItems.length}</span></h2><p>Review and control every promotion by the customer page where it appears.</p></div><Megaphone size={21} /></div>
+          <div className="kp-portal-panel-heading"><div><h2>Loaded banners <span>{visibleItems.length}</span></h2><p>Review and control every promotion by the customer page where it appears.</p></div><Megaphone size={21} /></div>
           <div className="kp-portal-promo-filters" role="group" aria-label="Filter promotions by page">
             {([
               ["all", "All pages"],
@@ -212,7 +231,7 @@ export default function AdminPromotionsPage() {
               ["electricity", "Electricity"],
             ] as const).map(([key, label]) => (
               <button key={key} type="button" className={placementFilter === key ? "active" : ""} onClick={() => setPlacementFilter(key)}>
-                {label}<span>{placementCounts[key]}</span>
+                {label}
               </button>
             ))}
           </div>
@@ -227,6 +246,7 @@ export default function AdminPromotionsPage() {
               <button type="button" className="kp-portal-edit" onClick={() => deletePromotion(item)} aria-label={`Delete ${item.title}`} title="Delete promotion"><Trash2 size={16} /></button>
             </article>
           ))}
+          {hasMore && <div className="kp-portal-form-actions"><button type="button" onClick={loadMoreItems} disabled={loadingMore}>{loadingMore ? "Loading..." : "Load more promotions"}</button></div>}
         </section>
         <p className="kp-portal-footnote">Use images you own or are licensed to use. Ensure destination links are legitimate KizzPay pages before publishing.</p>
       </div>
