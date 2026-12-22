@@ -93,7 +93,7 @@ test("service products require an allowed service and return only active public 
     assert.equal(response.status, 200);
     assert.equal(body.products.length, 1);
     assert.equal("metadata" in body.products[0], false);
-    assert.deepEqual(queries, [["serviceProducts", [["service", "==", "gift_cards"]]]);
+    assert.deepEqual(queries, [["serviceProducts", [["service", "==", "gift_cards"]]]]);
   });
 });
 
@@ -111,6 +111,44 @@ test("game packs require gameId and are scoped to that game", async () => {
     const response = await fetch(`${base}/api/game-packs?gameId=g1`);
     assert.deepEqual((await response.json()).packs.map((item) => item.id), ["valid"]);
     assert.deepEqual(query, ["gamePacks", [["gameId", "==", "g1"]]]);
+  });
+});
+
+
+test("games endpoint returns only active games and maps player instructions", async () => {
+  let query;
+  await withApi({ readCollection: async (...args) => {
+    query = args;
+    return [
+      { id: "live", data: { name: "Game", active: true, playerIdLabel: "Player ID" } },
+      { id: "hidden", data: { name: "Hidden", active: false } },
+    ];
+  } }, async (base) => {
+    const response = await fetch(`${base}/api/games`);
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.deepEqual(body.games.map((item) => item.id), ["live"]);
+    assert.equal(body.games[0].playerIdLabel, "Player ID");
+    assert.deepEqual(query, ["games", [["active", "==", true]]]);
+  });
+});
+
+test("airtime networks endpoint maps status and prefixes", async () => {
+  let query;
+  await withApi({ readCollection: async (...args) => {
+    query = args;
+    return [
+      { id: "mtn", data: { name: "MTN", code: "MTN", active: true, prefixes: ["0803"] } },
+      { id: "inactive", data: { name: "Inactive", code: "X", status: "disabled" } },
+    ];
+  } }, async (base) => {
+    const response = await fetch(`${base}/api/airtime-networks`);
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.networks.length, 2);
+    assert.equal(body.networks[0].active, true);
+    assert.deepEqual(body.networks[0].prefixes, ["0803"]);
+    assert.deepEqual(query, ["airtimeNetworks"]);
   });
 });
 
