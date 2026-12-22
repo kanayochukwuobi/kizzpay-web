@@ -61,7 +61,7 @@ script fills missing display-order values in `serviceCatalog`, `airtimeNetworks`
 For data plans, it resolves legacy `code` / `networkCode` values against
 `airtimeNetworks` and fills missing `networkId`, `networkCode`, and
 `networkName` where a unique code match exists. It also normalizes each plan's
-`category` field to the canonical category key used by the paginated query.
+`category` field to the canonical category key used by the paginated query and copies a legacy `volume` value into `dataAmount` when needed.
 Existing network references are repaired from a valid `networkId`; ambiguous
 legacy network matches are not guessed.
 
