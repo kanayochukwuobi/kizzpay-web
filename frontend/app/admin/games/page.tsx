@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, updateDoc } from "firebase/firestore";
+import { addDoc, collection, deleteDoc, doc, getDoc, serverTimestamp, updateDoc } from "firebase/firestore";
 import { signOut } from "firebase/auth";
 import { ArrowLeft, Gamepad2, Plus, Save, ShieldCheck, Trash2, X } from "lucide-react";
 import { auth, db } from "@/lib/firebase";
@@ -20,13 +20,42 @@ export default function AdminGamesPage() {
   const [games,setGames]=useState<Game[]>([]); const [packs,setPacks]=useState<Pack[]>([]);
   const [gameForm,setGameForm]=useState(emptyGame); const [packForm,setPackForm]=useState(emptyPack);
   const [gameEdit,setGameEdit]=useState<string|null>(null); const [packEdit,setPackEdit]=useState<string|null>(null);
-  const [notice,setNotice]=useState(""); const [saving,setSaving]=useState(false);
+  const [notice,setNotice]=useState(""); const [saving,setSaving]=useState(false); const [gamesCursor,setGamesCursor]=useState<string|null>(null); const [packsCursor,setPacksCursor]=useState<string|null>(null); const [hasMoreGames,setHasMoreGames]=useState(false); const [hasMorePacks,setHasMorePacks]=useState(false); const [loadingMoreGames,setLoadingMoreGames]=useState(false); const [loadingMorePacks,setLoadingMorePacks]=useState(false);
 
+  const adminRequest=useCallback(async(path:string,cursor?:string)=>{
+    if(!user)throw new Error("Your administrator session has expired. Sign in again.");
+    const token=await user.getIdToken();const query=cursor?"?cursor="+encodeURIComponent(cursor):"";
+    const base=process.env.NEXT_PUBLIC_API_URL||"http://localhost:5000";
+    const response=await fetch(base+path+query,{headers:{Authorization:"Bearer "+token},cache:"no-store"});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(result.error||"Game catalogue could not be loaded.");
+    return result;
+  },[user]);
   const load=useCallback(async()=>{
-    const [gs,ps]=await Promise.all([getDocs(collection(db,"games")),getDocs(collection(db,"gamePacks"))]);
-    setGames(gs.docs.map(d=>({id:d.id,...d.data()} as Game)).sort((a,b)=>a.sortOrder-b.sortOrder));
-    setPacks(ps.docs.map(d=>({id:d.id,...d.data()} as Pack)).sort((a,b)=>a.sortOrder-b.sortOrder));
-  },[]);
+    const [gamePage,packPage]=await Promise.all([
+      adminRequest("/api/admin/games/page"),
+      adminRequest("/api/admin/game-packs/page"),
+    ]);
+    setGames(Array.isArray(gamePage.games)?gamePage.games as Game[]:[]);
+    setPacks(Array.isArray(packPage.packs)?packPage.packs as Pack[]:[]);
+    setGamesCursor(typeof gamePage.nextCursor==="string"?gamePage.nextCursor:null);
+    setPacksCursor(typeof packPage.nextCursor==="string"?packPage.nextCursor:null);
+    setHasMoreGames(gamePage.hasMore===true);setHasMorePacks(packPage.hasMore===true);
+  },[adminRequest]);
+  const loadMoreGames=useCallback(async()=>{
+    if(!gamesCursor||loadingMoreGames)return;setLoadingMoreGames(true);
+    try{const page=await adminRequest("/api/admin/games/page",gamesCursor);const incoming=Array.isArray(page.games)?page.games as Game[]:[];
+      setGames(current=>{const known=new Set(current.map(x=>x.id));return [...current,...incoming.filter(x=>!known.has(x.id))]});
+      setGamesCursor(typeof page.nextCursor==="string"?page.nextCursor:null);setHasMoreGames(page.hasMore===true);
+    }catch(error){setNotice(error instanceof Error?error.message:"Could not load more games.");}finally{setLoadingMoreGames(false);}
+  },[adminRequest,gamesCursor,loadingMoreGames]);
+  const loadMorePacks=useCallback(async()=>{
+    if(!packsCursor||loadingMorePacks)return;setLoadingMorePacks(true);
+    try{const page=await adminRequest("/api/admin/game-packs/page",packsCursor);const incoming=Array.isArray(page.packs)?page.packs as Pack[]:[];
+      setPacks(current=>{const known=new Set(current.map(x=>x.id));return [...current,...incoming.filter(x=>!known.has(x.id))]});
+      setPacksCursor(typeof page.nextCursor==="string"?page.nextCursor:null);setHasMorePacks(page.hasMore===true);
+    }catch(error){setNotice(error instanceof Error?error.message:"Could not load more packs.");}finally{setLoadingMorePacks(false);}
+  },[adminRequest,packsCursor,loadingMorePacks]);
   useEffect(()=>{let live=true;async function verify(){if(loading)return;if(!user){router.replace("/admin/login");return;}try{const profile=await getDoc(doc(db,"users",user.uid));if(!profile.exists()||profile.data().role!=="admin"){await signOut(auth);router.replace("/admin/login");return;}if(live){setAuthorized(true);await load();}}catch(e){console.error(e);if(live)setNotice("Could not load game management data. Check Firestore permissions.");}finally{if(live)setChecking(false);}}verify();return()=>{live=false;};},[user,loading,router,load]);
 
   async function saveGame(e:FormEvent){e.preventDefault();setSaving(true);try{const payload={...gameForm,name:gameForm.name.trim(),updatedAt:serverTimestamp()};if(gameEdit)await updateDoc(doc(db,"games",gameEdit),payload);else await addDoc(collection(db,"games"),{...payload,createdAt:serverTimestamp()});setGameForm(emptyGame);setGameEdit(null);await load();setNotice("Game saved. The customer Games page will use this catalogue.");}catch(e){console.error(e);setNotice("Could not save game. Check administrator write permissions.");}finally{setSaving(false);}}
@@ -50,7 +79,8 @@ export default function AdminGamesPage() {
         <label className="kp-portal-checkbox"><input type="checkbox" checked={gameForm.active} onChange={e=>setGameForm({...gameForm,active:e.target.checked})}/> Available to customers</label>
         <div className="kp-portal-form-actions"><button disabled={saving}><Save size={16}/>{saving?"Saving...":gameEdit?"Save game":"Add game"}</button></div>
       </form>
-      {games.map(g=><article className="kp-portal-promo-row" key={g.id}>{g.imageUrl?<img src={g.imageUrl} alt=""/>:<span className="kp-portal-promo-placeholder"><Gamepad2/></span>}<div className="kp-portal-promo-copy"><b>{g.name}</b><span>{g.active?"Available":"Hidden"} · {packs.filter(p=>p.gameId===g.id).length} packs</span></div><button className="kp-portal-edit" onClick={()=>{setGameEdit(g.id);setGameForm({name:g.name,description:g.description||"",imageUrl:g.imageUrl||"",playerIdLabel:g.playerIdLabel||"Player ID",playerIdHint:g.playerIdHint||"",instructions:g.instructions||"",active:g.active,sortOrder:g.sortOrder||0});}}>Edit</button><button className="kp-portal-edit" onClick={()=>remove("games",g.id)} aria-label="Delete game"><Trash2 size={16}/></button></article>)}
+      {games.map(g=><article className="kp-portal-promo-row" key={g.id}>{g.imageUrl?<img src={g.imageUrl} alt=""/>:<span className="kp-portal-promo-placeholder"><Gamepad2/></span>}<div className="kp-portal-promo-copy"><b>{g.name}</b><span>{g.active?"Available":"Hidden"}</span></div><button className="kp-portal-edit" onClick={()=>{setGameEdit(g.id);setGameForm({name:g.name,description:g.description||"",imageUrl:g.imageUrl||"",playerIdLabel:g.playerIdLabel||"Player ID",playerIdHint:g.playerIdHint||"",instructions:g.instructions||"",active:g.active,sortOrder:g.sortOrder||0});}}>Edit</button><button className="kp-portal-edit" onClick={()=>remove("games",g.id)} aria-label="Delete game"><Trash2 size={16}/></button></article>)}
+      {hasMoreGames&&<div className="kp-portal-form-actions"><button type="button" onClick={loadMoreGames} disabled={loadingMoreGames}>{loadingMoreGames?"Loading...":"Load more games"}</button></div>}
     </section>
     <section className="kp-portal-panel"><div className="kp-portal-panel-heading"><div><h2>{packEdit?"Edit pack":"Add a top-up pack"}</h2><p>Each pack belongs to one game and is loaded from this catalogue.</p></div>{packEdit&&<button className="kp-portal-icon-button" onClick={()=>{setPackEdit(null);setPackForm(emptyPack);}}><X size={18}/></button>}</div>
       <form className="kp-portal-promo-form" onSubmit={savePack}>
@@ -64,6 +94,7 @@ export default function AdminGamesPage() {
         <div className="kp-portal-form-actions"><button disabled={saving||!games.length}><Plus size={16}/>{saving?"Saving...":packEdit?"Save pack":"Add pack"}</button></div>
       </form>
       {packs.map(p=><article className="kp-portal-promo-row" key={p.id}><span className="kp-portal-promo-placeholder"><Gamepad2/></span><div className="kp-portal-promo-copy"><b>{p.name}</b><span>{games.find(g=>g.id===p.gameId)?.name||"Unlinked game"} · {p.currency} {p.price.toLocaleString("en-NG")} · {p.active?"Available":"Hidden"}</span></div><button className="kp-portal-edit" onClick={()=>{setPackEdit(p.id);setPackForm({gameId:p.gameId,name:p.name,description:p.description||"",price:p.price,currency:p.currency||"NGN",active:p.active,sortOrder:p.sortOrder||0});}}>Edit</button><button className="kp-portal-edit" onClick={()=>remove("gamePacks",p.id)} aria-label="Delete pack"><Trash2 size={16}/></button></article>)}
+      {hasMorePacks&&<div className="kp-portal-form-actions"><button type="button" onClick={loadMorePacks} disabled={loadingMorePacks}>{loadingMorePacks?"Loading...":"Load more packs"}</button></div>}
     </section>
   </div></main>;
 }
