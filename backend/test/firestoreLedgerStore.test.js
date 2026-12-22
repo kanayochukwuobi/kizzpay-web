@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createFirestoreLedgerStore, buildLedgerDocumentId } from "../src/wallet/firestoreLedgerStore.js";
 import { createLedgerTransaction } from "../src/wallet/ledgerModel.js";
+import { buildWalletBalanceDocumentId, buildWalletBalanceMigrationDocumentId } from "../src/wallet/walletBalanceIds.js";
 
 function makeTransaction(overrides = {}) {
   return createLedgerTransaction({
@@ -32,8 +33,21 @@ function makeTransaction(overrides = {}) {
   });
 }
 
-function makeFakeFirestore() {
+function makeFakeFirestore({ migrated = true, balanceMinor = 50000 } = {}) {
   const documents = new Map();
+  if (migrated) {
+    documents.set(`walletBalanceMigrations/${buildWalletBalanceMigrationDocumentId("customer-1")}`, {
+      ownerUid: "customer-1",
+      status: "complete",
+      version: 1,
+    });
+    documents.set(`walletAccounts/${buildWalletBalanceDocumentId("customer-1", "spend", "NGN")}`, {
+      ownerUid: "customer-1",
+      walletType: "spend",
+      currency: "NGN",
+      balanceMinor,
+    });
+  }
   const db = {
     collection(name) {
       return {
@@ -44,6 +58,7 @@ function makeFakeFirestore() {
     },
     async runTransaction(callback) {
       const pendingCreates = [];
+      const pendingUpdates = [];
       const transaction = {
         async get(ref) {
           const value = documents.get(ref.path);
@@ -60,10 +75,15 @@ function makeFakeFirestore() {
           }
           pendingCreates.push({ path: ref.path, value });
         },
+        update(ref, value) {
+          if (!documents.has(ref.path)) throw new Error("Document does not exist");
+          pendingUpdates.push({ path: ref.path, value });
+        },
       };
 
       const result = await callback(transaction);
       for (const item of pendingCreates) documents.set(item.path, item.value);
+      for (const item of pendingUpdates) documents.set(item.path, { ...documents.get(item.path), ...item.value });
       return result;
     },
   };
@@ -94,6 +114,8 @@ test("posts a ledger transaction atomically to the wallet ledger collection", as
   assert.equal(stored.idempotencyKey, "purchase-0001");
   assert.equal(stored.postedAt, "SERVER_TIMESTAMP");
   assert.equal(stored.transaction.entries.length, 2);
+  const balance = documents.get(`walletAccounts/${buildWalletBalanceDocumentId("customer-1", "spend", "NGN")}`);
+  assert.equal(balance.balanceMinor, 25000);
 });
 
 test("returns the existing record when the same operation is retried", async () => {
@@ -108,6 +130,36 @@ test("returns the existing record when the same operation is retried", async () 
   assert.equal(retry.status, "already_posted");
   assert.equal(retry.ledgerId, first.ledgerId);
   assert.equal(documents.size, 1);
+});
+
+test("does not apply a retried ledger transaction to the materialized balance twice", async () => {
+  const { db, documents } = makeFakeFirestore();
+  const store = createFirestoreLedgerStore({ db, serverTimestamp: () => "SERVER_TIMESTAMP" });
+  const record = makeTransaction();
+  await store.post(record);
+  await store.post(record);
+  const balance = documents.get(`walletAccounts/${buildWalletBalanceDocumentId("customer-1", "spend", "NGN")}`);
+  assert.equal(balance.balanceMinor, 25000);
+});
+
+test("blocks ledger posting until the owner's historical balance has been migrated", async () => {
+  const { db, documents } = makeFakeFirestore({ migrated: false });
+  const store = createFirestoreLedgerStore({ db, serverTimestamp: () => "SERVER_TIMESTAMP" });
+  await assert.rejects(
+    () => store.post(makeTransaction()),
+    (error) => error.code === "WALLET_BALANCE_MIGRATION_REQUIRED",
+  );
+  assert.equal(documents.size, 0);
+});
+
+test("rejects a debit that would make the materialized wallet balance negative", async () => {
+  const { db, documents } = makeFakeFirestore({ balanceMinor: 10000 });
+  const store = createFirestoreLedgerStore({ db, serverTimestamp: () => "SERVER_TIMESTAMP" });
+  await assert.rejects(
+    () => store.post(makeTransaction()),
+    (error) => error.code === "WALLET_INSUFFICIENT_FUNDS",
+  );
+  assert.equal(documents.has(`walletLedger/${buildLedgerDocumentId("customer-1", "purchase-0001")}`), false);
 });
 
 test("rejects reuse of an idempotency key for a different transaction", async () => {
