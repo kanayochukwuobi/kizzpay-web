@@ -41,7 +41,7 @@ export function createGamePaginationRouter({
     ? createDataPlanCursorCodec({ secret: cursorSecret }) : null;
   const router = express.Router();
 
-  async function page(req, res, { collection, scope, filters, orderBy, limit, mapper, extraScope }) {
+  async function page(req, res, { collection, scope, filters, orderBy, limit, mapper, extraScope, admin = false }) {
     if (!codec) return res.status(503).json({ error: "Game catalogue pagination is not configured." });
     const token = req.query.cursor === undefined ? "" : String(req.query.cursor);
     let startAfter = [];
@@ -52,8 +52,10 @@ export function createGamePaginationRouter({
     }
     try {
       const result = await readCollectionPage(collection, { filters, orderBy, limit, startAfter });
-      const records = result.documents.map(mapper).filter((item) => item.name && item.sortOrder >= 0
-        && Number.isFinite(item.sortOrder) && (collection !== "gamePacks" || (item.price > 0 && item.gameId)));
+      const records = result.documents.map(mapper).filter((item) => admin || (
+        item.name && item.sortOrder >= 0 && Number.isFinite(item.sortOrder)
+        && (collection !== "gamePacks" || (item.price > 0 && item.gameId))
+      ));
       const nextCursor = result.hasMore && result.nextCursor
         ? codec.encode({ ...scope, values: result.nextCursor }) : null;
       return res.set("Cache-Control", "no-store").json({
@@ -90,14 +92,14 @@ export function createGamePaginationRouter({
 
   router.get("/admin/games/page", requireFirebaseAuth, requireAdmin, (req, res) => page(req, res, {
     collection: "games", scope: GAME_SCOPES.adminGames, filters: [],
-    orderBy: [{ field: "sortOrder", direction: "asc" }, { field: "name", direction: "asc" }, { field: "__name__", direction: "asc" }],
-    limit: adminPageSize, mapper: mapGame,
+    orderBy: [{ field: "__name__", direction: "asc" }],
+    limit: adminPageSize, mapper: mapGame, admin: true,
   }));
 
   router.get("/admin/game-packs/page", requireFirebaseAuth, requireAdmin, (req, res) => page(req, res, {
     collection: "gamePacks", scope: GAME_SCOPES.adminPacks, filters: [],
-    orderBy: [{ field: "sortOrder", direction: "asc" }, { field: "name", direction: "asc" }, { field: "__name__", direction: "asc" }],
-    limit: adminPageSize, mapper: mapPack,
+    orderBy: [{ field: "__name__", direction: "asc" }],
+    limit: adminPageSize, mapper: mapPack, admin: true,
   }));
 
   return router;
