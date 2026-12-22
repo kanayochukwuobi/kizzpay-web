@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, updateDoc } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs } from "firebase/firestore";
 import { ArrowLeft, Save, Trash2 } from "lucide-react";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/components/AuthProvider";
@@ -33,6 +33,21 @@ export default function AdminDataPlansPage() {
   const [editing, setEditing] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const [saving, setSaving] = useState(false);
+
+  const adminPlanRequest = useCallback(async (path: string, method: string, body?: unknown) => {
+    if (!user) throw new Error("Your administrator session has expired. Sign in again.");
+    const token = await user.getIdToken();
+    const baseUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+    const response = await fetch(baseUrl + "/api/admin/data-plans" + path, {
+      method,
+      headers: { Authorization: "Bearer " + token, ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      cache: "no-store",
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || "The data plan request could not be completed.");
+    return result;
+  }, [user]);
 
   const load = useCallback(async () => {
     const [networkSnap, planSnap] = await Promise.all([getDocs(collection(db, "airtimeNetworks")), getDocs(collection(db, "dataPlans"))]);
@@ -70,12 +85,11 @@ export default function AdminDataPlansPage() {
       return;
     }
     setSaving(true); setNotice("");
-    const payload = { ...form, name: form.name.trim(), dataAmount: form.dataAmount.trim(), validity: form.validity.trim(), category: categoryKey(form.categoryLabel), categoryLabel: form.categoryLabel.trim(), description: form.description.trim(), updatedAt: serverTimestamp() };
+    const payload = { ...form, name: form.name.trim(), dataAmount: form.dataAmount.trim(), validity: form.validity.trim(), category: categoryKey(form.categoryLabel), categoryLabel: form.categoryLabel.trim(), description: form.description.trim() };
     try {
-      if (editing) await updateDoc(doc(db, "dataPlans", editing), payload);
-      else await addDoc(collection(db, "dataPlans"), { ...payload, createdAt: serverTimestamp() });
+      await adminPlanRequest(editing ? "/" + encodeURIComponent(editing) : "/", editing ? "PUT" : "POST", payload);
       setForm(blank); setEditing(null); await load(); setNotice("Data plan saved.");
-    } catch (error) { console.error(error); setNotice("Could not save this plan. Check admin permissions and published Firestore rules."); }
+    } catch (error) { console.error(error); setNotice(error instanceof Error ? error.message : "Could not save this plan."); }
     finally { setSaving(false); }
   }
 
@@ -103,13 +117,13 @@ export default function AdminDataPlansPage() {
 
   async function remove(plan: Plan) {
     if (!window.confirm(`Delete ${plan.name} for ${plan.networkName}?`)) return;
-    try { await deleteDoc(doc(db, "dataPlans", plan.id)); await load(); setNotice("Data plan deleted."); }
-    catch (error) { console.error(error); setNotice("Could not delete this plan."); }
+    try { await adminPlanRequest("/" + encodeURIComponent(plan.id), "DELETE"); await load(); setNotice("Data plan deleted."); }
+    catch (error) { console.error(error); setNotice(error instanceof Error ? error.message : "Could not delete this plan."); }
   }
 
   async function changeStatus(plan: Plan, status: PlanStatus) {
-    try { await updateDoc(doc(db, "dataPlans", plan.id), { status, updatedAt: serverTimestamp() }); await load(); }
-    catch (error) { console.error(error); setNotice("Could not update plan status."); }
+    try { await adminPlanRequest("/" + encodeURIComponent(plan.id) + "/status", "PATCH", { status }); await load(); }
+    catch (error) { console.error(error); setNotice(error instanceof Error ? error.message : "Could not update plan status."); }
   }
 
   if (loading || checking) return <main className="kp-admin-loading">Checking administrator access...</main>;
