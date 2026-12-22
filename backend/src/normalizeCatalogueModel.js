@@ -70,6 +70,7 @@ export function createDataPlanPaginationAuditAccumulator({ networks, lookups }) 
       planCount: 0,
       unresolvedNetworkPlans: 0,
       invalidOrderFields: { sortOrder: 0, featured: 0, price: 0, categoryOrder: 0 },
+      invalidPlanFields: { name: 0, dataAmount: 0, price: 0 },
       missingCategoryPlans: 0,
       categories: new Map(),
     });
@@ -105,6 +106,10 @@ export function createDataPlanPaginationAuditAccumulator({ networks, lookups }) 
     }
 
     report.planCount += 1;
+    if (!String(plan.data.name || "").trim()) report.invalidPlanFields.name += 1;
+    if (!String(plan.data.dataAmount || plan.data.volume || "").trim()) report.invalidPlanFields.dataAmount += 1;
+    const publicPrice = Number(plan.data.price);
+    if (!Number.isFinite(publicPrice) || publicPrice <= 0) report.invalidPlanFields.price += 1;
     const fields = effectiveDataPlanOrderFields(plan.data);
     for (const [field, valid] of Object.entries(fields)) {
       if (!valid) report.invalidOrderFields[field.replace(/Valid$/, "")] += 1;
@@ -163,12 +168,14 @@ export function createDataPlanPaginationAuditAccumulator({ networks, lookups }) 
       const categoryOrderConflicts = categories.filter((category) => category.conflictingSortOrder).length;
       const categoryLabelConflicts = categories.filter((category) => category.conflictingLabels).length;
       const invalidOrderFieldCount = Object.values(network.invalidOrderFields).reduce((sum, count) => sum + count, 0);
+      const invalidPlanFieldCount = Object.values(network.invalidPlanFields).reduce((sum, count) => sum + count, 0);
       const paginationReadyAfterNormalization =
         network.unresolvedNetworkPlans === 0 &&
         unattributedUnresolvedNetworkPlans === 0 &&
         network.missingCategoryPlans === 0 &&
         categoryOrderConflicts === 0 &&
-        categoryLabelConflicts === 0;
+        categoryLabelConflicts === 0 &&
+        invalidPlanFieldCount === 0;
       return {
         networkId: network.networkId,
         networkName: network.networkName,
@@ -177,6 +184,8 @@ export function createDataPlanPaginationAuditAccumulator({ networks, lookups }) 
         unresolvedNetworkPlans: network.unresolvedNetworkPlans,
         invalidOrderFields: network.invalidOrderFields,
         invalidOrderFieldCount,
+        invalidPlanFields: network.invalidPlanFields,
+        invalidPlanFieldCount,
         missingCategoryPlans: network.missingCategoryPlans,
         categories,
         categoryOrderConflicts,
