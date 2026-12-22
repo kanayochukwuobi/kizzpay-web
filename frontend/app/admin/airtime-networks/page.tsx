@@ -50,7 +50,7 @@ export default function AdminAirtimeNetworksPage() {
 
   const load = useCallback(async () => {
     const page = await adminRequest();
-    setItems(Array.isArray(page.networks) ? page.networks as Network[] : []);
+    setItems((Array.isArray(page.networks) ? page.networks as Network[] : []).sort((a: Network, b: Network) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name)));
     setNextCursor(typeof page.nextCursor === "string" ? page.nextCursor : null);
     setHasMore(page.hasMore === true);
   }, [adminRequest]);
@@ -63,7 +63,7 @@ export default function AdminAirtimeNetworksPage() {
       const incoming = Array.isArray(page.networks) ? page.networks as Network[] : [];
       setItems((current) => {
         const known = new Set(current.map((item) => item.id));
-        return [...current, ...incoming.filter((item) => !known.has(item.id))];
+        return [...current, ...incoming.filter((item) => !known.has(item.id))].sort((a: Network, b: Network) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
       });
       setNextCursor(typeof page.nextCursor === "string" ? page.nextCursor : null);
       setHasMore(page.hasMore === true);
