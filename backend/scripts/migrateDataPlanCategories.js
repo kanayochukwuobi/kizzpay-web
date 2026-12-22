@@ -106,12 +106,35 @@ async function main() {
       return;
     }
 
+    // Reconcile the metadata collection, not just upsert current categories.
+    // Otherwise categories removed from the source plans can remain visible
+    // with stale activePlanCount values after a successful migration.
+    const desiredCategoryIds = new Set(preview.categories.map((category) => category.id));
     let batch = db.batch();
     let pending = 0;
+
+    async function queueWrite(write) {
+      write(batch);
+      pending += 1;
+      if (pending >= WRITE_BATCH_SIZE) {
+        await batch.commit();
+        batch = db.batch();
+        pending = 0;
+      }
+    }
+
+    for await (const page of readPages(db, "dataPlanCategories")) {
+      for (const document of page) {
+        if (!desiredCategoryIds.has(document.id)) {
+          await queueWrite((currentBatch) => currentBatch.delete(document.ref));
+        }
+      }
+    }
+
     for (const category of preview.categories) {
       const ref = db.collection("dataPlanCategories").doc(category.id);
       const timestamp = new Date().toISOString();
-      batch.set(ref, {
+      await queueWrite((currentBatch) => currentBatch.set(ref, {
         networkId: category.networkId,
         categoryKey: category.categoryKey,
         label: category.label,
@@ -121,13 +144,7 @@ async function main() {
         disabledPlanCount: category.disabledPlanCount,
         migrationVersion: MIGRATION_VERSION,
         updatedAt: timestamp,
-      }, { merge: true });
-      pending += 1;
-      if (pending >= WRITE_BATCH_SIZE) {
-        await batch.commit();
-        batch = db.batch();
-        pending = 0;
-      }
+      }, { merge: true }));
     }
     if (pending) await batch.commit();
 
