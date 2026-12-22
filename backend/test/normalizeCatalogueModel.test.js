@@ -69,7 +69,7 @@ test("pagination audit reports per-network counts, categories, and normalizable 
     networks: [...lookups.byId.values()],
     plans: [
       { id: "p1", data: { name: "Plan", dataAmount: "1GB", networkId: "mtn-id", category: "daily", categoryLabel: "Daily", categoryOrder: 1, sortOrder: 2, featured: false, price: 100 } },
-      { id: "p2", data: { networkCode: "MTN", category: "weekly", categoryLabel: "Weekly", categoryOrder: 2, featured: true, price: "200" } },
+      { id: "p2", data: { name: "Plan", dataAmount: "1GB", networkCode: "MTN", category: "weekly", categoryLabel: "Weekly", categoryOrder: 2, featured: true, price: "200" } },
       { id: "p3", data: { name: "Plan", dataAmount: "1GB", networkId: "airtel-id", category: "daily", categoryLabel: "Daily", categoryOrder: 1, sortOrder: 1, featured: false, price: 50 } },
     ],
   });
