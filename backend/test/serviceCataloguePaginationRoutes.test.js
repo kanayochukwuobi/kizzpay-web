@@ -60,12 +60,12 @@ test("admin service catalogue is bounded and includes disabled entries", async (
   let query;
   await withApi({ readCollectionPage: async (...args) => {
     query = args;
-    return { documents: [{ id: "hidden", data: { name: "Hidden", category: "More", status: "disabled", sortOrder: 1 } }], hasMore: false, nextCursor: null };
+    return { documents: [{ id: "hidden", data: { name: "Hidden", category: "More", status: "disabled", sortOrder: 1 } },\n      { id: "malformed", data: { name: "Needs correction", category: "Legacy Group", status: "disabled", sortOrder: 2 } }], hasMore: false, nextCursor: null };
   } }, async (base) => {
     const response = await fetch(base + "/api/admin/services/page");
     const body = await response.json();
     assert.equal(response.status, 200);
-    assert.equal(body.services[0].status, "disabled");
+    assert.equal(body.services[0].status, "disabled");\n    assert.equal(body.services[1].category, "Legacy Group");
     assert.deepEqual(query[1].filters, []);
     assert.deepEqual(query[1].orderBy, [
       { field: "sortOrder", direction: "asc" },
