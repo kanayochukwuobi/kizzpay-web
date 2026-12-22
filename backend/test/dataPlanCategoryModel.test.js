@@ -98,3 +98,15 @@ test("incremental aggregation flags conflicts without retaining every distinct l
   assert.equal(category.conflictingSortOrder, true);
   assert.equal(category.planCount, 3);
 });
+
+
+test("blocks category migration when a plan lacks customer-visible name, data amount or valid price", () => {
+  const result = buildDataPlanCategoryMetadata([
+    { id: "incomplete", data: { networkId: "n1", category: "monthly", categoryLabel: "Monthly", categoryOrder: 1, status: "active" } },
+  ]);
+  assert.equal(result.ready, false);
+  assert.deepEqual(result.invalidPlans, [{
+    planId: "incomplete",
+    missing: ["name", "dataAmount", "validPrice"],
+  }]);
+});
