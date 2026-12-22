@@ -107,6 +107,30 @@ test("validates payment records and Firestore dependencies", async () => {
   await assert.rejects(() => store.get("invalid-reference"), /valid payment reference/);
 });
 
+
+test("marks failed provider initialization as unusable and makes the transition idempotent", async () => {
+  const { store, documents } = makeStore();
+  await store.create(payment());
+
+  const first = await store.markInitializationFailed(payment().reference, "customer-a");
+  const retry = await store.markInitializationFailed(payment().reference, "customer-a");
+
+  assert.equal(first.status, "initialization_failed");
+  assert.equal(retry.status, "already_failed");
+  assert.equal([...documents.values()][0].status, "initialization_failed");
+});
+
+test("prevents another owner from marking a payment initialization-failed", async () => {
+  const { store, documents } = makeStore();
+  await store.create(payment());
+
+  await assert.rejects(
+    () => store.markInitializationFailed(payment().reference, "customer-b"),
+    { code: "PAYMENT_NOT_FOUND" },
+  );
+  assert.equal([...documents.values()][0].status, "pending");
+});
+
 test("marks a payment credited once and permits an identical retry", async () => {
   const { store, documents } = makeStore();
   await store.create(payment());
