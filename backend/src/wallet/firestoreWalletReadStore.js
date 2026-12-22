@@ -33,6 +33,16 @@ async function initializeEmptyWalletForNewOwner(db, ownerUid, migrationRef) {
       throw migrationRequiredError();
     }
 
+    const existingAccounts = [];
+    for (const [walletType, currency] of WALLET_DEFINITIONS) {
+      const ref = db.collection("walletAccounts")
+        .doc(buildWalletBalanceDocumentId(ownerUid, walletType, currency));
+      existingAccounts.push(await transaction.get(ref));
+    }
+    if (existingAccounts.some((snapshot) => snapshot.exists)) {
+      throw migrationRequiredError();
+    }
+
     for (const [walletType, currency] of WALLET_DEFINITIONS) {
       const ref = db.collection("walletAccounts")
         .doc(buildWalletBalanceDocumentId(ownerUid, walletType, currency));
