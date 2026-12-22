@@ -79,3 +79,40 @@ prerequisite only: public API pagination must remain disabled until the report
 has been reviewed and the migration has been applied and verified in the target
 Firestore project. Run this with trusted Firebase Admin credentials in the intended
 environment; never commit credentials or share them in chat.
+
+
+## Customer data-plan pagination
+
+The customer data-plan screen uses the paginated endpoints:
+
+- `GET /api/data-plan-categories?networkId=...` returns category metadata with active plans.
+- `GET /api/data-plans/page?networkId=...&category=...` returns one bounded page (24 plans by default).
+- A returned `nextCursor` is signed, expires after 30 minutes, and is bound to the requested network and category. Clients must pass it back unchanged.
+
+The endpoints fail closed until the category metadata migration state is `ready` and
+`CATALOGUE_CURSOR_SECRET` is configured with at least 32 random bytes. Use the same
+protected secret on every backend instance. Do not commit the real value.
+
+After reviewing and applying the catalogue normalization migration above, run the
+category metadata migration in dry-run mode:
+
+```bash
+npm run catalogue:categories
+```
+
+Review invalid plans, missing network references, and conflicting category labels or
+orders. Back up the target Firestore project before any write. Only after the dry-run
+is clean and the project owner authorizes the write should the migration be applied:
+
+```bash
+npm run catalogue:categories -- --apply
+```
+
+Deploy the Firestore rules and `firestore.indexes.json` configuration before enabling
+the customer page. The required composite index filters by network, category, and
+active status, then orders featured plans, sort order, and price. Wait for the index
+to finish building before making the paginated API available.
+
+The migration and index have not been applied to a live Firestore project as part of
+this source change. The endpoints remain unavailable until the migration is ready;
+do not set the migration state manually or bypass the readiness check.
