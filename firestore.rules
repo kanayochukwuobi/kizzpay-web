@@ -114,7 +114,117 @@ service cloud.firestore {
         && (!data.keys().hasAny(['description']) || data.description is string)
         && (!data.keys().hasAny(['imageUrl']) || data.imageUrl is string)
         && (!data.keys().hasAny(['category']) || data.category is string)
-        && (!data.keys().hasAny(['currency']) || data.currency in ['NGN', 'USD', 'GBP'])
+        && (!data.keys().hasAny(['currency']) || (data.currency is string && data.currency.matches('^[A-Z]{3})
+        && (!data.keys().hasAny(['sortOrder']) || ((data.sortOrder is int || data.sortOrder is float) && data.sortOrder >= 0));
+    }
+
+    function validGame(data) {
+      return data.keys().hasOnly(['name', 'description', 'imageUrl', 'playerIdLabel', 'playerIdHint', 'instructions', 'active', 'sortOrder', 'createdAt', 'updatedAt'])
+        && data.keys().hasAll(['name', 'active'])
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 80
+        && data.active is bool
+        && (!data.keys().hasAny(['description']) || data.description is string)
+        && (!data.keys().hasAny(['imageUrl']) || data.imageUrl is string)
+        && (!data.keys().hasAny(['playerIdLabel']) || data.playerIdLabel is string)
+        && (!data.keys().hasAny(['playerIdHint']) || data.playerIdHint is string)
+        && (!data.keys().hasAny(['instructions']) || data.instructions is string)
+        && (!data.keys().hasAny(['sortOrder']) || ((data.sortOrder is int || data.sortOrder is float) && data.sortOrder >= 0));
+    }
+
+    function validGamePack(data) {
+      return data.keys().hasOnly(['gameId', 'name', 'description', 'price', 'currency', 'active', 'sortOrder', 'createdAt', 'updatedAt'])
+        && data.keys().hasAll(['gameId', 'name', 'price', 'currency', 'active'])
+        && data.gameId is string && data.gameId.size() > 0
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 100
+        && (data.price is int || data.price is float) && data.price > 0
+        && data.currency in ['NGN', 'USD']
+        && data.active is bool
+        && (!data.keys().hasAny(['description']) || data.description is string)
+        && (!data.keys().hasAny(['sortOrder']) || ((data.sortOrder is int || data.sortOrder is float) && data.sortOrder >= 0));
+    }
+
+    function validPromotion(data) {
+      return data.keys().hasOnly(['label', 'title', 'description', 'action', 'imageUrl', 'linkUrl', 'placement', 'order', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasAll(['title', 'active'])
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 75
+        && data.active is bool
+        && (!data.keys().hasAny(['label']) || (data.label is string && data.label.size() <= 35))
+        && (!data.keys().hasAny(['description']) || (data.description is string && data.description.size() <= 180))
+        && (!data.keys().hasAny(['action']) || (data.action is string && data.action.size() <= 28))
+        && (!data.keys().hasAny(['imageUrl']) || data.imageUrl is string)
+        && (!data.keys().hasAny(['linkUrl']) || data.linkUrl is string)
+        && (!data.keys().hasAny(['placement']) || data.placement in ['dashboard', 'more_services', 'airtime', 'games', 'gift_cards', 'foreign_numbers', 'cable_tv', 'electricity', 'both'])
+        && (!data.keys().hasAny(['order']) || ((data.order is int || data.order is float) && data.order >= 0));
+    }
+
+    // Wallet records are private. All client access is denied; the trusted
+    // backend uses the Firebase Admin SDK and exposes narrowly scoped APIs.
+    // This prevents customers and browser code from writing balances or
+    // modifying/deleting posted ledger records.
+    match /walletAccounts/{accountId} {
+      allow read, write: if false;
+    }
+
+    match /walletLedger/{ledgerId} {
+      allow read, write: if false;
+    }
+
+    // Service catalogue shown to customers.
+    match /serviceCatalog/{serviceId} {
+      allow read: if isVerifiedAdmin();
+      allow create, update: if isVerifiedAdmin() && validServiceCatalog(request.resource.data);
+      allow delete: if isVerifiedAdmin();
+    }
+
+    // Airtime network catalogue.
+    match /airtimeNetworks/{networkId} {
+      allow read: if isVerifiedAdmin();
+      allow create, update: if isVerifiedAdmin() && validAirtimeNetwork(request.resource.data);
+      allow delete: if isVerifiedAdmin();
+    }
+
+    // Mobile data plans.
+    match /dataPlans/{planId} {
+      allow read: if isVerifiedAdmin();
+      allow create, update: if isVerifiedAdmin() && validDataPlan(request.resource.data);
+      allow delete: if isVerifiedAdmin();
+    }
+
+    // Public product details only. Do not store provider secrets here.
+    match /serviceProducts/{productId} {
+      allow read: if isVerifiedAdmin();
+      allow create, update: if isVerifiedAdmin() && validServiceProduct(request.resource.data);
+      allow delete: if isVerifiedAdmin();
+    }
+
+    // Private provider configuration and internal notes.
+    match /privateServiceProductConfig/{productId} {
+      allow read, create, update, delete: if isVerifiedAdmin();
+    }
+
+    // Games catalogue.
+    match /games/{gameId} {
+      allow read: if isVerifiedAdmin();
+      allow create, update: if isVerifiedAdmin() && validGame(request.resource.data);
+      allow delete: if isVerifiedAdmin();
+    }
+
+    // Game packages.
+    match /gamePacks/{packId} {
+      allow read: if isVerifiedAdmin();
+      allow create, update: if isVerifiedAdmin() && validGamePack(request.resource.data);
+      allow delete: if isVerifiedAdmin();
+    }
+
+    // Promotion banners.
+    match /promotions/{promotionId} {
+      allow read: if isVerifiedAdmin();
+      allow create, update: if isVerifiedAdmin() && validPromotion(request.resource.data);
+      allow delete: if isVerifiedAdmin();
+    }
+  }
+}
+)))
         && (!data.keys().hasAny(['sortOrder']) || ((data.sortOrder is int || data.sortOrder is float) && data.sortOrder >= 0));
     }
 
