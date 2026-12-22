@@ -111,6 +111,21 @@ async function migrateOwner(db, ownerUid) {
     }
   }
 
+  // If a summary already exists, never silently replace a conflicting balance.
+  for (const [walletType, currency] of WALLET_DEFINITIONS) {
+    const ref = db.collection("walletAccounts")
+      .doc(buildWalletBalanceDocumentId(ownerUid, walletType, currency));
+    const snapshot = await ref.get();
+    if (!snapshot.exists) continue;
+    const existing = snapshot.data();
+    if (existing.ownerUid !== ownerUid || existing.walletType !== walletType
+      || existing.currency !== currency
+      || !Number.isSafeInteger(existing.balanceMinor)
+      || existing.balanceMinor !== balances.get(`${walletType}:${currency}`)) {
+      throw new Error("An existing wallet summary conflicts with the ledger; migration stopped for manual review.");
+    }
+  }
+
   await db.runTransaction(async (transaction) => {
     const migration = await transaction.get(migrationRef);
     if (!migration.exists || migration.data()?.status !== "running") {
