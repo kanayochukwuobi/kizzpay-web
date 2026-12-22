@@ -32,7 +32,8 @@ function makeApp({ uid = "customer-a", records = [], fail = false } = {}) {
     },
     async listOwnerTransactionsPage(ownerUid, { limit = 50 } = {}) {
       if (fail) throw new Error("private Firestore detail");
-      return { records: records.filter((record) => record.ownerUid === ownerUid).slice(0, limit), nextCursor: null };
+      const owned = records.filter((record) => record.ownerUid === ownerUid);
+      return { records: owned.slice(0, limit), nextCursor: owned.length > limit ? Buffer.from(owned[limit - 1].id).toString("base64url") : null };
     },
     async getOwnerTransaction(ownerUid, ledgerId) {
       if (fail) throw new Error("private Firestore detail");
@@ -111,6 +112,18 @@ test("unified history returns all wallet activity newest first for the authentic
   assert.equal(body.transactions[0].amountMinor, 50000);
   assert.equal("ownerUid" in body.transactions[0], false);
   assert.equal(response.headers.get("cache-control"), "no-store");
+});
+
+test("unified history enforces page size and returns a continuation cursor", async () => {
+  const records = [
+    makeRecord("newest", "customer-a", "spend", "NGN", "credit", 50000, "2026-12-20T10:00:00.000Z"),
+    makeRecord("older", "customer-a", "spend", "NGN", "debit", 12000, "2026-12-19T10:00:00.000Z"),
+  ];
+  const response = await request(makeApp({ records }), "/api/wallets/history?limit=1");
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.deepEqual(body.transactions.map((item) => item.id), ["newest"]);
+  assert.equal(body.nextCursor, Buffer.from("newest").toString("base64url"));
 });
 
 test("unified history details only return a transaction owned by the signed-in customer", async () => {
