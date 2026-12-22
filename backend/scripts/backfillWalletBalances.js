@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { getFirebaseAdminApp } from "../src/firebaseAdmin.js";
+import { createLedgerTransaction } from "../src/wallet/ledgerModel.js";
 import {
   buildWalletBalanceDocumentId,
   buildWalletBalanceMigrationDocumentId,
@@ -86,7 +87,16 @@ async function migrateOwner(db, ownerUid) {
         || !Array.isArray(record.transaction.entries)) {
         throw new Error("A wallet ledger record is malformed; migration was not completed.");
       }
-      for (const entry of record.transaction.entries) {
+      let validated;
+      try {
+        validated = createLedgerTransaction(record.transaction);
+      } catch {
+        throw new Error("A wallet ledger journal failed validation; migration was not completed.");
+      }
+      if (validated.ownerUid !== ownerUid) {
+        throw new Error("A wallet ledger journal has a mismatched owner.");
+      }
+      for (const entry of validated.entries) {
         addWalletEntry(balances, ownerUid, entry);
       }
       ledgerRecords += 1;
@@ -151,11 +161,11 @@ async function main() {
   }
 
   process.stdout.write(
-    `Wallet balance migration finished. Migrated: ${migrated}; already complete: ${skipped}; ledger records scanned: ${scannedRecords}.\\n`,
+    `Wallet balance migration finished. Migrated: ${migrated}; already complete: ${skipped}; ledger records scanned: ${scannedRecords}.\n`,
   );
 }
 
 main().catch((error) => {
-  process.stderr.write(`Wallet balance migration failed: ${error.message}\\n`);
+  process.stderr.write(`Wallet balance migration failed: ${error.message}\n`);
   process.exitCode = 1;
 });
