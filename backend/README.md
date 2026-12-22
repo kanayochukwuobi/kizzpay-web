@@ -198,3 +198,10 @@ The admin airtime-network manager now uses `GET /api/admin/airtime-networks/page
 The customer `GET /api/airtime-networks` endpoint remains a complete list because it supplies the small operator selector used by the data-plan purchase screen. Keep this collection curated and small; if it becomes a large or frequently changing catalogue, introduce customer pagination and update its selector contract together.
 
 The older `GET /api/data-plans` endpoint remains an unbounded compatibility route. The current web customer screen uses the paginated data-plan endpoints. Keep the compatibility route until the separate mobile client has migrated; do not use it for new web features.
+
+
+## Bounded service availability lookup
+
+Airtime and Mobile Data purchase screens use `GET /api/services/status?name=Airtime` or `?name=Mobile%20Data` rather than downloading the full service catalogue. The endpoint accepts only those supported service names, performs an exact Firestore name lookup, returns only the service ID/name/status, and fails closed if duplicate catalogue entries make the result ambiguous. The paginated `/api/services/page` endpoint remains the customer-facing catalogue for browse/search pages; the older full-list `/api/services` route is retained only for compatibility.
+
+The admin data-plan editor now obtains its network selector options from the authenticated `/api/admin/airtime-networks/page` endpoint instead of reading the `airtimeNetworks` collection directly from the browser.
