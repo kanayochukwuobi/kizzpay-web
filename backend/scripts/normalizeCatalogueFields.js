@@ -107,6 +107,9 @@ async function normalizeCollection(db, collectionName, orderField, lookups) {
         if (normalizedCategory && normalizedCategory !== data.category) {
           patch.category = normalizedCategory;
         }
+        if (!String(data.dataAmount || "").trim() && String(data.volume || "").trim()) {
+          patch.dataAmount = String(data.volume).trim();
+        }
         // Firestore orderBy excludes documents missing ordered fields. Persist
         // the same defaults the public API already applies before pagination.
         if (typeof data.featured !== "boolean") patch.featured = data.featured === true;
