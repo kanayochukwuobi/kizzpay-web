@@ -110,7 +110,7 @@ async function main() {
   for (let index = 0; index < updates.length; index += 450) {
     const batch = db.batch();
     for (const update of updates.slice(index, index + 450)) {
-      batch.update(update.ref, { ...update.patch, catalogueNormalizedAt: new Date().toISOString() });
+      batch.update(update.ref, update.patch);
     }
     await batch.commit();
   }
