@@ -72,7 +72,11 @@ export function buildDataPlanPaginationAudit({ plans, networks, lookups }) {
     const resolution = resolveDataPlanNetworkFields(plan.data, lookups);
     const networkId = resolution.patch.networkId || plan.data.networkId;
     const report = typeof networkId === "string" ? byNetwork.get(networkId) : null;
-    if (!report || resolution.unresolved) continue;
+    if (resolution.unresolved) {
+      if (report) report.unresolvedNetworkPlans += 1;
+      continue;
+    }
+    if (!report) continue;
 
     report.planCount += 1;
     const fields = effectiveDataPlanOrderFields(plan.data);
