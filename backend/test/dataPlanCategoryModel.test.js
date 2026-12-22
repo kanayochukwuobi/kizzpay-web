@@ -56,3 +56,17 @@ test("reports plans that cannot safely contribute to category metadata", () => {
     { planId: "bad-order", missing: ["validCategoryOrder"] },
   ]);
 });
+
+test("incremental category aggregation matches the in-memory builder across batches", async () => {
+  const { createDataPlanCategoryMetadataAccumulator } = await import("../src/dataPlanCategoryModel.js");
+  const plans = [
+    { id: "p1", data: { networkId: "n1", category: "daily", categoryLabel: "Daily", categoryOrder: 1, status: "active" } },
+    { id: "p2", data: { networkId: "n1", category: "daily", categoryLabel: "Daily", categoryOrder: 1, status: "disabled" } },
+    { id: "p3", data: { networkId: "n2", category: "weekly", categoryLabel: "Weekly", categoryOrder: 2, status: "active" } },
+  ];
+  const accumulator = createDataPlanCategoryMetadataAccumulator();
+  accumulator.add(plans[0]);
+  accumulator.add(plans[1]);
+  accumulator.add(plans[2]);
+  assert.deepEqual(accumulator.finish(), buildDataPlanCategoryMetadata(plans));
+});
