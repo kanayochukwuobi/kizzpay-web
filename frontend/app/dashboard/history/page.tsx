@@ -208,15 +208,16 @@ export default function TransactionHistoryPage() {
         {busy ? <div className="kp-history-state"><ReceiptText size={27} /><p>Loading transactions...</p></div>
           : error ? <div className="kp-history-state"><p>{error}</p><button onClick={() => window.location.reload()}>Try again</button></div>
           : filtered.length === 0 ? <div className="kp-history-state"><ReceiptText size={30} /><h2>No transactions found</h2><p>Transactions matching this month and filters will appear here.</p></div>
-          : <><div className="kp-history-list">{filtered.map((item) => (
+          : <div className="kp-history-list">{filtered.map((item) => (
             <Link className="kp-history-item" href={`/dashboard/history/${encodeURIComponent(item.id)}`} key={item.id}>
               <span className={`kp-history-icon ${item.type.toLowerCase().includes("interest") || item.type.toLowerCase().includes("bonus") ? "special" : ""} ${item.direction}`}>{iconFor(item)}</span>
               <span className="kp-history-copy"><b>{title(item.description || item.type)}</b><small>{dateLabel(item.createdAt)}</small></span>
               <span className="kp-history-amount"><b className={item.direction}>{item.direction === "credit" ? "+" : "−"}{money(item.amountMinor, item.currency)}</b><small className={`kp-history-status ${item.status.toLowerCase()}`}><CheckCircle2 size={11} /> {title(item.status)}</small></span>
             </Link>
-          ))}</div>{nextCursor && <div className="kp-history-state"><button onClick={loadMoreTransactions} disabled={loadingMore}>{loadingMore ? "Loading..." : "Load more transactions"}</button></div>}</>}
+          ))}</div>}
+        {nextCursor && !busy && <div className="kp-history-state"><button onClick={loadMoreTransactions} disabled={loadingMore}>{loadingMore ? "Loading..." : "Load more transactions"}</button></div>}
       </section>
-      <p className="kp-history-footer">Showing your recorded account activity</p>
+      <p className="kp-history-footer">Showing {transactions.length} loaded transactions. Load more before downloading older activity.</p>
     </main>
   );
 }
