@@ -70,3 +70,28 @@ test("incremental category aggregation matches the in-memory builder across batc
   accumulator.add(plans[2]);
   assert.deepEqual(accumulator.finish(), buildDataPlanCategoryMetadata(plans));
 });
+
+
+test("bounds invalid-plan diagnostics while preserving the total invalid count", async () => {
+  const { createDataPlanCategoryMetadataAccumulator } = await import("../src/dataPlanCategoryModel.js");
+  const accumulator = createDataPlanCategoryMetadataAccumulator({ invalidSampleLimit: 2 });
+  for (let index = 0; index < 5; index += 1) {
+    accumulator.add({ id: `bad-${index}`, data: { category: "daily", categoryLabel: "Daily" } });
+  }
+  const result = accumulator.finish();
+  assert.equal(result.ready, false);
+  assert.equal(result.invalidPlanCount, 5);
+  assert.deepEqual(result.invalidPlans.map((item) => item.planId), ["bad-0", "bad-1"]);
+});
+
+test("incremental aggregation flags conflicts without retaining every distinct label or order", async () => {
+  const { createDataPlanCategoryMetadataAccumulator } = await import("../src/dataPlanCategoryModel.js");
+  const accumulator = createDataPlanCategoryMetadataAccumulator();
+  accumulator.add({ id: "one", data: { networkId: "n1", category: "daily", categoryLabel: "Daily", categoryOrder: 1, status: "active" } });
+  accumulator.add({ id: "two", data: { networkId: "n1", category: "daily", categoryLabel: "Every Day", categoryOrder: 2, status: "active" } });
+  accumulator.add({ id: "three", data: { networkId: "n1", category: "daily", categoryLabel: "Daily", categoryOrder: 1, status: "active" } });
+  const category = accumulator.finish().categories[0];
+  assert.equal(category.conflictingLabels, true);
+  assert.equal(category.conflictingSortOrder, true);
+  assert.equal(category.planCount, 3);
+});
