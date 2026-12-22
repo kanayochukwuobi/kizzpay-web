@@ -34,10 +34,7 @@ test("admin airtime network page is bounded and returns normalized records", asy
     assert.deepEqual(body.networks.map((item) => [item.id, item.status]), [["mtn", "active"], ["airtel", "coming_soon"]]);
     assert.deepEqual(query, ["airtimeNetworks", {
       filters: [],
-      orderBy: [
-        { field: "sortOrder", direction: "asc" },
-        { field: "__name__", direction: "asc" },
-      ],
+      orderBy: [{ field: "__name__", direction: "asc" }],
       limit: 2, startAfter: [],
     }]);
   });
@@ -45,7 +42,7 @@ test("admin airtime network page is bounded and returns normalized records", asy
 
 test("admin airtime network cursor is signed and rejects invalid tokens", async () => {
   await withApi({ readCollectionPage: async () => ({
-    documents: [], hasMore: true, nextCursor: [3, "network-3"],
+    documents: [], hasMore: true, nextCursor: ["network-3"],
   }) }, async (base) => {
     const first = await fetch(base + "/api/admin/airtime-networks/page");
     const token = (await first.json()).nextCursor;
