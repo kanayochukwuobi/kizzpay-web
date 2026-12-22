@@ -1,0 +1,149 @@
+import "dotenv/config";
+import { FieldPath, getFirestore } from "firebase-admin/firestore";
+import { getFirebaseAdminApp } from "../src/firebaseAdmin.js";
+import { buildDataPlanCategoryMetadata } from "../src/dataPlanCategoryModel.js";
+
+const PAGE_SIZE = 400;
+const WRITE_BATCH_SIZE = 400;
+const APPLY = process.argv.includes("--apply");
+const MIGRATION_VERSION = 1;
+const STATE_PATH = "catalogueMigrationState/dataPlanCategories";
+
+async function* readPages(db, collectionName) {
+  let cursor = null;
+  while (true) {
+    let query = db.collection(collectionName).orderBy(FieldPath.documentId()).limit(PAGE_SIZE);
+    if (cursor) query = query.startAfter(cursor);
+    const snapshot = await query.get();
+    if (!snapshot.docs.length) return;
+    yield snapshot.docs;
+    if (snapshot.docs.length < PAGE_SIZE) return;
+    cursor = snapshot.docs[snapshot.docs.length - 1];
+  }
+}
+
+async function acquireMigrationLock(db) {
+  const stateRef = db.doc(STATE_PATH);
+  await db.runTransaction(async (transaction) => {
+    const snapshot = await transaction.get(stateRef);
+    const state = snapshot.exists ? snapshot.data() : {};
+    if (state.status === "running") {
+      throw new Error("A data-plan category migration is already marked as running. Review the migration state before retrying.");
+    }
+    transaction.set(stateRef, {
+      status: "running",
+      version: MIGRATION_VERSION,
+      startedAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    }, { merge: true });
+  });
+  return stateRef;
+}
+
+async function setMigrationState(stateRef, state) {
+  await stateRef.set({ ...state, updatedAt: new Date().toISOString() }, { merge: true });
+}
+
+async function main() {
+  const db = getFirestore(getFirebaseAdminApp());
+  const stateRef = APPLY ? await acquireMigrationLock(db) : null;
+  try {
+    const networks = new Map();
+    for await (const page of readPages(db, "airtimeNetworks")) {
+      for (const document of page) networks.set(document.id, document.data());
+    }
+
+    const plans = [];
+    for await (const page of readPages(db, "dataPlans")) {
+      for (const document of page) plans.push({ id: document.id, data: document.data() });
+    }
+
+    const preview = buildDataPlanCategoryMetadata(plans);
+    const missingNetworks = plans
+      .filter((plan) => !networks.has(String(plan.data.networkId || "").trim()))
+      .map((plan) => plan.id);
+    const report = {
+      mode: APPLY ? "APPLY" : "DRY RUN",
+      migrationVersion: MIGRATION_VERSION,
+      planCount: plans.length,
+      networkCount: networks.size,
+      categoryCount: preview.categories.length,
+      invalidPlans: preview.invalidPlans,
+      missingNetworkReferences: missingNetworks.slice(0, 100),
+      missingNetworkReferenceCount: missingNetworks.length,
+      conflictingCategories: preview.categories
+        .filter((category) => category.conflictingLabels || category.conflictingSortOrder),
+      ready: preview.ready && missingNetworks.length === 0,
+    };
+    console.log(JSON.stringify(report, null, 2));
+
+    if (!report.ready) {
+      if (stateRef) await setMigrationState(stateRef, {
+        status: "blocked",
+        version: MIGRATION_VERSION,
+        blockedAt: new Date().toISOString(),
+        reason: "Source plans contain unresolved network/category metadata.",
+        invalidPlanCount: preview.invalidPlans.length,
+        missingNetworkReferenceCount: missingNetworks.length,
+        conflictingCategoryCount: report.conflictingCategories.length,
+      });
+      process.exitCode = 2;
+      return;
+    }
+
+    if (!APPLY) {
+      console.log("Dry run only. No Firestore documents were changed. Review the report, back up Firestore, then rerun with --apply when authorized.");
+      return;
+    }
+
+    let batch = db.batch();
+    let pending = 0;
+    for (const category of preview.categories) {
+      const ref = db.collection("dataPlanCategories").doc(category.id);
+      const timestamp = new Date().toISOString();
+      batch.set(ref, {
+        networkId: category.networkId,
+        categoryKey: category.categoryKey,
+        label: category.label,
+        sortOrder: category.sortOrder,
+        planCount: category.planCount,
+        activePlanCount: category.activePlanCount,
+        disabledPlanCount: category.disabledPlanCount,
+        migrationVersion: MIGRATION_VERSION,
+        updatedAt: timestamp,
+      }, { merge: true });
+      pending += 1;
+      if (pending >= WRITE_BATCH_SIZE) {
+        await batch.commit();
+        batch = db.batch();
+        pending = 0;
+      }
+    }
+    if (pending) await batch.commit();
+
+    await setMigrationState(stateRef, {
+      status: "ready",
+      version: MIGRATION_VERSION,
+      planCount: plans.length,
+      categoryCount: preview.categories.length,
+      completedAt: new Date().toISOString(),
+      reason: null,
+    });
+    console.log("Category metadata migration completed. Backend data-plan mutations are now enabled.");
+  } catch (error) {
+    if (stateRef) {
+      await setMigrationState(stateRef, {
+        status: "blocked",
+        version: MIGRATION_VERSION,
+        blockedAt: new Date().toISOString(),
+        reason: "Migration did not complete. Rerun the dry-run and inspect Firestore before retrying.",
+      }).catch(() => {});
+    }
+    throw error;
+  }
+}
+
+main().catch((error) => {
+  console.error("Data-plan category migration failed:", error?.message || error);
+  process.exitCode = 1;
+});
