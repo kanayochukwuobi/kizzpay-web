@@ -160,6 +160,9 @@ export function createWalletRouter({ requireFirebaseAuth, walletReadStore }) {
         nextCursor: page.nextCursor,
       });
     } catch (error) {
+      if (error instanceof TypeError) {
+        return res.status(400).json({ error: "The wallet transaction history cursor is invalid." });
+      }
       console.error("Wallet transaction history request failed:", error);
       return res.status(500).json({ error: "Unable to load wallet transactions right now." });
     }
