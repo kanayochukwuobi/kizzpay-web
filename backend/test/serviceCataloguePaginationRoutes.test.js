@@ -67,6 +67,11 @@ test("admin service catalogue is bounded and includes disabled entries", async (
     assert.equal(response.status, 200);
     assert.equal(body.services[0].status, "disabled");
     assert.deepEqual(query[1].filters, []);
+    assert.deepEqual(query[1].orderBy, [
+      { field: "sortOrder", direction: "asc" },
+      { field: "name", direction: "asc" },
+      { field: "__name__", direction: "asc" },
+    ]);
     assert.equal(query[1].limit, 2);
   });
 });
