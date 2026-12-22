@@ -2,7 +2,7 @@
 import {useCallback,useEffect,useState,type FormEvent} from "react";
 import Link from "next/link";
 import {useRouter} from "next/navigation";
-import {addDoc,collection,deleteDoc,deleteField,doc,getDoc,getDocs,serverTimestamp,setDoc,updateDoc,writeBatch} from "firebase/firestore";
+import {collection,deleteField,doc,getDoc,getDocs,serverTimestamp,writeBatch} from "firebase/firestore";
 import {signOut} from "firebase/auth";
 import {ArrowLeft,Save,ShieldCheck,Trash2,X,Package} from "lucide-react";
 import {auth,db} from "@/lib/firebase";
