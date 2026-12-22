@@ -52,7 +52,7 @@ export default function GamesPage() {
     let live = true;
     Promise.all([
       fetch(`${apiBase}/api/games/page`, { cache: "no-store" }).then((r) => { if (!r.ok) throw new Error("Games could not be loaded"); return r.json(); }),
-      fetch(`${apiBase}/api/promotions?placement=games`, { cache: "no-store" }).then((r) => r.ok ? r.json() : { promotions: [] }),
+      fetch(`${apiBase}/api/promotions/page?placement=games`, { cache: "no-store" }).then((r) => r.ok ? r.json() : { promotions: [] }),
     ]).then(([gameData, promoData]) => {
       if (!live) return;
       setGames(Array.isArray(gameData.games) ? gameData.games : []);
