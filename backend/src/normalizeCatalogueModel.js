@@ -1,5 +1,5 @@
 export function normalizeDataPlanCategoryLabel(value) {
-  return String(value || "").trim().replace(/[_-]+/g, " ").replace(/\\b\\w/g, (letter) => letter.toUpperCase());
+  return String(value || "").trim().replace(/[_-]+/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
 export function resolveDataPlanNetworkFields(data, lookups) {
