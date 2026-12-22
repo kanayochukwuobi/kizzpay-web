@@ -4,7 +4,8 @@ import { createDataPlanCursorCodec } from "./dataPlanCursor.js";
 const CUSTOMER_PAGE_SIZE = 24;
 const ADMIN_PAGE_SIZE = 50;
 const CATEGORIES = ["Airtime & Data", "Bills & Utilities", "Digital & Fun", "More"];
-const CURSOR_SCOPE = { networkId: "service_catalogue", category: "service_catalogue" };
+const CUSTOMER_CURSOR_SCOPE = { networkId: "service_catalogue", category: "service_catalogue" };
+const ADMIN_CURSOR_SCOPE = { networkId: "service_catalogue", category: "admin_service_catalogue" };
 
 function mapService({ id, data = {} }) {
   return {
@@ -35,17 +36,22 @@ export function createServiceCataloguePaginationRouter({
 
   async function readPage(req, res, admin) {
     if (!codec) return res.status(503).json({ error: "Service catalogue pagination is not configured." });
+    const scope = admin ? ADMIN_CURSOR_SCOPE : CUSTOMER_CURSOR_SCOPE;
     const token = req.query.cursor === undefined ? "" : String(req.query.cursor);
     let startAfter = [];
     if (token) {
-      const decoded = codec.decode(token, CURSOR_SCOPE);
+      const decoded = codec.decode(token, scope);
       if (!decoded.ok) return res.status(400).json({ error: "The service catalogue cursor is invalid or expired. Reload the list." });
       startAfter = decoded.values;
     }
     try {
       const result = await readCollectionPage("serviceCatalog", {
         filters: admin ? [] : [["status", "in", ["active", "coming_soon"]]],
-        orderBy: [
+        orderBy: admin ? [
+          { field: "sortOrder", direction: "asc" },
+          { field: "name", direction: "asc" },
+          { field: "__name__", direction: "asc" },
+        ] : [
           { field: "category", direction: "asc" },
           { field: "sortOrder", direction: "asc" },
           { field: "name", direction: "asc" },
@@ -56,11 +62,11 @@ export function createServiceCataloguePaginationRouter({
       });
       const services = result.documents.map(mapService).filter((item) =>
         item.name && CATEGORIES.includes(item.category)
+        && (admin || (CATEGORIES.includes(item.category) && ["active", "coming_soon"].includes(item.status)))
         && Number.isFinite(item.sortOrder) && item.sortOrder >= 0
-        && (admin || ["active", "coming_soon"].includes(item.status))
       );
       const nextCursor = result.hasMore && result.nextCursor
-        ? codec.encode({ ...CURSOR_SCOPE, values: result.nextCursor }) : null;
+        ? codec.encode({ ...scope, values: result.nextCursor }) : null;
       return res.set("Cache-Control", "no-store").json({
         services, hasMore: result.hasMore === true, nextCursor,
         pageSize: admin ? adminPageSize : customerPageSize,
