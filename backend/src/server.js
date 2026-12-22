@@ -13,6 +13,7 @@ import { createServiceProductPaginationRouter } from "./serviceProductPagination
 import { createGamePaginationRouter } from "./gamePaginationRoutes.js";
 import { createPromotionPaginationRouter } from "./promotionPaginationRoutes.js";
 import { createServiceCataloguePaginationRouter } from "./serviceCataloguePaginationRoutes.js";
+import { createAirtimeNetworkAdminPaginationRouter } from "./airtimeNetworkAdminPaginationRoutes.js";
 import { createFirestoreWalletReadStore } from "./wallet/firestoreWalletReadStore.js";
 import { createWalletRouter } from "./wallet/walletRoutes.js";
 import { createConfiguredPaymentProvider } from "./payments/paymentProviderConfig.js";
@@ -183,6 +184,13 @@ app.use("/api", createPromotionPaginationRouter({
 }));
 
 app.use("/api", createServiceCataloguePaginationRouter({
+  readCollectionPage: readCatalogueCollectionPage,
+  requireFirebaseAuth,
+  requireAdmin,
+  cursorSecret: process.env.CATALOGUE_CURSOR_SECRET,
+}));
+
+app.use("/api", createAirtimeNetworkAdminPaginationRouter({
   readCollectionPage: readCatalogueCollectionPage,
   requireFirebaseAuth,
   requireAdmin,
