@@ -16,6 +16,11 @@ function formatNaira(value: number) {
   return `₦${Number(value || 0).toLocaleString("en-NG")}`;
 }
 
+async function getApiError(response: Response, fallback: string) {
+  const body = await response.json().catch(() => null);
+  return typeof body?.error === "string" && body.error.trim() ? body.error : fallback;
+}
+
 function NetworkLogo({ network }: { network: Network }) {
   const code = (network.code + " " + network.name).toLowerCase();
   const brand = code.includes("mtn") ? "mtn" : code.includes("airtel") ? "airtel" : code.includes("glo") ? "glo" : code.includes("9mobile") ? "nine" : "generic";
@@ -127,7 +132,7 @@ export default function MobileDataPage() {
       try {
         const query = new URLSearchParams({ networkId: selectedNetwork.id });
         const response = await fetch(`${api}/api/data-plan-categories?${query.toString()}`, { cache: "no-store" });
-        if (!response.ok) throw new Error("We couldn't load data categories for this network. Please try again.");
+        if (!response.ok) throw new Error(await getApiError(response, "We couldn't load data categories for this network. Please try again."));
         const data = await response.json();
         if (!cancelled) {
           const nextCategories: PlanCategory[] = Array.isArray(data.categories) ? data.categories : [];
@@ -157,7 +162,7 @@ export default function MobileDataPage() {
       try {
         const query = new URLSearchParams({ networkId: selectedNetwork.id, category });
         const response = await fetch(`${api}/api/data-plans/page?${query.toString()}`, { cache: "no-store" });
-        if (!response.ok) throw new Error("We couldn't load plans for this category. Please try again.");
+        if (!response.ok) throw new Error(await getApiError(response, "We couldn't load plans for this category. Please try again."));
         const data = await response.json();
         if (!cancelled) {
           setPlans(Array.isArray(data.plans) ? data.plans : []);
@@ -190,7 +195,7 @@ export default function MobileDataPage() {
         cache: "no-store",
         signal: controller.signal,
       });
-      if (!response.ok) throw new Error("We couldn't load more plans. Please try again.");
+      if (!response.ok) throw new Error(await getApiError(response, "We couldn't load more plans. Please try again."));
       const data = await response.json();
       if (controller.signal.aborted) return;
       const nextPage: DataPlan[] = Array.isArray(data.plans) ? data.plans : [];
