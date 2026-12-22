@@ -20,7 +20,7 @@ function makeRecord(id, ownerUid, walletType, currency, direction, amountMinor, 
   };
 }
 
-function makeApp({ uid = "customer-a", records = [], fail = false } = {}) {
+function makeApp({ uid = "customer-a", records = [], fail = false, migrationRequired = false } = {}) {
   const app = express();
   const auth = (req, _res, next) => {
     req.firebaseUser = { uid };
@@ -29,6 +29,11 @@ function makeApp({ uid = "customer-a", records = [], fail = false } = {}) {
   const walletReadStore = {
     async getOwnerWalletBalances(ownerUid) {
       if (fail) throw new Error("private Firestore detail");
+      if (migrationRequired) {
+        const error = new Error("migration required");
+        error.code = "WALLET_BALANCE_MIGRATION_REQUIRED";
+        throw error;
+      }
       const transactions = records
         .filter((record) => record.ownerUid === ownerUid)
         .map((record) => record.transaction);
@@ -82,6 +87,15 @@ test("wallet summary returns four separate zero-balance accounts for the authent
     ["savings", "GBP", 0],
   ]);
   assert.equal(response.headers.get("cache-control"), "no-store");
+});
+
+test("returns a temporary unavailable response while legacy balances await migration", async () => {
+  const response = await request(makeApp({ migrationRequired: true }), "/api/wallets");
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await response.json(), {
+    error: "Wallet balances are being prepared. Please try again later.",
+  });
 });
 
 test("wallet summary calculates balances from only the authenticated owner's ledger", async () => {
