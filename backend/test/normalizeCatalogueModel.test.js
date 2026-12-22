@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resolveDataPlanNetworkFields } from "../src/normalizeCatalogueModel.js";
+import { normalizeDataPlanCategoryLabel, resolveDataPlanNetworkFields } from "../src/normalizeCatalogueModel.js";
 
 const lookups = {
   byId: new Map([
@@ -133,4 +133,10 @@ test("pagination audit preserves category slugs and customer-facing labels separ
   assert.equal(category.conflictingLabels, true);
   assert.equal(audit.networks[0].categoryLabelConflicts, 1);
   assert.equal(audit.networks[0].paginationReadyAfterNormalization, false);
+});
+
+
+test("derives readable legacy category labels from slugs", () => {
+  assert.equal(normalizeDataPlanCategoryLabel("three_months-social"), "Three Months Social");
+  assert.equal(normalizeDataPlanCategoryLabel("daily"), "Daily");
 });
