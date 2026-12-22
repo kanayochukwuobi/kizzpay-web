@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, updateDoc } from "firebase/firestore";
+import { addDoc, collection, deleteDoc, doc, getDoc, serverTimestamp, updateDoc } from "firebase/firestore";
 import { ArrowLeft, Save, Trash2, RefreshCw, DownloadCloud } from "lucide-react";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/components/AuthProvider";
@@ -31,23 +31,49 @@ export default function AdminAirtimeNetworksPage() {
   const [notice, setNotice] = useState("");
   const [saving, setSaving] = useState(false);
   const [seeding, setSeeding] = useState(false);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  const adminRequest = useCallback(async (cursor?: string) => {
+    if (!user) throw new Error("Your administrator session has expired. Sign in again.");
+    const token = await user.getIdToken();
+    const base = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+    const query = cursor ? "?cursor=" + encodeURIComponent(cursor) : "";
+    const response = await fetch(base + "/api/admin/airtime-networks/page" + query, {
+      headers: { Authorization: "Bearer " + token }, cache: "no-store",
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || "Airtime networks could not be loaded.");
+    return result;
+  }, [user]);
 
   const load = useCallback(async () => {
-    const snap = await getDocs(collection(db, "airtimeNetworks"));
-    setItems(snap.docs.map((d) => {
-      const data = d.data();
-      const status = (data.status || (data.active === true ? "active" : "disabled")) as NetworkStatus;
-      return {
-        id: d.id,
-        name: data.name || "",
-        code: data.code || "",
-        logoUrl: data.logoUrl || "",
-        prefixes: Array.isArray(data.prefixes) ? data.prefixes : [],
-        status,
-        sortOrder: Number(data.sortOrder || 0),
-      };
-    }).sort((a, b) => a.sortOrder - b.sortOrder));
-  }, []);
+    const page = await adminRequest();
+    setItems(Array.isArray(page.networks) ? page.networks as Network[] : []);
+    setNextCursor(typeof page.nextCursor === "string" ? page.nextCursor : null);
+    setHasMore(page.hasMore === true);
+  }, [adminRequest]);
+
+  const loadMore = useCallback(async () => {
+    if (!nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const page = await adminRequest(nextCursor);
+      const incoming = Array.isArray(page.networks) ? page.networks as Network[] : [];
+      setItems((current) => {
+        const known = new Set(current.map((item) => item.id));
+        return [...current, ...incoming.filter((item) => !known.has(item.id))];
+      });
+      setNextCursor(typeof page.nextCursor === "string" ? page.nextCursor : null);
+      setHasMore(page.hasMore === true);
+      setNotice("");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not load more networks.");
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [adminRequest, nextCursor, loadingMore]);
 
   useEffect(() => {
     let alive = true;
@@ -75,7 +101,7 @@ export default function AdminAirtimeNetworksPage() {
           if (alive) setNotice("");
         } catch (error) {
           console.error("Admin is verified, but airtime networks could not be loaded:", error);
-          if (alive) setNotice("Your admin access is valid, but the network list could not be loaded. Check the airtimeNetworks Firestore read rules, then select Refresh.");
+          if (alive) setNotice("Your admin access is valid, but the network list could not be loaded. Check the admin API, cursor secret and required Firestore index, then select Refresh.");
         }
       } catch (error) {
         console.error("Could not verify administrator access:", error);
@@ -94,7 +120,7 @@ export default function AdminAirtimeNetworksPage() {
       setNotice("Network list refreshed.");
     } catch (error) {
       console.error("Could not refresh airtime networks:", error);
-      setNotice("Could not load network records. Check airtimeNetworks Firestore read permissions and try again.");
+      setNotice("Could not load network records. Check the admin API, cursor secret and required Firestore index, then try again.");
     }
   }
 
@@ -229,7 +255,7 @@ export default function AdminAirtimeNetworksPage() {
         </section>
 
         <section className="kp-admin-panel kp-admin-list-panel">
-          <div className="kp-admin-panel-heading"><div><h2>Configured networks <span>{items.length}</span></h2><p>Coming Soon providers appear as unavailable; disabled providers are hidden.</p></div></div>
+          <div className="kp-admin-panel-heading"><div><h2>Loaded networks <span>{items.length}</span></h2><p>Coming Soon providers appear as unavailable; disabled providers are hidden.</p></div></div>
           {notice && <p className="kp-admin-notice" role="status">{notice}</p>}
           {items.length === 0 ? (
             <div className="kp-admin-empty">No networks configured. Use “Load default networks” to add MTN, Airtel, Glo and 9mobile automatically.</div>
@@ -252,6 +278,7 @@ export default function AdminAirtimeNetworksPage() {
               ))}
             </div>
           )}
+          {hasMore && <div className="kp-admin-form-actions"><button type="button" onClick={loadMore} disabled={loadingMore}>{loadingMore ? "Loading..." : "Load more networks"}</button></div>}
         </section>
       </div>
     </main>
