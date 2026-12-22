@@ -126,3 +126,21 @@ to finish building before making the paginated API available.
 The migration and index have not been applied to a live Firestore project as part of
 this source change. The endpoints remain unavailable until the migration is ready;
 do not set the migration state manually or bypass the readiness check.
+
+
+## Service-product pagination
+
+The customer service-product pages now use:
+
+- `GET /api/service-products/page?service=...` — returns up to 24 active products for one supported service.
+- Pass the returned signed `nextCursor` back unchanged to load the next page.
+- Ordering is stable by `sortOrder`, product name, then document ID. Cursors expire after 30 minutes and are bound to the selected service.
+- The admin manager uses `GET /api/admin/service-products?service=...`, which requires a verified Firebase session and the trusted administrator role. It returns up to 50 products, including inactive records, and loads private metadata only for those page IDs.
+
+Both endpoints require `CATALOGUE_CURSOR_SECRET` to be configured with at least 32 random bytes. They do not require the data-plan category migration state. The customer response is explicitly mapped to public product fields; provider metadata and private configuration are never included. The admin endpoint retrieves private configuration only for the current bounded page.
+
+The admin list no longer performs an automatic metadata migration when opened. Legacy metadata is surfaced only to the authenticated administrator for the corresponding page; saving that product moves the value to `privateServiceProductConfig` and removes the legacy public-document field. Review and back up existing records before doing any separate bulk cleanup.
+
+Two composite indexes are defined for `serviceProducts`: one for customer reads filtered by `service` and `active`, and one for admin reads filtered by `service`. Deploy `firestore.indexes.json` and wait for both indexes to finish building before relying on these endpoints.
+
+The older `GET /api/service-products?service=...` compatibility endpoint remains in the catalogue router for clients not yet migrated. It still performs an unbounded read and must not be used by new clients; remove it only after all other clients (including any separate mobile app) have moved to the paginated endpoint.
