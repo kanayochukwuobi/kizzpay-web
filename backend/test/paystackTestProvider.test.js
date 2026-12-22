@@ -62,6 +62,27 @@ test("Paystack Test Mode initialization sends NGN minor units and owner metadata
   assert.equal(result.authorizationUrl, "https://checkout.paystack.com/test-access");
 });
 
+
+test("Paystack initialization rejects HTTPS URLs outside the official checkout host", async () => {
+  for (const authorizationUrl of [
+    "https://evil.example/checkout",
+    "https://checkout.paystack.com.evil.example/session",
+    "http://checkout.paystack.com/session",
+    "https://user@checkout.paystack.com/session",
+  ]) {
+    const provider = createPaystackTestProvider({
+      secretKey: "sk_test_example123",
+      fetchImpl: async () => jsonResponse({
+        reference: payment.reference,
+        authorization_url: authorizationUrl,
+      }),
+    });
+    await assert.rejects(provider.initialize(payment), {
+      code: "PAYMENT_PROVIDER_UNAVAILABLE",
+    });
+  }
+});
+
 test("Paystack Test Mode initialization rejects missing customer email", async () => {
   const provider = createPaystackTestProvider({
     secretKey: "sk_test_example123",
