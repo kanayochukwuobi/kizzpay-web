@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { createWalletFundingService } from "../src/payments/walletFundingService.js";
 import { createTestPaymentProvider } from "../src/payments/testPaymentProvider.js";
 
-function makeHarness() {
-  const provider = createTestPaymentProvider();
+function makeHarness({ provider: suppliedProvider, failMarkCreditedOnce = false } = {}) {
+  const provider = suppliedProvider || createTestPaymentProvider();
   const payments = new Map();
   const ledgerCalls = [];
   const paymentStore = {
@@ -19,7 +19,16 @@ function makeHarness() {
     async markCredited(reference, ownerUid, ledgerId) {
       const record = payments.get(reference);
       if (!record || record.ownerUid !== ownerUid) throw new Error("payment owner mismatch");
+      if (failMarkCreditedOnce) {
+        failMarkCreditedOnce = false;
+        throw new Error("temporary payment-store failure");
+      }
       payments.set(reference, { ...record, status: "credited", ledgerId });
+    },
+    async markInitializationFailed(reference, ownerUid) {
+      const record = payments.get(reference);
+      if (!record || record.ownerUid !== ownerUid) throw new Error("payment owner mismatch");
+      payments.set(reference, { ...record, status: "initialization_failed" });
     },
   };
   const ledgerStore = {
@@ -107,6 +116,58 @@ test("wallet funding is idempotent after the payment is credited", async () => {
 
   assert.equal(retry.alreadyCredited, true);
   assert.equal(ledgerCalls.length, 1);
+});
+
+
+test("failed provider initialization marks its pending record unusable", async () => {
+  const provider = {
+    async initialize() { throw new Error("provider unavailable"); },
+    async verify() { throw new Error("must not verify"); },
+  };
+  const { service, payments } = makeHarness({ provider });
+  await assert.rejects(
+    service.initialize({ ownerUid: "customer-a", amount: "1000" }),
+    /provider unavailable/,
+  );
+  const [record] = payments.values();
+  assert.equal(record.status, "initialization_failed");
+  await assert.rejects(
+    service.verify({ ownerUid: "customer-a", reference: record.reference }),
+    { code: "PAYMENT_STATE_CONFLICT" },
+  );
+});
+
+test("verification retry recovers when ledger posting succeeded but payment status update failed", async () => {
+  const { service, provider, ledgerCalls, payments } = makeHarness({ failMarkCreditedOnce: true });
+  const initialized = await service.initialize({ ownerUid: "customer-a", amount: "1000" });
+  await provider.completeForTest(initialized.reference);
+
+  await assert.rejects(
+    service.verify({ ownerUid: "customer-a", reference: initialized.reference }),
+    /temporary payment-store failure/,
+  );
+  assert.equal(payments.get(initialized.reference).status, "pending");
+
+  const retry = await service.verify({ ownerUid: "customer-a", reference: initialized.reference });
+  assert.equal(retry.status, "credited");
+  assert.equal(payments.get(initialized.reference).status, "credited");
+  assert.equal(ledgerCalls.length, 2);
+  assert.equal(ledgerCalls[0].idempotencyKey, ledgerCalls[1].idempotencyKey);
+});
+
+test("concurrent verification attempts use the same deterministic ledger idempotency key", async () => {
+  const { service, provider, ledgerCalls, payments } = makeHarness();
+  const initialized = await service.initialize({ ownerUid: "customer-a", amount: "1000" });
+  await provider.completeForTest(initialized.reference);
+
+  const results = await Promise.all([
+    service.verify({ ownerUid: "customer-a", reference: initialized.reference }),
+    service.verify({ ownerUid: "customer-a", reference: initialized.reference }),
+  ]);
+
+  assert.equal(results.every((result) => result.status === "credited"), true);
+  assert.equal(new Set(ledgerCalls.map((record) => record.idempotencyKey)).size, 1);
+  assert.equal(payments.get(initialized.reference).status, "credited");
 });
 
 test("wallet funding rejects malformed references", async () => {
