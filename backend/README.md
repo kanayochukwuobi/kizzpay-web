@@ -176,3 +176,16 @@ The older `GET /api/promotions?placement=...` compatibility endpoint remains unb
 The current web Mobile Data screen and admin plan manager use paginated APIs. The older `GET /api/data-plans?networkId=...` route remains as an unbounded compatibility endpoint for clients not yet migrated. Do not use it in new clients; remove it after any separate mobile client has moved to the customer page API.
 
 The `serviceCatalog` and `airtimeNetworks` collections remain on their simple list endpoints for now. They are curated reference lists (service definitions and network operators), not per-service product inventories; current expected growth is small. Revisit pagination if their record counts or admin loading times show material growth. The product-heavy service catalogue, game packs and promotion records have separate bounded page endpoints.
+
+
+## Service catalogue pagination
+
+The current customer Services page, service search, and administrator Services manager use bounded endpoints:
+
+- `GET /api/services/page` returns up to 24 active or coming-soon services, ordered by category, sort order, name and document ID.
+- `GET /api/admin/services/page` requires a verified Firebase session and administrator role and returns up to 50 records, including disabled and malformed-category records so administrators can review and correct them.
+- Both endpoints use signed, expiring cursors. Customer and admin cursor scopes are separate.
+
+The service catalogue uses the generic catalogue normalization script to populate missing or non-numeric `sortOrder` values. Review the script's dry-run output and take a Firestore backup before any explicitly approved `--apply` run. The two service-catalogue composite indexes are defined in `firestore.indexes.json`; deploy and wait for them before using the new endpoints.
+
+The legacy `GET /api/services` endpoint remains for older clients. The current web customer and admin screens use the paginated routes. Do not use the legacy endpoint in new clients; remove it only after any separate mobile client has migrated.
