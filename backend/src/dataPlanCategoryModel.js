@@ -17,13 +17,22 @@ export function dataPlanCategoryDocumentId(networkId, categoryKey) {
 
 /**
  * Incrementally builds deterministic per-network category metadata.
- * Keeping only category aggregates in memory makes the one-time migration
- * independent of the total number of plan documents.
+ * Memory use is proportional to distinct categories, not the number of plans.
+ * Invalid-plan diagnostics are capped to keep damaged catalogues bounded too.
  */
-export function createDataPlanCategoryMetadataAccumulator() {
+export function createDataPlanCategoryMetadataAccumulator({ invalidSampleLimit = 100 } = {}) {
+  if (!Number.isInteger(invalidSampleLimit) || invalidSampleLimit < 0) {
+    throw new TypeError("Invalid-plan sample limit must be a non-negative integer.");
+  }
   const categories = new Map();
   const invalidPlans = [];
+  let invalidPlanCount = 0;
   let planCount = 0;
+
+  function recordInvalid(planId, missing) {
+    invalidPlanCount += 1;
+    if (invalidPlans.length < invalidSampleLimit) invalidPlans.push({ planId, missing });
+  }
 
   return {
     add(plan) {
@@ -34,17 +43,17 @@ export function createDataPlanCategoryMetadataAccumulator() {
       const categoryKey = normalizeDataPlanCategoryKey(data.category);
       const label = String(data.categoryLabel || "").trim();
       if (!networkId || !categoryKey || !label) {
-        invalidPlans.push({ planId, missing: [
+        recordInvalid(planId, [
           ...(!networkId ? ["networkId"] : []),
           ...(!categoryKey ? ["category"] : []),
           ...(!label ? ["categoryLabel"] : []),
-        ] });
+        ]);
         return;
       }
 
       const order = Number(data.categoryOrder ?? 0);
       if (!Number.isFinite(order) || order < 0) {
-        invalidPlans.push({ planId, missing: ["validCategoryOrder"] });
+        recordInvalid(planId, ["validCategoryOrder"]);
         return;
       }
 
@@ -55,49 +64,45 @@ export function createDataPlanCategoryMetadataAccumulator() {
           id: dataPlanCategoryDocumentId(networkId, categoryKey),
           networkId,
           categoryKey,
-          labelValues: new Set(),
-          orderValues: new Set(),
+          label,
+          sortOrder: order,
+          conflictingLabels: false,
+          conflictingSortOrder: false,
           planCount: 0,
           activePlanCount: 0,
           disabledPlanCount: 0,
         };
         categories.set(key, category);
+      } else {
+        if (category.label !== label) {
+          category.conflictingLabels = true;
+          if (label.localeCompare(category.label) < 0) category.label = label;
+        }
+        if (category.sortOrder !== order) {
+          category.conflictingSortOrder = true;
+          category.sortOrder = Math.min(category.sortOrder, order);
+        }
       }
 
-      category.labelValues.add(label);
-      category.orderValues.add(order);
       category.planCount += 1;
       if ((data.status || "disabled") === "active") category.activePlanCount += 1;
       else category.disabledPlanCount += 1;
     },
 
     finish() {
-      const records = [...categories.values()].map((category) => {
-        const labels = [...category.labelValues].sort((a, b) => a.localeCompare(b));
-        const orders = [...category.orderValues].sort((a, b) => a - b);
-        return {
-          id: category.id,
-          networkId: category.networkId,
-          categoryKey: category.categoryKey,
-          label: labels[0],
-          sortOrder: orders[0],
-          planCount: category.planCount,
-          activePlanCount: category.activePlanCount,
-          disabledPlanCount: category.disabledPlanCount,
-          conflictingLabels: labels.length > 1,
-          conflictingSortOrder: orders.length > 1,
-        };
-      }).sort((a, b) =>
-        a.networkId.localeCompare(b.networkId)
-        || a.sortOrder - b.sortOrder
-        || a.label.localeCompare(b.label)
-      );
+      const records = [...categories.values()].map((category) => ({ ...category }))
+        .sort((a, b) =>
+          a.networkId.localeCompare(b.networkId)
+          || a.sortOrder - b.sortOrder
+          || a.label.localeCompare(b.label)
+        );
 
       return {
         planCount,
         categories: records,
         invalidPlans,
-        ready: invalidPlans.length === 0
+        invalidPlanCount,
+        ready: invalidPlanCount === 0
           && records.every((record) => !record.conflictingLabels && !record.conflictingSortOrder),
       };
     },
