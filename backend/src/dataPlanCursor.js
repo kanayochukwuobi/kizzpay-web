@@ -14,6 +14,18 @@ function sign(value, secret) {
 
 function validCursorValues(values) {
   if (!Array.isArray(values)) return false;
+  // Service catalogue ordering: category, sortOrder, name, document ID.
+  if (values.length === 4 && typeof values[0] === "string") {
+    return ["Airtime & Data", "Bills & Utilities", "Digital & Fun", "More"].includes(values[0])
+      && typeof values[1] === "number"
+      && Number.isFinite(values[1])
+      && values[1] >= 0
+      && typeof values[2] === "string"
+      && values[2].length <= 150
+      && typeof values[3] === "string"
+      && values[3].length > 0
+      && values[3].length <= 150;
+  }
   // Customer data-plan ordering: featured, sortOrder, price, document ID.
   if (values.length === 4 && typeof values[0] === "boolean") {
     return typeof values[1] === "number"
