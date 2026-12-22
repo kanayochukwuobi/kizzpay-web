@@ -25,7 +25,7 @@ export default function ServiceProductPage({kind}:{kind:Kind}){
  useEffect(()=>{const sync=()=>setTheme(localStorage.getItem("kizzpay-dashboard-theme")==="dark"?"dark":"light");sync();window.addEventListener("storage",sync);window.addEventListener("kizzpay-theme-change",sync);return()=>{window.removeEventListener("storage",sync);window.removeEventListener("kizzpay-theme-change",sync)}},[]);
  useEffect(()=>{let live=true;Promise.all([
  fetch(api+"/api/service-products/page?service="+kind,{cache:"no-store"}).then(r=>{if(!r.ok)throw Error("Catalogue could not be loaded");return r.json()}),
- fetch(api+"/api/promotions?placement="+kind,{cache:"no-store"}).then(r=>r.ok?r.json():{promotions:[]})
+ fetch(api+"/api/promotions/page?placement="+kind,{cache:"no-store"}).then(r=>r.ok?r.json():{promotions:[]})
  ]).then(([p,b])=>{if(!live)return;setProducts(Array.isArray(p.products)?p.products:[]);setNextCursor(typeof p.nextCursor==="string"?p.nextCursor:null);setHasMore(p.hasMore===true);setPromos(Array.isArray(b.promotions)?b.promotions:[])}).catch(e=>console.error(c.title+" page data could not be loaded:",e)).finally(()=>{if(live)setBusy(false)});return()=>{live=false}},[kind,c.title]);
  useEffect(()=>{if(!user&&!loading)router.replace("/login")},[user,loading,router]);
  useEffect(()=>{if(promos.length<2)return;const t=window.setInterval(()=>setPromoIndex(i=>(i+1)%promos.length),5000);return()=>window.clearInterval(t)},[promos.length]);
