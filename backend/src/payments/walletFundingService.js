@@ -118,7 +118,12 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
         || result.reference !== payment.reference
         || result.amountMinor !== payment.amountMinor
         || result.currency !== payment.currency) {
-        return Object.freeze({ reference, status: "pending", credited: false });
+        return Object.freeze({
+          reference,
+          status: "pending",
+          credited: false,
+          verificationReason: result.reason || "provider_verification_incomplete",
+        });
       }
 
       // Use the immutable payment creation timestamp so every verification
