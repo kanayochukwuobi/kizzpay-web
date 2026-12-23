@@ -74,3 +74,17 @@ test("cursor codec rejects weak secrets, unsafe lifetimes and invalid cursor val
     assert.throws(() => codec.encode(sample({ values })), /cursor values are invalid/);
   }
 });
+
+
+test("security event cursors accept a bounded ISO timestamp and document ID", () => {
+  const codec = createDataPlanCursorCodec({ secret: SECRET, now: () => 1_800_000_000 });
+  const token = codec.encode({
+    networkId: "security_events",
+    category: "admin_security_events",
+    values: ["2026-12-23T00:00:00.000Z", "event-123"],
+  });
+  assert.deepEqual(codec.decode(token, {
+    networkId: "security_events",
+    category: "admin_security_events",
+  }), { ok: true, values: ["2026-12-23T00:00:00.000Z", "event-123"] });
+});
