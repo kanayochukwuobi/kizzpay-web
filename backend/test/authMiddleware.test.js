@@ -20,7 +20,7 @@ function createResponse() {
 async function invoke(handler, { authorization, uid = "customer-uid" } = {}) {
   const req = {
     headers: authorization ? { authorization } : {},
-    firebaseUser: { uid },
+    firebaseUser: { uid, email: uid === "admin-uid" ? "owner@example.test" : "customer@example.test", email_verified: true },
   };
   const res = createResponse();
   let nextCalled = false;
@@ -153,8 +153,6 @@ test("returns a safe service error when the admin profile lookup fails", async (
 test("only the configured Firebase UID receives super-admin access", async () => {
   const middleware = createHarness({ superAdminUid: "admin-uid", superAdminEmail: "owner@example.test" });
   const allowed = await invoke(middleware.requireSuperAdmin, { uid: "admin-uid" });
-  allowed.req.firebaseUser.email = "owner@example.test";
-  allowed.req.firebaseUser.email_verified = true;
   assert.equal(allowed.res.statusCode, 200);
   assert.equal(allowed.req.firebaseUserProfile.role, "admin");
   assert.equal(allowed.nextCalled, true);
@@ -175,8 +173,6 @@ test("super-admin access fails closed when no owner UID is configured", async ()
 test("super-admin UID configuration ignores accidental surrounding whitespace", async () => {
   const middleware = createHarness({ superAdminUid: "  admin-uid  ", superAdminEmail: " OWNER@example.test " });
   const { req, res, nextCalled } = await invoke(middleware.requireSuperAdmin, { uid: "admin-uid" });
-  req.firebaseUser.email = "owner@example.test";
-  req.firebaseUser.email_verified = true;
   assert.equal(res.statusCode, 200);
   assert.equal(nextCalled, true);
 });
