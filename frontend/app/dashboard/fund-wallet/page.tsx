@@ -73,6 +73,8 @@ export default function FundWalletPage() {
     const onReturn = () => { if (document.visibilityState === "visible") void verifyPayment(true); };
     window.addEventListener("focus", onReturn);
     document.addEventListener("visibilitychange", onReturn);
+    // Also reconcile a pending reference restored after a page reload.
+    void verifyPayment(true);
     return () => { window.removeEventListener("focus", onReturn); document.removeEventListener("visibilitychange", onReturn); };
   }, [reference, verifyPayment]);
 
