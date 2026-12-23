@@ -205,3 +205,36 @@ The older `GET /api/data-plans` endpoint remains an unbounded compatibility rout
 Airtime and Mobile Data purchase screens use `GET /api/services/status?name=Airtime` or `?name=Mobile%20Data` rather than downloading the full service catalogue. The endpoint accepts only those supported service names, performs an exact Firestore name lookup, returns only the service ID/name/status, and fails closed if duplicate catalogue entries make the result ambiguous. The paginated `/api/services/page` endpoint remains the customer-facing catalogue for browse/search pages; the older full-list `/api/services` route is retained only for compatibility.
 
 The admin data-plan editor now obtains its network selector options from the authenticated `/api/admin/airtime-networks/page` endpoint instead of reading the `airtimeNetworks` collection directly from the browser.
+
+
+## API abuse controls and security activity
+
+The API currently applies a process-local limit of 120 requests per source IP per
+minute. Payment funding routes have stricter per-authenticated-customer limits:
+10 initialization attempts and 30 verification attempts per minute. These limits
+are separate. The IP limiter is a basic traffic guard, not a complete DDoS defence:
+distributed traffic from many IP addresses can bypass per-IP quotas. Its in-memory
+tracking map is capped at 10,000 sources and is not shared across backend instances.
+Use a shared rate-limit store and edge/WAF protection during the hosting stage.
+
+Responses with HTTP 401, 403, 429 or 5xx are recorded in the backend-owned
+securityEvents collection. Events are deduplicated to at most one record per
+source, category and minute to limit log-write amplification. Raw IP addresses,
+authorization headers and payment credentials are not stored. If
+SECURITY_LOG_HMAC_SECRET is configured with at least 32 random bytes, the event
+includes a keyed hash that helps correlate repeated source addresses without
+storing the address itself.
+
+The security activity page is restricted by SUPER_ADMIN_UID, which must be set
+to the owner's exact Firebase Authentication UID in the backend's local/protected
+environment. The UID must also have the trusted users/{uid}.role value admin.
+If the variable is blank, super-admin log access fails closed. Do not grant the
+super-admin UID to anyone else. Keep the real .env file out of Git.
+
+Each event currently receives an expiresAt value 90 days after creation.
+Automatic deletion is not active until the Firestore TTL policy for
+securityEvents.expiresAt is explicitly configured and deployed. Review and
+enable that policy separately before relying on automatic retention.
+
+These controls are source-code changes only. They do not configure a production
+WAF, shared rate-limit store, Firebase environment, or Firestore TTL policy.
