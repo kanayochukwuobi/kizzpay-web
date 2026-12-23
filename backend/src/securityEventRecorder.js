@@ -8,17 +8,23 @@ export function createSecurityEventRecorder({
   hashSecret = "",
   windowMs = WINDOW_MS,
   maxEntries = MAX_ENTRIES,
+  maxEventsPerWindow = 300,
   clock = Date.now,
 }) {
   if (typeof writeEvent !== "function") {
     throw new TypeError("A security event writer is required.");
   }
   if (!Number.isInteger(windowMs) || windowMs < 1_000
-    || !Number.isInteger(maxEntries) || maxEntries < 1) {
+    || !Number.isInteger(maxEntries) || maxEntries < 1
+    || !Number.isInteger(maxEventsPerWindow) || maxEventsPerWindow < 1) {
     throw new TypeError("Security event recorder limits are invalid.");
   }
 
   const recordedWindows = new Map();
+  let activeWindow = null;
+  let eventsWrittenThisWindow = 0;
+  let droppedPreviousWindow = 0;
+  let droppedInActiveWindow = 0;
 
   return function recordSecurityEvent(req, res) {
     const statusCode = Number(res.statusCode);
@@ -29,8 +35,20 @@ export function createSecurityEventRecorder({
     if (!category) return;
 
     const now = clock();
-    const ip = String(req.ip || req.socket?.remoteAddress || "unknown").slice(0, 128);
     const window = Math.floor(now / windowMs);
+    if (activeWindow !== window) {
+      activeWindow = window;
+      eventsWrittenThisWindow = 0;
+      droppedPreviousWindow = droppedInActiveWindow;
+      droppedInActiveWindow = 0;
+    }
+    if (eventsWrittenThisWindow >= maxEventsPerWindow) {
+      droppedInActiveWindow += 1;
+      return;
+    }
+    eventsWrittenThisWindow += 1;
+
+    const ip = String(req.ip || req.socket?.remoteAddress || "unknown").slice(0, 128);
     const dedupeKey = category + ":" + ip + ":" + window;
     if (recordedWindows.has(dedupeKey)) return;
 
@@ -62,6 +80,7 @@ export function createSecurityEventRecorder({
       userAgent,
       occurredAt: new Date(now).toISOString(),
       expiresAt: new Date(now + 90 * 24 * 60 * 60 * 1000),
+      droppedPreviousWindow: droppedPreviousWindow || 0,
     };
 
     Promise.resolve(writeEvent(event)).catch((error) => {
