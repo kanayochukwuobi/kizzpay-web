@@ -56,6 +56,13 @@ function validCursorValues(values) {
   if (values.length === 1) {
     return typeof values[0] === "string" && values[0].length > 0 && values[0].length <= 150;
   }
+  // Security event ordering: ISO timestamp, document ID.
+  if (values.length === 2 && typeof values[0] === "string" && typeof values[1] === "string") {
+    return values[0].length <= 40
+      && Number.isFinite(Date.parse(values[0]))
+      && values[1].length > 0
+      && values[1].length <= 150;
+  }
   // Admin catalogue ordering: sortOrder, document ID.
   if (values.length === 2) {
     return typeof values[0] === "number"
