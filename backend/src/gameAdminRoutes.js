@@ -55,6 +55,7 @@ export function createGameAdminRouter({ getDb, requireFirebaseAuth, requireAdmin
       }
       const timestamp = new Date().toISOString();
       const ref = await getDb().collection(collectionName).add({ ...data, createdAt: timestamp, updatedAt: timestamp });
+      req.adminAuditResourceId = ref.id;
       return res.set("Cache-Control", "no-store").status(201).json({ id: ref.id, [collectionName === "games" ? "game" : "pack"]: data });
     } catch (error) {
       const status = Number.isInteger(error?.status) ? error.status : 500;
