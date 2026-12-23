@@ -52,6 +52,10 @@ export function createSecurityEventRouter({
         method: String(data.method || ""),
         path: String(data.path || ""),
         actorUid: typeof data.actorUid === "string" ? data.actorUid : null,
+        resourceType: typeof data.resourceType === "string" ? data.resourceType : null,
+        resourceId: typeof data.resourceId === "string" ? data.resourceId : null,
+        changedFields: Array.isArray(data.changedFields)
+          ? data.changedFields.filter((field) => typeof field === "string").slice(0, 30) : [],
         ipHash: typeof data.ipHash === "string" ? data.ipHash : null,
         userAgent: String(data.userAgent || ""),
         occurredAt: String(data.occurredAt || ""),
