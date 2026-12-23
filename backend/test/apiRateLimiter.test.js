@@ -13,31 +13,30 @@ function response() {
   };
 }
 
-test("per-IP limiter allows the configured request count and blocks the next request", () => {
+test("token bucket allows a short burst then enforces the sustained per-IP rate", () => {
   let time = 1_800_000_000_000;
-  const limiter = createIpRateLimiter({ maxRequests: 2, windowMs: 60_000, clock: () => time });
+  const limiter = createIpRateLimiter({
+    maxRequests: 2, windowMs: 60_000, burstCapacity: 2, clock: () => time,
+  });
   const req = { ip: "192.0.2.1", socket: {} };
-  const first = response();
   let nextCount = 0;
-  limiter(req, first, () => nextCount++);
-  const second = response();
-  limiter(req, second, () => nextCount++);
-  const third = response();
-  limiter(req, third, () => nextCount++);
+  for (let i = 0; i < 2; i++) limiter(req, response(), () => nextCount++);
+  const blocked = response();
+  limiter(req, blocked, () => nextCount++);
   assert.equal(nextCount, 2);
-  assert.equal(third.statusCode, 429);
-  assert.equal(third.headers["RateLimit-Limit"], "2");
-  assert.equal(third.headers["RateLimit-Remaining"], "0");
-  assert.equal(third.headers["Retry-After"], "60");
-  time += 60_000;
-  const afterReset = response();
-  limiter(req, afterReset, () => nextCount++);
-  assert.equal(afterReset.statusCode, 200);
+  assert.equal(blocked.statusCode, 429);
+  assert.equal(blocked.headers["RateLimit-Limit"], "2");
+  assert.equal(blocked.headers["RateLimit-Remaining"], "0");
+  assert.equal(blocked.headers["Retry-After"], "30");
+  time += 30_000;
+  const afterRefill = response();
+  limiter(req, afterRefill, () => nextCount++);
+  assert.equal(afterRefill.statusCode, 200);
   assert.equal(nextCount, 3);
 });
 
-test("per-IP limits are independent across different source addresses", () => {
-  const limiter = createIpRateLimiter({ maxRequests: 1 });
+test("per-IP token buckets are independent across different source addresses", () => {
+  const limiter = createIpRateLimiter({ maxRequests: 1, burstCapacity: 1 });
   let nextCount = 0;
   for (const ip of ["192.0.2.1", "192.0.2.2"]) {
     limiter({ ip, socket: {} }, response(), () => nextCount++);
@@ -46,7 +45,7 @@ test("per-IP limits are independent across different source addresses", () => {
 });
 
 test("per-IP tracking map evicts old entries when its memory bound is reached", () => {
-  const limiter = createIpRateLimiter({ maxRequests: 1, maxTrackedIps: 2 });
+  const limiter = createIpRateLimiter({ maxRequests: 1, burstCapacity: 1, maxTrackedIps: 2 });
   for (const ip of ["192.0.2.1", "192.0.2.2", "192.0.2.3"]) {
     limiter({ ip, socket: {} }, response(), () => {});
   }
@@ -59,4 +58,5 @@ test("per-IP tracking map evicts old entries when its memory bound is reached", 
 
 test("invalid rate limiter configuration is rejected", () => {
   assert.throws(() => createIpRateLimiter({ maxRequests: 0 }), /configuration is invalid/i);
+  assert.throws(() => createIpRateLimiter({ burstCapacity: 0 }), /configuration is invalid/i);
 });
