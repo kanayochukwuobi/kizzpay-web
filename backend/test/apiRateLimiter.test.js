@@ -45,12 +45,16 @@ test("per-IP limits are independent across different source addresses", () => {
   assert.equal(nextCount, 2);
 });
 
-test("per-IP tracking map stays within its configured memory bound", () => {
-  const limiter = createIpRateLimiter({ maxRequests: 10, maxTrackedIps: 2 });
+test("per-IP tracking map evicts old entries when its memory bound is reached", () => {
+  const limiter = createIpRateLimiter({ maxRequests: 1, maxTrackedIps: 2 });
   for (const ip of ["192.0.2.1", "192.0.2.2", "192.0.2.3"]) {
     limiter({ ip, socket: {} }, response(), () => {});
   }
-  assert.equal(limiter.trackedIpCount, undefined);
+  const reintroduced = response();
+  let nextCalled = false;
+  limiter({ ip: "192.0.2.1", socket: {} }, reintroduced, () => { nextCalled = true; });
+  assert.equal(reintroduced.statusCode, 200);
+  assert.equal(nextCalled, true);
 });
 
 test("invalid rate limiter configuration is rejected", () => {
