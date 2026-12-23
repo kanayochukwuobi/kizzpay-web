@@ -12,6 +12,7 @@ import { useAuth } from "@/components/AuthProvider";
 type SecurityEvent = {
   id: string;
   category: string;
+  action?: string | null;
   severity: string;
   statusCode: number;
   method: string;
@@ -118,7 +119,7 @@ export default function AdminSecurityPage() {
           <div>
             <span className="kp-portal-kicker">PLATFORM SECURITY</span>
             <h1>Security activity</h1>
-            <p>Review blocked requests, authentication failures and server errors.</p>
+            <p>Review account session activity, blocked requests, authentication failures and server errors.</p>
           </div>
           <button type="button" className="kp-portal-secondary" onClick={() => loadFirstPage().catch((error) => setNotice(error instanceof Error ? error.message : "Refresh failed."))}>
             <RefreshCw size={16} /> Refresh
@@ -138,7 +139,7 @@ export default function AdminSecurityPage() {
             <article className="kp-portal-promo-row" key={event.id}>
               <div className="kp-portal-promo-placeholder"><ShieldAlert size={20} /></div>
               <div className="kp-portal-promo-copy">
-                <b>{event.category.split("_").join(" ")} · HTTP {event.statusCode}</b>
+                <b>{(event.action || event.category).split("_").join(" ")} · HTTP {event.statusCode}</b>
                 <span>{event.method} {event.path} · {event.occurredAt ? new Date(event.occurredAt).toLocaleString() : "Time unavailable"}</span>
                 <span>{event.actorUid ? "Account: " + event.actorUid : "Unauthenticated request"}{event.ipHash ? " · Network hash: " + event.ipHash.slice(0, 12) : ""}</span>
                 {event.userAgent && <span>{event.userAgent}</span>}
