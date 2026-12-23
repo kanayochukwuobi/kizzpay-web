@@ -2,7 +2,7 @@
 import {useCallback,useEffect,useState,type FormEvent} from "react";
 import Link from "next/link";
 import {useRouter} from "next/navigation";
-import {collection,deleteField,doc,getDoc,serverTimestamp,writeBatch} from "firebase/firestore";
+import {doc,getDoc} from "firebase/firestore";
 import {signOut} from "firebase/auth";
 import {ArrowLeft,Save,ShieldCheck,Trash2,X,Package} from "lucide-react";
 import {auth,db} from "@/lib/firebase";
@@ -24,6 +24,14 @@ export default function AdminServiceProductsPage({ serviceKind }: { serviceKind:
   if(!response.ok)throw new Error(result.error||"Service products could not be loaded.");
   return result;
  },[user,serviceKind]);
+ const adminMutate=useCallback(async(path:string,method:"POST"|"PUT"|"DELETE",payload?:unknown)=>{
+  if(!user)throw new Error("Your administrator session has expired. Sign in again.");
+  const token=await user.getIdToken();const base=process.env.NEXT_PUBLIC_API_URL||"http://localhost:5000";
+  const response=await fetch(base+"/api/admin/service-products"+path,{method,headers:{Authorization:"Bearer "+token,...(payload?{"Content-Type":"application/json"}:{})},...(payload?{body:JSON.stringify(payload)}:{}),cache:"no-store"});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(result.error||"Service product change could not be saved.");
+  return result;
+ },[user]);
  const load=useCallback(async()=>{
   const page=await adminRequest();
   setItems(Array.isArray(page.products)?page.products as Item[]:[]);
@@ -48,25 +56,13 @@ export default function AdminServiceProductsPage({ serviceKind }: { serviceKind:
  async function save(e:FormEvent){
   e.preventDefault();setSaving(true);
   try{
-    const { metadata, ...publicForm } = form;
-    const payload={...publicForm,service:serviceKind,name:form.name.trim(),updatedAt:serverTimestamp()};
-    const productRef = editing
-      ? doc(db,"serviceProducts",editing)
-      : doc(collection(db,"serviceProducts"));
-    const privateConfigRef = doc(db,"privateServiceProductConfig",productRef.id);
-    const batch = writeBatch(db);
-    if(editing) batch.update(productRef,{...payload,metadata:deleteField()});
-    else batch.set(productRef,{...payload,createdAt:serverTimestamp()});
-    if(metadata.trim()) {
-      batch.set(privateConfigRef,{metadata:metadata.trim(),updatedAt:serverTimestamp()},{merge:true});
-    } else {
-      batch.delete(privateConfigRef);
-    }
-    await batch.commit();
-    reset();await load();setNotice("Product saved. Private configuration is stored separately from the public catalogue.")
-  }catch(e){console.error(e);setNotice("Could not save product. Check administrator Firestore permissions.")}finally{setSaving(false)}
+    const payload={...form,service:serviceKind,name:form.name.trim(),description:form.description.trim(),imageUrl:form.imageUrl.trim(),category:form.category.trim(),currency:form.currency.trim().toUpperCase(),metadata:form.metadata.trim()};
+    if(editing)await adminMutate("/"+encodeURIComponent(editing),"PUT",payload);
+    else await adminMutate("","POST",payload);
+    reset();await load();setNotice("Product saved. Private configuration is stored separately from the public catalogue.");
+  }catch(e){console.error(e);setNotice(e instanceof Error?e.message:"Could not save product.")}finally{setSaving(false)}
 }
- async function remove(item:Item){if(!window.confirm("Delete "+item.name+"?"))return;try{const batch=writeBatch(db);batch.delete(doc(db,"serviceProducts",item.id));batch.delete(doc(db,"privateServiceProductConfig",item.id));await batch.commit();await load();setNotice("Product deleted.")}catch(e){console.error(e);setNotice("Could not delete product.")}}
+ async function remove(item:Item){if(!window.confirm("Delete "+item.name+"?"))return;try{await adminMutate("/"+encodeURIComponent(item.id),"DELETE");await load();setNotice("Product deleted.")}catch(e){console.error(e);setNotice(e instanceof Error?e.message:"Could not delete product.")}}
  function edit(item:Item){setEditing(item.id);setForm({service:serviceKind,name:item.name,description:item.description||"",imageUrl:item.imageUrl||"",category:item.category||"",price:Number(item.price||0),currency:item.currency||"NGN",metadata:item.metadata||"",sortOrder:Number(item.sortOrder||0),active:Boolean(item.active)});window.scrollTo({top:0,behavior:"smooth"})}
  if(loading||checking)return <main className="kp-portal-loading">Verifying secure admin access...</main>;
  if(!authorized)return <main className="kp-portal-loading">{notice||"Unable to verify administrator access."}</main>;
