@@ -10,7 +10,7 @@ import { useAuth } from "@/components/AuthProvider";
 import {
   Activity, ArrowRight, BarChart3, Bell, ChevronRight, CircleHelp,
   Gift, LayoutDashboard, LogOut, Megaphone, Package, Settings, Gamepad2,
-  RadioTower, ShieldCheck, Users, WalletCards, Database, Tv, Phone, Zap, LockKeyhole
+  RadioTower, ShieldAlert, ShieldCheck, Users, WalletCards, Database, Tv, Phone, Zap, LockKeyhole
 } from "lucide-react";
 
 type Overview = { services: number; activeServices: number; promotions: number; activePromotions: number };
@@ -25,6 +25,7 @@ const modules = [
   { href: "/admin/foreign-numbers", title: "Foreign Numbers", description: "Manage international number options and prices.", icon: Phone, tag: "Available" },
   { href: "/admin/cable-tv", title: "Cable TV", description: "Manage TV providers, subscription options and prices.", icon: Tv, tag: "Available" },
   { href: "/admin/electricity", title: "Electricity", description: "Manage electricity providers, meter options and prices.", icon: Zap, tag: "Available" },
+  { href: "/admin/security", title: "Security activity", description: "Review rate-limit events, failed sign-ins and blocked access attempts.", icon: ShieldAlert, tag: "Super admin" },
   { href: "#users", title: "User management", description: "A dedicated user directory and account controls.", icon: Users, tag: "Coming next", disabled: true },
   { href: "#transactions", title: "Transactions", description: "Review transaction records when payment processing is connected.", icon: WalletCards, tag: "Not connected", disabled: true },
   { href: "#reports", title: "Reports & analytics", description: "Platform performance and operational reporting.", icon: BarChart3, tag: "Coming next", disabled: true },
@@ -118,6 +119,7 @@ export default function AdminDashboardPage() {
         <Link href="/admin/foreign-numbers" className="kp-portal-nav-item"><Phone size={18} /> Foreign Numbers</Link>
         <Link href="/admin/cable-tv" className="kp-portal-nav-item"><Tv size={18} /> Cable TV</Link>
         <Link href="/admin/electricity" className="kp-portal-nav-item"><Zap size={18} /> Electricity</Link>
+        <Link href="/admin/security" className="kp-portal-nav-item"><ShieldAlert size={18} /> Security activity</Link>
         <div className="kp-portal-nav-label">PLATFORM</div>
         <span className="kp-portal-nav-item muted"><Users size={18} /> Users <small>SOON</small></span>
         <span className="kp-portal-nav-item muted"><WalletCards size={18} /> Transactions <small>SOON</small></span>
