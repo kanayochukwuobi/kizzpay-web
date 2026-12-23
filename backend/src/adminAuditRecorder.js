@@ -1,0 +1,104 @@
+import { createHmac } from "node:crypto";
+
+const WINDOW_MS = 60_000;
+const MAX_WRITES_PER_WINDOW = 60;
+const SENSITIVE_FIELD = /password|token|secret|email|phone|nin|bvn|identity|account|card|payment|pin|credential|authorization/i;
+const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+function actionFor(method) {
+  if (method === "POST") return "admin_resource_created";
+  if (method === "DELETE") return "admin_resource_deleted";
+  if (method === "PATCH") return "admin_resource_updated";
+  return "admin_resource_updated";
+}
+
+function resourceFromPath(path) {
+  const segments = String(path || "").split("?")[0].split("/").filter(Boolean);
+  const adminIndex = segments.indexOf("admin");
+  if (adminIndex < 0) return null;
+  const resourceType = String(segments[adminIndex + 1] || "admin_settings")
+    .replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 60) || "admin_settings";
+  const last = segments.at(-1) || "";
+  const resourceId = last !== resourceType && last !== "admin" && !["status", "page"].includes(last)
+    ? last.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 100) : null;
+  return { resourceType, resourceId };
+}
+
+export function createAdminAuditRecorder({
+  writeEvent,
+  hashSecret = "",
+  maxEventsPerWindow = MAX_WRITES_PER_WINDOW,
+  clock = Date.now,
+}) {
+  if (typeof writeEvent !== "function") throw new TypeError("An admin audit event writer is required.");
+  if (!Number.isInteger(maxEventsPerWindow) || maxEventsPerWindow < 1) {
+    throw new TypeError("The admin audit write limit is invalid.");
+  }
+
+  let activeWindow = null;
+  let writesThisWindow = 0;
+  let droppedThisWindow = 0;
+  let droppedPreviousWindow = 0;
+
+  return function recordAdminMutation(req, res, next) {
+    if (!WRITE_METHODS.has(String(req.method || "").toUpperCase())
+      || !String(req.path || "").startsWith("/admin/")) {
+      return next();
+    }
+
+    res.once("finish", () => {
+      if (res.statusCode < 200 || res.statusCode >= 300) return;
+      const actorUid = typeof req.firebaseUser?.uid === "string" ? req.firebaseUser.uid : "";
+      // Admin mutations must be authenticated. Do not create unattributed audit rows.
+      if (!actorUid) return;
+
+      const now = clock();
+      const window = Math.floor(now / WINDOW_MS);
+      if (activeWindow !== window) {
+        activeWindow = window;
+        writesThisWindow = 0;
+        droppedPreviousWindow = droppedThisWindow;
+        droppedThisWindow = 0;
+      }
+      if (writesThisWindow >= maxEventsPerWindow) {
+        droppedThisWindow += 1;
+        return;
+      }
+      writesThisWindow += 1;
+
+      const path = String(req.originalUrl || req.path || "/").split("?")[0].slice(0, 180);
+      const resource = resourceFromPath(path);
+      if (!resource) return;
+      const ip = String(req.ip || req.socket?.remoteAddress || "unknown").slice(0, 128);
+      const ipHash = typeof hashSecret === "string" && Buffer.byteLength(hashSecret, "utf8") >= 32
+        ? createHmac("sha256", hashSecret).update(ip).digest("hex") : null;
+      const changedFields = Object.keys(req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : {})
+        .filter((field) => /^[a-zA-Z][a-zA-Z0-9_]{0,49}$/.test(field) && !SENSITIVE_FIELD.test(field))
+        .slice(0, 30)
+        .sort();
+
+      const event = {
+        category: "admin_audit",
+        action: actionFor(String(req.method).toUpperCase()),
+        severity: "info",
+        statusCode: res.statusCode,
+        method: String(req.method || "UNKNOWN").slice(0, 12),
+        path,
+        actorUid,
+        resourceType: resource.resourceType,
+        resourceId: resource.resourceId,
+        changedFields,
+        ipHash,
+        userAgent: String(req.headers?.["user-agent"] || "").slice(0, 180),
+        occurredAt: new Date(now).toISOString(),
+        expiresAt: new Date(now + 90 * 24 * 60 * 60 * 1000),
+        droppedPreviousWindow,
+      };
+
+      Promise.resolve(writeEvent(event)).catch((error) => {
+        console.error("Admin audit event could not be persisted:", error?.code || "write_failed");
+      });
+    });
+    return next();
+  };
+}
