@@ -425,6 +425,8 @@
 
 .kp-fund-button {
   min-height: 46px;
+  text-decoration: none;
+  cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1234,7 +1236,8 @@
     margin-top: auto;
   }
 
-  .kp-wallet-actions button {
+  .kp-wallet-actions button,
+  .kp-wallet-actions a {
     min-height: 49px;
     display: flex;
     align-items: center;
@@ -1248,7 +1251,8 @@
     font-weight: 850;
   }
 
-  .kp-wallet-actions button + button {
+  .kp-wallet-actions button + button,
+  .kp-wallet-actions a + a {
     background: rgba(7, 39, 133, .42);
     color: white;
   }
@@ -3539,6 +3543,11 @@
 
 .kp-balance-actions .kp-fund-button,
 .kp-withdraw-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  cursor: pointer;
   min-height: 48px;
   padding: 0 20px;
   border-radius: 12px;
@@ -3654,8 +3663,10 @@
   width: 56px;
   height: 56px;
 }
-.kp-mobile-wallet .kp-wallet-actions button {
+.kp-mobile-wallet .kp-wallet-actions button,
+.kp-mobile-wallet .kp-wallet-actions a {
   min-height: 42px;
+  text-decoration: none;
 }
 @media (max-width: 760px) {
   .kp-mobile-wallet {
