@@ -23,7 +23,7 @@ function jsonResponse(data, { status = 200, ok = true } = {}) {
 test("Paystack adapter refuses non-Test Mode credentials", () => {
   assert.throws(
     () => createPaystackTestProvider({ secretKey: "sk_live_not_allowed", fetchImpl: async () => {} }),
-    /Test Mode secret key/,
+    /Paystack Test Mode API key/,
   );
   assert.throws(
     () => createPaystackTestProvider({ secretKey: "", fetchImpl: async () => {} }),
