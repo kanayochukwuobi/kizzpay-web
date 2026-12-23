@@ -58,7 +58,7 @@ export default function AdminPaymentReconciliationPage() {
       throw new Error(result.error || "Payment reconciliation could not be loaded.");
     }
     return result;
-  }, [user]);
+  }, [user, router]);
 
   const loadFirstPage = useCallback(async () => {
     const result = await requestPage();
