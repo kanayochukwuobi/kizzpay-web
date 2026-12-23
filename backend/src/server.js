@@ -221,7 +221,7 @@ app.use("/api", createSecurityEventRouter({
   readCollectionPage: readCatalogueCollectionPageUncached,
   requireFirebaseAuth,
   requireSuperAdmin,
-  cursorSecret: process.env.CATALOGUE_CURSOR_SECRET,
+  cursorSecret: process.env.SECURITY_LOG_CURSOR_SECRET,
 }));
 
 app.use("/api", createAirtimeNetworkAdminPaginationRouter({
