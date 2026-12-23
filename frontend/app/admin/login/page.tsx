@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { Eye, EyeOff, LockKeyhole, ShieldCheck } from "lucide-react";
 import { auth, db } from "@/lib/firebase";
 import { useAuth } from "@/components/AuthProvider";
+import { recordSessionAuditEvent } from "@/lib/sessionAudit";
 
 export default function AdminLoginPage() {
   const router = useRouter();
@@ -46,6 +47,8 @@ export default function AdminLoginPage() {
         setError("This account does not have administrator access.");
         return;
       }
+      await credential.user.getIdToken(true);
+      await recordSessionAuditEvent(credential.user, "login_succeeded");
       router.replace("/admin");
     } catch (err) {
       console.error("Admin sign-in failed:", err);
