@@ -133,7 +133,7 @@ export default function GamesPage() {
   return (
     <main className="kp-games-page" data-theme={theme}>
       <header className="kp-games-header">
-        <Link href="/dashboard/services" aria-label="Back to services"><ArrowLeft size={22} /></Link>
+        <Link href="/dashboard" aria-label="Back to dashboard"><ArrowLeft size={22} /></Link>
         <div><h1>Games</h1></div>
         <Link className="kp-games-history" href="/dashboard/services/history?service=games">History</Link>
       </header>
