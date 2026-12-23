@@ -35,7 +35,7 @@ function createHarness(overrides = {}) {
     initializeAdmin() {},
     async verifyIdToken(token) {
       if (token !== "valid-token") throw new Error("invalid token");
-      return { uid: "customer-uid", email_verified: true };
+      return { uid: token === "owner-token" ? "admin-uid" : "customer-uid", email: token === "owner-token" ? "owner@example.test" : "customer@example.test", email_verified: true };
     },
     async getUserProfile(uid) {
       return {
@@ -151,8 +151,10 @@ test("returns a safe service error when the admin profile lookup fails", async (
 });
 
 test("only the configured Firebase UID receives super-admin access", async () => {
-  const middleware = createHarness({ superAdminUid: "admin-uid" });
+  const middleware = createHarness({ superAdminUid: "admin-uid", superAdminEmail: "owner@example.test" });
   const allowed = await invoke(middleware.requireSuperAdmin, { uid: "admin-uid" });
+  allowed.req.firebaseUser.email = "owner@example.test";
+  allowed.req.firebaseUser.email_verified = true;
   assert.equal(allowed.res.statusCode, 200);
   assert.equal(allowed.req.firebaseUserProfile.role, "admin");
   assert.equal(allowed.nextCalled, true);
@@ -163,7 +165,7 @@ test("only the configured Firebase UID receives super-admin access", async () =>
 });
 
 test("super-admin access fails closed when no owner UID is configured", async () => {
-  const middleware = createHarness({ superAdminUid: "" });
+  const middleware = createHarness({ superAdminUid: "", superAdminEmail: "" });
   const { res, nextCalled } = await invoke(middleware.requireSuperAdmin, { uid: "admin-uid" });
   assert.equal(res.statusCode, 403);
   assert.equal(nextCalled, false);
@@ -171,8 +173,10 @@ test("super-admin access fails closed when no owner UID is configured", async ()
 
 
 test("super-admin UID configuration ignores accidental surrounding whitespace", async () => {
-  const middleware = createHarness({ superAdminUid: "  admin-uid  " });
-  const { res, nextCalled } = await invoke(middleware.requireSuperAdmin, { uid: "admin-uid" });
+  const middleware = createHarness({ superAdminUid: "  admin-uid  ", superAdminEmail: " OWNER@example.test " });
+  const { req, res, nextCalled } = await invoke(middleware.requireSuperAdmin, { uid: "admin-uid" });
+  req.firebaseUser.email = "owner@example.test";
+  req.firebaseUser.email_verified = true;
   assert.equal(res.statusCode, 200);
   assert.equal(nextCalled, true);
 });
