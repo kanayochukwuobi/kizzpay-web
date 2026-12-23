@@ -37,7 +37,8 @@ export default function AdminDashboardPage() {
   const { user, loading } = useAuth();
   const router = useRouter();
   const [checking, setChecking] = useState(true);
-  const [authorized, setAuthorized] = useState(false);\n  const [superAdminAccess, setSuperAdminAccess] = useState(false);
+  const [authorized, setAuthorized] = useState(false);
+  const [superAdminAccess, setSuperAdminAccess] = useState(false);
   const [accessError, setAccessError] = useState("");
   const [overviewError, setOverviewError] = useState("");
   const [overview, setOverview] = useState<Overview>({ services: 0, activeServices: 0, promotions: 0, activePromotions: 0 });
@@ -53,6 +54,7 @@ export default function AdminDashboardPage() {
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error || "Overview data could not be loaded.");
+    setSuperAdminAccess(result.isSuperAdmin === true);
     setOverview({
       services: Number(result.services) || 0,
       activeServices: Number(result.activeServices) || 0,
