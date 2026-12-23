@@ -59,17 +59,6 @@ app.use("/api", (req, res, next) => {
   next();
 });
 
-// Capture successful administrator mutations without storing submitted values.
-// Only safe field names, actor UID, resource metadata and a pseudonymous IP hash are retained.
-app.use("/api", createAdminAuditRecorder({
-  hashSecret: process.env.SECURITY_LOG_HMAC_SECRET || "",
-  maxEventsPerWindow: 60,
-  writeEvent: async (event) => {
-    const db = getFirestore(getFirebaseAdminApp());
-    await db.collection("securityEvents").add(event);
-  },
-}));
-
 // Per-IP throttling is a single-instance fallback. Its in-memory map is
 // capped; use a shared store and edge controls when the service is hosted across
 // multiple backend instances.
@@ -87,6 +76,17 @@ app.use(express.json({
   verify(req, _res, buffer) {
     // Preserve exact bytes for Paystack-Signature verification before JSON parsing.
     req.rawBody = Buffer.from(buffer);
+  },
+}));
+
+// Capture successful administrator mutations without storing submitted values.
+// Only safe field names, actor UID, resource metadata and a pseudonymous IP hash are retained.
+app.use("/api", createAdminAuditRecorder({
+  hashSecret: process.env.SECURITY_LOG_HMAC_SECRET || "",
+  maxEventsPerWindow: 60,
+  writeEvent: async (event) => {
+    const db = getFirestore(getFirebaseAdminApp());
+    await db.collection("securityEvents").add(event);
   },
 }));
 
