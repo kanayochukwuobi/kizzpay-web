@@ -67,6 +67,16 @@ export default function WalletPage() {
   const [historyReload, setHistoryReload] = useState(0);
 
   useEffect(() => {
+    const savedReference = window.sessionStorage.getItem("kizzpay_pending_funding_reference");
+    if (savedReference && /^kizzpay_[a-f0-9]{32}$/.test(savedReference)) {
+      setFundingReference(savedReference);
+      setShowFundingForm(true);
+      setFundingMessage("You have a pending funding attempt. Check its status to confirm whether Paystack completed it.");
+      setFundingTone("info");
+    }
+  }, []);
+
+  useEffect(() => {
     const syncTheme = () => {
       const saved = localStorage.getItem("kizzpay-dashboard-theme");
       setTheme(saved === "dark" ? "dark" : "light");
@@ -183,7 +193,7 @@ export default function WalletPage() {
   async function initializeFunding() {
     if (!user || fundingBusy) return;
     const parsedAmount = Number(fundingAmount);
-    if (!Number.isFinite(parsedAmount) || parsedAmount < 100 || !/^\\d+(?:\\.\\d{1,2})?$/.test(fundingAmount.trim())) {
+    if (!Number.isFinite(parsedAmount) || parsedAmount < 100 || !/^\d+(?:\.\d{1,2})?$/.test(fundingAmount.trim())) {
       setFundingTone("error");
       setFundingMessage("Enter a valid amount of at least ₦100.00.");
       return;
@@ -197,6 +207,7 @@ export default function WalletPage() {
       return;
     }
 
+    checkoutWindow.opener = null;
     setFundingBusy(true);
     setFundingMessage("Creating a secure Paystack Test Mode checkout...");
     setFundingTone("info");
@@ -215,6 +226,9 @@ export default function WalletPage() {
       if (!response.ok) throw new Error(data.error || "Unable to start wallet funding.");
       if (typeof data.authorizationUrl !== "string" || !data.authorizationUrl.startsWith("https://checkout.paystack.com/")) {
         throw new Error("Paystack did not return a valid secure checkout link.");
+      }
+      if (typeof data.reference !== "string" || !/^kizzpay_[a-f0-9]{32}$/.test(data.reference)) {
+        throw new Error("The payment service returned an invalid reference.");
       }
       setFundingReference(data.reference);
       window.sessionStorage.setItem("kizzpay_pending_funding_reference", data.reference);
