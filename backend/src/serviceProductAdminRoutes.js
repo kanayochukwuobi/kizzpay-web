@@ -19,7 +19,7 @@ function validateProduct(input) {
   const metadata = String(input?.metadata || "").trim();
   const price = Number(input?.price);
   const sortOrder = Number(input?.sortOrder ?? 0);
-  if (!SERVICE_TYPES.has(service) || !name || name.length > 120 || description.length > 500
+  if (!SERVICE_TYPES.has(service) || !name || name.length > 100 || description.length > 500
     || category.length > 100 || !/^[A-Z]{3}$/.test(currency)
     || !Number.isFinite(price) || price < 0 || price > 100000000
     || !Number.isInteger(sortOrder) || sortOrder < 0 || sortOrder > 100000
