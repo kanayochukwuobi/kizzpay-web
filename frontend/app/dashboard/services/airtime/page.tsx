@@ -64,7 +64,7 @@ export default function AirtimeRechargePage() {
       try {
         const [servicesRes, networksRes, promosRes] = await Promise.all([
           fetch(`${api}/api/services/status?name=Airtime`, { cache: "no-store" }),
-          fetch(`${api}/api/airtime-networks`, { cache: "no-store" }),
+          fetch(`${api}/api/airtime-networks/page`, { cache: "no-store" }),
           fetch(`${api}/api/promotions/page?placement=airtime`, { cache: "no-store" }),
         ]);
         if (!servicesRes.ok) throw new Error("Could not verify service availability");
