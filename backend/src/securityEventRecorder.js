@@ -42,12 +42,6 @@ export function createSecurityEventRecorder({
       droppedPreviousWindow = droppedInActiveWindow;
       droppedInActiveWindow = 0;
     }
-    if (eventsWrittenThisWindow >= maxEventsPerWindow) {
-      droppedInActiveWindow += 1;
-      return;
-    }
-    eventsWrittenThisWindow += 1;
-
     const ip = String(req.ip || req.socket?.remoteAddress || "unknown").slice(0, 128);
     const dedupeKey = category + ":" + ip + ":" + window;
     if (recordedWindows.has(dedupeKey)) return;
@@ -63,6 +57,11 @@ export function createSecurityEventRecorder({
       }
     }
     recordedWindows.set(dedupeKey, now);
+    if (eventsWrittenThisWindow >= maxEventsPerWindow) {
+      droppedInActiveWindow += 1;
+      return;
+    }
+    eventsWrittenThisWindow += 1;
 
     const ipHash = typeof hashSecret === "string" && Buffer.byteLength(hashSecret, "utf8") >= 32
       ? createHmac("sha256", hashSecret).update(ip).digest("hex")
