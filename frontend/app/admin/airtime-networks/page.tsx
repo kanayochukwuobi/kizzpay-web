@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { addDoc, collection, deleteDoc, doc, getDoc, serverTimestamp, updateDoc } from "firebase/firestore";
+import { doc, getDoc } from "firebase/firestore";
 import { ArrowLeft, Save, Trash2, RefreshCw, DownloadCloud } from "lucide-react";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/components/AuthProvider";
@@ -45,6 +45,21 @@ export default function AdminAirtimeNetworksPage() {
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error || "Airtime networks could not be loaded.");
+    return result;
+  }, [user]);
+
+  const mutateNetwork = useCallback(async (path: string, method: "POST" | "PUT" | "PATCH" | "DELETE", payload?: unknown) => {
+    if (!user) throw new Error("Your administrator session has expired. Sign in again.");
+    const token = await user.getIdToken();
+    const base = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+    const response = await fetch(base + "/api/admin/airtime-networks" + path, {
+      method,
+      headers: { Authorization: "Bearer " + token, ...(payload ? { "Content-Type": "application/json" } : {}) },
+      ...(payload ? { body: JSON.stringify(payload) } : {}),
+      cache: "no-store",
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || "Airtime network change could not be saved.");
     return result;
   }, [user]);
 
@@ -131,12 +146,7 @@ export default function AdminAirtimeNetworksPage() {
       const existingCodes = new Set(items.map((item) => item.code.trim().toUpperCase()));
       const missing = defaultNetworks.filter((item) => !existingCodes.has(item.code));
       for (const item of missing) {
-        await addDoc(collection(db, "airtimeNetworks"), {
-          ...item,
-          active: true,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
+        await mutateNetwork("", "POST", item);
       }
       await load();
       setNotice(missing.length
@@ -163,8 +173,9 @@ export default function AdminAirtimeNetworksPage() {
       updatedAt: serverTimestamp(),
     };
     try {
-      if (editing) await updateDoc(doc(db, "airtimeNetworks", editing), payload);
-      else await addDoc(collection(db, "airtimeNetworks"), { ...payload, createdAt: serverTimestamp() });
+      const { active: _active, updatedAt: _updatedAt, ...networkPayload } = payload;
+      if (editing) await mutateNetwork("/" + encodeURIComponent(editing), "PUT", networkPayload);
+      else await mutateNetwork("", "POST", networkPayload);
       setForm(empty);
       setEditing(null);
       await load();
@@ -177,11 +188,7 @@ export default function AdminAirtimeNetworksPage() {
 
   async function changeStatus(item: Network, status: NetworkStatus) {
     try {
-      await updateDoc(doc(db, "airtimeNetworks", item.id), {
-        status,
-        active: status === "active",
-        updatedAt: serverTimestamp(),
-      });
+      await mutateNetwork("/" + encodeURIComponent(item.id) + "/status", "PATCH", { status });
       await load();
       setNotice(`${item.name} status changed to ${status.replace("_", " ")}.`);
     } catch (error) {
@@ -206,7 +213,7 @@ export default function AdminAirtimeNetworksPage() {
   async function remove(item: Network) {
     if (!window.confirm(`Delete ${item.name} from Airtime networks?`)) return;
     try {
-      await deleteDoc(doc(db, "airtimeNetworks", item.id));
+      await mutateNetwork("/" + encodeURIComponent(item.id), "DELETE");
       await load();
       setNotice(`${item.name} was removed.`);
     } catch (error) {
