@@ -105,6 +105,7 @@ export function createServiceCatalogueAdminRouter({ getDb, requireFirebaseAuth, 
         }, { merge: true });
       }
       await batch.commit();
+      req.adminAuditResourceId = "starter_seed";
       return res.set("Cache-Control", "no-store").json({ created, updated });
     } catch (error) {
       const status = Number.isInteger(error?.status) ? error.status : 500;
