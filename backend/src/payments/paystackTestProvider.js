@@ -15,8 +15,8 @@ function providerError() {
 }
 
 function requireTestSecret(secretKey) {
-  if (typeof secretKey !== "string" || !/^sk_test_[A-Za-z0-9]+$/.test(secretKey)) {
-    throw new TypeError("A valid Paystack Test Mode secret key is required.");
+  if (typeof secretKey !== "string" || !/^(?:sk|rk)_test_[A-Za-z0-9]+$/.test(secretKey)) {
+    throw new TypeError("A valid Paystack Test Mode API key is required.");
   }
 }
 
