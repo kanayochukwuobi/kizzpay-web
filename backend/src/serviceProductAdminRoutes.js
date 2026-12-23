@@ -56,6 +56,7 @@ export function createServiceProductAdminRouter({ getDb, requireFirebaseAuth, re
       if (metadata) batch.set(privateRef, { metadata, updatedAt: timestamp }, { merge: true });
       else batch.delete(privateRef);
       await batch.commit();
+      if (isCreate) req.adminAuditResourceId = productRef.id;
       return res.set("Cache-Control", "no-store").status(isCreate ? 201 : 200).json({ id: productRef.id, product: publicData });
     } catch (error) {
       const status = Number.isInteger(error?.status) ? error.status : 500;
