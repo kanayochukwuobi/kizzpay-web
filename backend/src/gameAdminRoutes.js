@@ -32,7 +32,7 @@ function validatePack(input) {
   const price = Number(input?.price);
   const currency = cleanText(input?.currency || "NGN", 3, true).toUpperCase();
   const sortOrder = Number(input?.sortOrder ?? 0);
-  if (!/^[A-Z]{3}$/.test(currency) || !Number.isFinite(price) || price <= 0 || price > 100000000
+  if (!["NGN", "USD"].includes(currency) || !Number.isFinite(price) || price <= 0 || price > 100000000
     || !Number.isInteger(sortOrder) || sortOrder < 0 || sortOrder > 100000 || typeof input?.active !== "boolean") {
     throw badRequest("The submitted game-pack details are invalid.");
   }
