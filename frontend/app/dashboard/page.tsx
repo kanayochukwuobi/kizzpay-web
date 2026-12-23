@@ -70,6 +70,29 @@ const fallbackQuickServices: QuickService[] = [
 const quickServiceIconMap: Record<string, typeof Smartphone> = {
   Smartphone, Wifi, Zap, Tv, Globe, Gift, Users, Gamepad2, Phone, Grid3X3,
 };
+const serviceRouteMap: Record<string, string> = {
+  airtime: "/dashboard/services/airtime",
+  "mobile data": "/dashboard/services/data",
+  data: "/dashboard/services/data",
+  electricity: "/dashboard/services/electricity",
+  "cable tv": "/dashboard/services/cable-tv",
+  games: "/dashboard/services/games",
+  "gift cards": "/dashboard/services/gift-cards",
+  "foreign numbers": "/dashboard/services/foreign-numbers",
+};
+
+function getServiceHref(
+  name: string,
+  status: QuickService["status"]
+): string {
+  const encodedName = encodeURIComponent(name);
+
+  if (status !== "active") {
+    return `/dashboard/services/unavailable?name=${encodedName}&status=${status}`;
+  }
+
+  return serviceRouteMap[name.trim().toLowerCase()] || "/dashboard/services";
+}
 const MIN_PREFERRED_SERVICES = 8;
 
 type Promotion = {
@@ -126,12 +149,7 @@ export default function DashboardPage() {
           .filter((item: any) => item && typeof item.name === "string" && ["active", "coming_soon", "disabled"].includes(item.status))
           .map((item: any): QuickService => {
             const status = item.status as QuickService["status"];
-            const encodedName = encodeURIComponent(item.name);
-            const href = status !== "active"
-              ? `/dashboard/services/unavailable?name=${encodedName}&status=${status}`
-              : item.name === "Airtime" ? "/dashboard/services/airtime"
-              : item.name === "Mobile Data" || item.name === "Data" ? "/dashboard/services/data"
-              : "/dashboard/services";
+            const href = getServiceHref(item.name, status);
             return { id: String(item.id || item.name), name: item.name, icon: quickServiceIconMap[item.icon] || Smartphone, href, status };
           });
         if (!cancelled) {
@@ -440,12 +458,7 @@ useEffect(() => {
         .filter((item: any) => item && typeof item.name === "string" && ["active", "coming_soon", "disabled"].includes(item.status))
         .map((item: any): QuickService => {
           const status = item.status as QuickService["status"];
-          const encodedName = encodeURIComponent(item.name);
-          const href = status !== "active"
-            ? `/dashboard/services/unavailable?name=${encodedName}&status=${status}`
-            : item.name === "Airtime" ? "/dashboard/services/airtime"
-            : item.name === "Mobile Data" || item.name === "Data" ? "/dashboard/services/data"
-            : "/dashboard/services";
+          const href = getServiceHref(item.name, status);
           return { id: String(item.id || item.name), name: item.name, icon: quickServiceIconMap[item.icon] || Smartphone, href, status };
         });
       setQuickServices((current) => {
