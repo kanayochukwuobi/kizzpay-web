@@ -5,6 +5,8 @@ import { getFirebaseAdminApp } from "./firebaseAdmin.js";
 // Dependency-injected middleware factory keeps the production checks testable
 // without contacting Firebase or requiring real user credentials in tests.
 export function createAuthMiddleware({ initializeAdmin, verifyIdToken, getUserProfile, superAdminUid = process.env.SUPER_ADMIN_UID || "" }) {
+  const configuredSuperAdminUid = typeof superAdminUid === "string" ? superAdminUid.trim() : "";
+
   async function requireFirebaseAuth(req, res, next) {
     const header = req.headers.authorization || "";
     const match = header.match(/^Bearer\s+(.+)$/i);
@@ -50,7 +52,7 @@ export function createAuthMiddleware({ initializeAdmin, verifyIdToken, getUserPr
   }
 
   async function requireSuperAdmin(req, res, next) {
-    if (!superAdminUid || req.firebaseUser?.uid !== superAdminUid) {
+    if (!configuredSuperAdminUid || req.firebaseUser?.uid !== configuredSuperAdminUid) {
       return res.status(403).json({ error: "Super administrator access is required." });
     }
     try {
