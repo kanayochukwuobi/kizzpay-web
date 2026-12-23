@@ -168,3 +168,11 @@ test("super-admin access fails closed when no owner UID is configured", async ()
   assert.equal(res.statusCode, 403);
   assert.equal(nextCalled, false);
 });
+
+
+test("super-admin UID configuration ignores accidental surrounding whitespace", async () => {
+  const middleware = createHarness({ superAdminUid: "  admin-uid  " });
+  const { res, nextCalled } = await invoke(middleware.requireSuperAdmin, { uid: "admin-uid" });
+  assert.equal(res.statusCode, 200);
+  assert.equal(nextCalled, true);
+});
