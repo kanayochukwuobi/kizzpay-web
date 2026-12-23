@@ -18,6 +18,7 @@ import { createPromotionPaginationRouter } from "./promotionPaginationRoutes.js"
 import { createServiceCataloguePaginationRouter } from "./serviceCataloguePaginationRoutes.js";
 import { createAirtimeNetworkAdminPaginationRouter } from "./airtimeNetworkAdminPaginationRoutes.js";
 import { createAdminOverviewRouter } from "./adminOverviewRoutes.js";
+import { createAdminAuditRecorder } from "./adminAuditRecorder.js";
 import { createSecurityEventRecorder } from "./securityEventRecorder.js";
 import { createSecurityEventRouter } from "./securityEventRoutes.js";
 import { createSessionAuditRouter } from "./sessionAuditRoutes.js";
@@ -57,6 +58,17 @@ app.use("/api", (req, res, next) => {
   res.once("finish", () => recordSecurityEvent(req, res));
   next();
 });
+
+// Capture successful administrator mutations without storing submitted values.
+// Only safe field names, actor UID, resource metadata and a pseudonymous IP hash are retained.
+app.use("/api", createAdminAuditRecorder({
+  hashSecret: process.env.SECURITY_LOG_HMAC_SECRET || "",
+  maxEventsPerWindow: 60,
+  writeEvent: async (event) => {
+    const db = getFirestore(getFirebaseAdminApp());
+    await db.collection("securityEvents").add(event);
+  },
+}));
 
 // Per-IP throttling is a single-instance fallback. Its in-memory map is
 // capped; use a shared store and edge controls when the service is hosted across
