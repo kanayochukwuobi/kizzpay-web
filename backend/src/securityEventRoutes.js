@@ -1,0 +1,73 @@
+import express from "express";
+import { createDataPlanCursorCodec } from "./dataPlanCursor.js";
+
+const PAGE_SIZE = 50;
+const CURSOR_SCOPE = { networkId: "security_events", category: "admin_security_events" };
+
+export function createSecurityEventRouter({
+  readCollectionPage,
+  requireFirebaseAuth,
+  requireSuperAdmin,
+  cursorSecret,
+  pageSize = PAGE_SIZE,
+}) {
+  if (typeof readCollectionPage !== "function"
+    || typeof requireFirebaseAuth !== "function"
+    || typeof requireSuperAdmin !== "function") {
+    throw new TypeError("Security event reader and super-administrator middleware are required.");
+  }
+  if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) {
+    throw new TypeError("Security event page size must be between 1 and 100.");
+  }
+  const codec = typeof cursorSecret === "string" && Buffer.byteLength(cursorSecret, "utf8") >= 32
+    ? createDataPlanCursorCodec({ secret: cursorSecret }) : null;
+  const router = express.Router();
+
+  router.get("/admin/security-events/page", requireFirebaseAuth, requireSuperAdmin, async (req, res) => {
+    if (!codec) return res.status(503).json({ error: "Security event pagination is not configured." });
+    const token = req.query.cursor === undefined ? "" : String(req.query.cursor);
+    let startAfter = [];
+    if (token) {
+      const decoded = codec.decode(token, CURSOR_SCOPE);
+      if (!decoded.ok) return res.status(400).json({ error: "The security event cursor is invalid or expired. Reload the log." });
+      startAfter = decoded.values;
+    }
+
+    try {
+      const page = await readCollectionPage("securityEvents", {
+        filters: [],
+        orderBy: [
+          { field: "occurredAt", direction: "desc" },
+          { field: "__name__", direction: "desc" },
+        ],
+        limit: pageSize,
+        startAfter,
+      });
+      const events = page.documents.map(({ id, data = {} }) => ({
+        id,
+        category: String(data.category || "unknown"),
+        severity: String(data.severity || "info"),
+        statusCode: Number(data.statusCode || 0),
+        method: String(data.method || ""),
+        path: String(data.path || ""),
+        actorUid: typeof data.actorUid === "string" ? data.actorUid : null,
+        ipHash: typeof data.ipHash === "string" ? data.ipHash : null,
+        userAgent: String(data.userAgent || ""),
+        occurredAt: String(data.occurredAt || ""),
+      }));
+      const nextCursor = page.hasMore && page.nextCursor
+        ? codec.encode({ ...CURSOR_SCOPE, values: page.nextCursor }) : null;
+      return res.set("Cache-Control", "no-store").json({
+        events,
+        hasMore: page.hasMore === true,
+        nextCursor,
+        pageSize,
+      });
+    } catch (error) {
+      console.error("Security event page read failed:", error?.code || "read_failed");
+      return res.status(503).json({ error: "Security events are temporarily unavailable." });
+    }
+  });
+
+  return router;
+}
