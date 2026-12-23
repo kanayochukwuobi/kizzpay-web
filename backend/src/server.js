@@ -9,6 +9,7 @@ import { readFirestoreCollection, readFirestoreCollectionPage, readFirestoreDocu
 import { createCachedCollectionReader } from "./catalogueReadCache.js";
 import { createDataPlanPaginationRouter } from "./dataPlanPaginationRoutes.js";
 import { createCatalogueRouter } from "./catalogueRoutes.js";
+import { createAirtimeNetworkPaginationRouter } from "./airtimeNetworkPaginationRoutes.js";
 import { createDataPlanAdminRouter } from "./dataPlanAdminRoutes.js";
 import { createServiceProductPaginationRouter } from "./serviceProductPaginationRoutes.js";
 import { createGamePaginationRouter } from "./gamePaginationRoutes.js";
@@ -178,7 +179,12 @@ app.get("/api/health", (_req, res) => {
 
 app.use("/api", createCatalogueRouter({
   projectId: FIREBASE_PROJECT_ID,
-  readCollection: readCatalogueCollection,
+  readCollectionPage: readCatalogueCollectionPage,
+}));
+
+app.use("/api", createAirtimeNetworkPaginationRouter({
+  readCollectionPage: readCatalogueCollectionPage,
+  cursorSecret: process.env.CATALOGUE_CURSOR_SECRET,
 }));
 
 app.use("/api", createDataPlanPaginationRouter({
