@@ -72,6 +72,9 @@ export function createAdminAuditRecorder({
       const path = String(req.originalUrl || req.path || "/").split("?")[0].slice(0, 180);
       const resource = resourceFromPath(path);
       if (!resource) return;
+      const explicitResourceId = typeof req.adminAuditResourceId === "string"
+        ? req.adminAuditResourceId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 100) : "";
+      if (explicitResourceId) resource.resourceId = explicitResourceId;
       const ip = String(req.ip || req.socket?.remoteAddress || "unknown").slice(0, 128);
       const ipHash = typeof hashSecret === "string" && Buffer.byteLength(hashSecret, "utf8") >= 32
         ? createHmac("sha256", hashSecret).update(ip).digest("hex") : null;
