@@ -37,7 +37,7 @@ export default function AdminDashboardPage() {
   const { user, loading } = useAuth();
   const router = useRouter();
   const [checking, setChecking] = useState(true);
-  const [authorized, setAuthorized] = useState(false);
+  const [authorized, setAuthorized] = useState(false);\n  const [superAdminAccess, setSuperAdminAccess] = useState(false);
   const [accessError, setAccessError] = useState("");
   const [overviewError, setOverviewError] = useState("");
   const [overview, setOverview] = useState<Overview>({ services: 0, activeServices: 0, promotions: 0, activePromotions: 0 });
@@ -128,7 +128,7 @@ export default function AdminDashboardPage() {
         <Link href="/admin/foreign-numbers" className="kp-portal-nav-item"><Phone size={18} /> Foreign Numbers</Link>
         <Link href="/admin/cable-tv" className="kp-portal-nav-item"><Tv size={18} /> Cable TV</Link>
         <Link href="/admin/electricity" className="kp-portal-nav-item"><Zap size={18} /> Electricity</Link>
-        <Link href="/admin/security" className="kp-portal-nav-item"><ShieldAlert size={18} /> Security activity</Link>
+        {superAdminAccess && <Link href="/admin/security" className="kp-portal-nav-item"><ShieldAlert size={18} /> Security activity</Link>}
         <div className="kp-portal-nav-label">PLATFORM</div>
         <span className="kp-portal-nav-item muted"><Users size={18} /> Users <small>SOON</small></span>
         <span className="kp-portal-nav-item muted"><WalletCards size={18} /> Transactions <small>SOON</small></span>
@@ -159,7 +159,7 @@ export default function AdminDashboardPage() {
 
           <div className="kp-portal-section-heading"><div><h2>Administration modules</h2><p>Choose an area to manage.</p></div><span><ShieldCheck size={15} /> Restricted access</span></div>
           <div className="kp-portal-module-grid">
-            {modules.map((module) => {
+            {modules.filter((module) => module.href !== "/admin/security" || superAdminAccess).map((module) => {
               const Icon = module.icon;
               const content = <><span className="kp-portal-module-icon"><Icon size={21} /></span><span className="kp-portal-module-tag">{module.tag}</span><h3>{module.title}</h3><p>{module.description}</p><span className="kp-portal-module-link">{module.disabled ? "In development" : "Open module"} <ChevronRight size={16} /></span></>;
               return module.disabled
