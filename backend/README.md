@@ -231,7 +231,7 @@ SECURITY_LOG_HMAC_SECRET is configured with at least 32 random bytes, the event
 includes a keyed hash that helps correlate repeated source addresses without
 storing the address itself.
 
-The security activity page is restricted by SUPER_ADMIN_UID, which must be set
+The security activity page uses a separate SECURITY_LOG_CURSOR_SECRET for signed log pagination and is restricted by SUPER_ADMIN_UID, which must be set
 to the owner's exact Firebase Authentication UID in the backend's local/protected
 environment. The UID must also have the trusted users/{uid}.role value admin.
 If the variable is blank, super-admin log access fails closed. Do not grant the
