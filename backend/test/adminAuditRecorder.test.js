@@ -4,13 +4,14 @@ import express from "express";
 import { createServer } from "node:http";
 import { createAdminAuditRecorder } from "../src/adminAuditRecorder.js";
 
-async function withApi({ writeEvent, route, clock = () => 1_800_000_000_000 }, run) {
+async function withApi({ writeEvent, clock = () => 1_800_000_000_000, maxEventsPerWindow = 60 }, run) {
   const app = express();
   app.use(express.json());
   app.use("/api", createAdminAuditRecorder({
     writeEvent: writeEvent || (async () => {}),
     hashSecret: "admin-audit-test-secret-with-more-than-32-bytes",
     clock,
+    maxEventsPerWindow,
   }));
   app.post("/api/admin/promotions/:promotionId", (req, res) => {
     req.firebaseUser = { uid: "trusted-admin-uid" };
@@ -20,6 +21,7 @@ async function withApi({ writeEvent, route, clock = () => 1_800_000_000_000 }, r
     req.firebaseUser = { uid: "trusted-admin-uid" };
     res.status(200).json({ ok: true });
   });
+  app.post("/api/admin/unauthenticated", (req, res) => res.status(200).json({ ok: true }));
   app.post("/api/admin/fail", (req, res) => {
     req.firebaseUser = { uid: "trusted-admin-uid" };
     res.status(400).json({ error: "invalid" });
@@ -57,12 +59,13 @@ test("does not record failed mutations or unauthenticated mutations", async () =
   const events = [];
   await withApi({ writeEvent: async (event) => events.push(event) }, async (base) => {
     await fetch(base + "/api/admin/fail", { method: "POST" });
+    await fetch(base + "/api/admin/unauthenticated", { method: "POST" });
     await new Promise((resolve) => setTimeout(resolve, 0));
     assert.equal(events.length, 0);
   });
 });
 
-test("records update actions and caps audit writes per minute", async () => {
+test("records update actions with safe changed-field names", async () => {
   const events = [];
   await withApi({
     writeEvent: async (event) => events.push(event),
@@ -78,3 +81,4 @@ test("records update actions and caps audit writes per minute", async () => {
     assert.deepEqual(events[0].changedFields, ["walletAvailable"]);
   });
 });
+
