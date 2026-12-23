@@ -2,6 +2,7 @@ import "dotenv/config";
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
+import { createIpRateLimiter } from "./apiRateLimiter.js";
 import { requireAdmin, requireFirebaseAuth, requireSuperAdmin } from "./authMiddleware.js";
 import { getFirestore } from "firebase-admin/firestore";
 import { getFirebaseAdminApp } from "./firebaseAdmin.js";
@@ -55,33 +56,14 @@ app.use("/api", (req, res, next) => {
   next();
 });
 
-// Per-IP API throttling for this single backend instance.
-// Use a shared store such as Redis when running multiple instances.
-const apiRequestCounts = new Map();
-const API_WINDOW_MS = 60_000;
-const API_MAX_REQUESTS = 120;
-app.use("/api", (req, res, next) => {
-  const now = Date.now();
-  const key = req.ip || req.socket.remoteAddress || "unknown";
-  let entry = apiRequestCounts.get(key);
-  if (!entry || now - entry.startedAt >= API_WINDOW_MS) {
-    entry = { startedAt: now, count: 0 };
-    apiRequestCounts.set(key, entry);
-  }
-  entry.count += 1;
-  if (apiRequestCounts.size > 10_000) {
-    for (const [ip, item] of apiRequestCounts) {
-      if (now - item.startedAt >= API_WINDOW_MS) apiRequestCounts.delete(ip);
-    }
-  }
-  res.set("RateLimit-Limit", String(API_MAX_REQUESTS));
-  res.set("RateLimit-Remaining", String(Math.max(0, API_MAX_REQUESTS - entry.count)));
-  if (entry.count > API_MAX_REQUESTS) {
-    res.set("Retry-After", String(Math.max(1, Math.ceil((entry.startedAt + API_WINDOW_MS - now) / 1000))));
-    return res.status(429).json({ error: "Too many requests. Please try again shortly." });
-  }
-  next();
-});
+// Per-IP throttling is a single-instance fallback. Its in-memory map is
+// capped; use a shared store and edge controls when the service is hosted across
+// multiple backend instances.
+app.use("/api", createIpRateLimiter({
+  windowMs: 60_000,
+  maxRequests: 120,
+  maxTrackedIps: 10_000,
+}));
 
 // Apply request throttling before parsing JSON bodies, so oversized or malformed
 // request traffic is counted before it consumes JSON parsing work.
