@@ -61,6 +61,9 @@ function getErrorMessage(error: unknown) {
     "auth/invalid-credential":
       "Incorrect email or password.",
 
+    "auth/invalid-login-credentials":
+      "Incorrect email or password.",
+
     "auth/too-many-requests":
       "Sign-in has been temporarily limited for security. Wait before trying again, or use Forgot password if you cannot remember your password.",
 
@@ -423,6 +426,8 @@ export function LoginForm() {
         code === "auth/invalid-login-credentials"
       ) {
         setFailedAttempts((current) => current + 1);
+      } else if (code === "auth/too-many-requests") {
+        setFailedAttempts((current) => Math.max(current, 3));
       }
 
       setError(getErrorMessage(err));
