@@ -124,9 +124,12 @@ export default function AdminSecurityPage() {
             <h1>Security activity</h1>
             <p>Review account session activity, blocked requests, authentication failures and server errors.</p>
           </div>
-          <button type="button" className="kp-portal-secondary" onClick={() => loadFirstPage().catch((error) => setNotice(error instanceof Error ? error.message : "Refresh failed."))}>
-            <RefreshCw size={16} /> Refresh
-          </button>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <Link href="/admin/payment-reconciliation" className="kp-portal-secondary">Payment reconciliation</Link>
+            <button type="button" className="kp-portal-secondary" onClick={() => loadFirstPage().catch((error) => setNotice(error instanceof Error ? error.message : "Refresh failed."))}>
+              <RefreshCw size={16} /> Refresh
+            </button>
+          </div>
         </div>
         {notice && <p className="kp-portal-feedback" role="status">{notice}</p>}
         {events.some((event) => event.droppedPreviousWindow > 0) && <p className="kp-portal-feedback" role="status">
