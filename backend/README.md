@@ -234,10 +234,13 @@ environment. The UID must also have the trusted users/{uid}.role value admin.
 If the variable is blank, super-admin log access fails closed. Do not grant the
 super-admin UID to anyone else. Keep the real .env file out of Git.
 
-Each event currently receives an expiresAt value 90 days after creation.
-Automatic deletion is not active until the Firestore TTL policy for
-securityEvents.expiresAt is explicitly configured and deployed. Review and
-enable that policy separately before relying on automatic retention.
+Each event receives an expiresAt timestamp 90 days after creation. The
+firestore.indexes.json configuration now declares a TTL policy for
+securityEvents.expiresAt and exempts that field from indexing because it is not
+used in queries. The policy becomes active only after the updated Firestore
+index configuration is deployed to the target project. Firestore TTL deletion
+is asynchronous and may occur within 24 hours after the expiry time; it is not
+an exact-to-the-second deletion guarantee.
 
 These controls are source-code changes only. They do not configure a production
 WAF, shared rate-limit store, Firebase environment, or Firestore TTL policy.
