@@ -1180,6 +1180,16 @@ useEffect(() => {
   </Link>
 
   <Link
+    href="/dashboard/wallet"
+    className={activeMobileTab === "wallet" ? "active" : ""}
+    onClick={() => setActiveMobileTab("wallet")}
+    aria-current={activeMobileTab === "wallet" ? "page" : undefined}
+  >
+    <Wallet size={21} strokeWidth={activeMobileTab === "wallet" ? 2.4 : 2} />
+    <span>Wallet</span>
+  </Link>
+
+  <Link
     href="/dashboard/services"
     className="kp-bottom-services"
   >
