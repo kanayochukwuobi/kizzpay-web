@@ -18,9 +18,12 @@ function resourceFromPath(path) {
   if (adminIndex < 0) return null;
   const resourceType = String(segments[adminIndex + 1] || "admin_settings")
     .replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 60) || "admin_settings";
-  const last = segments.at(-1) || "";
-  const resourceId = last !== resourceType && last !== "admin" && !["status", "page"].includes(last)
-    ? last.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 100) : null;
+  // The resource ID is the segment immediately after the collection name.
+  // Action suffixes such as "/status" must not hide the affected record ID.
+  const candidateId = segments[adminIndex + 2] || "";
+  const resourceId = candidateId && !["page", "status"].includes(candidateId)
+    ? candidateId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 100) || null
+    : null;
   return { resourceType, resourceId };
 }
 
