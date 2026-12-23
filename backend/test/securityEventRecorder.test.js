@@ -39,3 +39,23 @@ test("ignores successful responses and validates recorder limits", () => {
   record({ ip: "127.0.0.1", path: "/", method: "GET", headers: {} }, { statusCode: 200 });
   assert.throws(() => createSecurityEventRecorder({ writeEvent: async () => {}, windowMs: 1 }), /limits are invalid/i);
 });
+
+
+test("security event persistence has a per-window write cap", async () => {
+  const events = [];
+  let time = 1_800_000_000_000;
+  const record = createSecurityEventRecorder({
+    writeEvent: async (event) => events.push(event),
+    maxEventsPerWindow: 1,
+    clock: () => time,
+  });
+  record({ ip: "192.0.2.20", path: "/api/a", method: "GET", headers: {} }, { statusCode: 429 });
+  record({ ip: "192.0.2.21", path: "/api/b", method: "GET", headers: {} }, { statusCode: 429 });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(events.length, 1);
+  time += 60_000;
+  record({ ip: "192.0.2.22", path: "/api/c", method: "GET", headers: {} }, { statusCode: 429 });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(events.length, 2);
+  assert.equal(events[1].droppedPreviousWindow, 1);
+});
