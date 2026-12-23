@@ -1,7 +1,7 @@
 /**
  * Paystack Test Mode adapter for KizzPay wallet funding.
  *
- * This adapter accepts Test Mode secret keys only. It never logs credentials
+ * This adapter accepts Paystack Test Mode secret or restricted API keys only. It never logs credentials
  * or provider response bodies. Live payment processing is intentionally
  * unsupported by this module.
  */
