@@ -296,7 +296,16 @@ export default function DashboardPage() {
       }
     }
     loadLatestTransaction();
-    return () => { cancelled = true; };
+    const refreshWhenReturning = () => {
+      if (document.visibilityState === "visible") void loadLatestTransaction();
+    };
+    window.addEventListener("focus", refreshWhenReturning);
+    document.addEventListener("visibilitychange", refreshWhenReturning);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("focus", refreshWhenReturning);
+      document.removeEventListener("visibilitychange", refreshWhenReturning);
+    };
   }, [user, emailVerified]);
 
   useEffect(() => {
