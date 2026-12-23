@@ -53,7 +53,7 @@ function getErrorMessage(error: unknown) {
       "Your password is too weak. Use at least 6 characters.",
 
     "auth/user-not-found":
-      "No account was found with this email address.",
+      "Incorrect email or password.",
 
     "auth/wrong-password":
       "Incorrect email or password.",
@@ -62,7 +62,7 @@ function getErrorMessage(error: unknown) {
       "Incorrect email or password.",
 
     "auth/too-many-requests":
-      "Too many attempts. Please try again later.",
+      "Sign-in has been temporarily limited for security. Wait before trying again, or use Forgot password if you cannot remember your password.",
 
     "auth/network-request-failed":
       "Network error. Check your internet connection.",
@@ -374,6 +374,7 @@ export function LoginForm() {
   const [remember, setRemember] = useState(true);
 
   const [error, setError] = useState("");
+  const [failedAttempts, setFailedAttempts] = useState(0);
   const [loading, setLoading] = useState(false);
 
   async function handleLogin(event: FormEvent<HTMLFormElement>) {
@@ -396,6 +397,7 @@ export function LoginForm() {
         password
       );
 
+      setFailedAttempts(0);
       await credential.user.reload();
 
       if (!credential.user.emailVerified) {
@@ -409,6 +411,20 @@ export function LoginForm() {
 
     } catch (err) {
       console.error("KizzPay login error:", err);
+      const code =
+        typeof err === "object" && err !== null && "code" in err
+          ? String(err.code)
+          : "";
+
+      if (
+        code === "auth/invalid-credential" ||
+        code === "auth/wrong-password" ||
+        code === "auth/user-not-found" ||
+        code === "auth/invalid-login-credentials"
+      ) {
+        setFailedAttempts((current) => current + 1);
+      }
+
       setError(getErrorMessage(err));
 
     } finally {
@@ -428,6 +444,17 @@ export function LoginForm() {
 
       <form className="auth-form" onSubmit={handleLogin}>
         {error && <ErrorMessage>{error}</ErrorMessage>}
+
+        {failedAttempts >= 3 && (
+          <div className="auth-warning" role="status">
+            <AlertCircle size={16} />
+            <span>
+              We've noticed several unsuccessful sign-in attempts. Double-check your details.
+              If you cannot remember your password, use Forgot password. Repeated attempts may
+              be temporarily limited by our authentication provider for security.
+            </span>
+          </div>
+        )}
 
         <label htmlFor="login-email">Email address</label>
 
