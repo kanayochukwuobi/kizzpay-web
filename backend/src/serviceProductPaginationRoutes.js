@@ -1,5 +1,6 @@
 import express from "express";
 import { createDataPlanCursorCodec } from "./dataPlanCursor.js";
+import { safePublicUrl } from "./safePublicUrl.js";
 
 const PAGE_SIZE = 24;
 const ADMIN_PAGE_SIZE = 50;
@@ -13,7 +14,7 @@ function mapPublicProduct(document) {
     service: String(data.service || ""),
     name: String(data.name || ""),
     description: String(data.description || ""),
-    imageUrl: String(data.imageUrl || ""),
+    imageUrl: safePublicUrl(data.imageUrl),
     category: String(data.category || ""),
     price: Number(data.price || 0),
     currency: String(data.currency || "NGN"),
