@@ -112,3 +112,19 @@ test("funding routes require the authentication middleware to authorize the requ
   });
   assert.equal(response.status, 401);
 });
+
+test("funding initialization is limited per authenticated customer", async () => {
+  const service = {
+    async initialize() { return { reference: "test-ref", status: "pending" }; },
+    async verify() { return { status: "pending", credited: false }; },
+  };
+  const app = makeApp({ service });
+  const responses = [];
+  for (let index = 0; index < 11; index += 1) {
+    responses.push(await request(app, "/api/wallet-funding/initialize", { amount: "250.00" }));
+  }
+  assert.equal(responses.slice(0, 10).every((response) => response.status === 201), true);
+  assert.equal(responses[10].status, 429);
+  assert.equal(responses[10].headers.get("retry-after") !== null, true);
+});
+
