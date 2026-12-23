@@ -73,12 +73,12 @@ export default function AirtimeRechargePage() {
         if (cancelled) return;
         setServiceStatus(airtime?.status || "disabled");
         setServiceReady(airtime?.status === "active");
-        if (networksRes.ok) {
-          const data = await networksRes.json();
-          const list = Array.isArray(data.networks) ? data.networks : [];
-          setNetworks(list);
-          setNetwork(list.find((item: Network) => item.status === "active")?.id || "");
-        }
+        if (!networksRes.ok) throw new Error("Could not load the network catalogue.");
+        const networkData = await networksRes.json();
+        if (networkData.hasMore === true) throw new Error("The network catalogue exceeds its safe page limit. Contact an administrator.");
+        const list = Array.isArray(networkData.networks) ? networkData.networks : [];
+        setNetworks(list);
+        setNetwork(list.find((item: Network) => item.status === "active")?.id || "");
         if (promosRes.ok) {
           const data = await promosRes.json();
           const items = Array.isArray(data.promotions) ? data.promotions : [];
