@@ -49,10 +49,15 @@ export default function FundWalletPage() {
         setReference("");
         setStatus("success");
         setMessage(result.alreadyCredited ? "This payment was already confirmed. Your KizzPay wallet is up to date." : "Payment successful. KizzPay verified it and credited your spend wallet.");
-        const walletResponse = await fetch(api + "/api/wallets", { headers: { Authorization: "Bearer " + token }, cache: "no-store" });
-        const walletData = await walletResponse.json();
-        const spend = (Array.isArray(walletData.wallets) ? walletData.wallets : []).find((w: any) => w.walletType === "spend" && w.currency === "NGN");
-        if (walletResponse.ok && spend && Number.isSafeInteger(spend.balanceMinor) && spend.balanceMinor >= 0) setBalance(spend.balanceMinor);
+        try {
+          const walletResponse = await fetch(api + "/api/wallets", { headers: { Authorization: "Bearer " + token }, cache: "no-store" });
+          const walletData = await walletResponse.json();
+          const spend = (Array.isArray(walletData.wallets) ? walletData.wallets : []).find((w: any) => w.walletType === "spend" && w.currency === "NGN");
+          if (walletResponse.ok && spend && Number.isSafeInteger(spend.balanceMinor) && spend.balanceMinor >= 0) setBalance(spend.balanceMinor);
+          else setMessage("Payment was verified and credited. The latest balance could not be loaded; return to your dashboard or refresh to see it.");
+        } catch {
+          setMessage("Payment was verified and credited. The latest balance could not be loaded; return to your dashboard or refresh to see it.");
+        }
       } else {
         setStatus("warning");
         setMessage("Payment is not confirmed yet. Your wallet has not been credited. Wait a moment and check again.");
