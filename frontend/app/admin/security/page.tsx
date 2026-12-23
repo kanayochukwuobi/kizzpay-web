@@ -49,9 +49,13 @@ export default function AdminSecurityPage() {
       cache: "no-store",
     });
     const result = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(result.error || "Security events could not be loaded.");
+    if (!response.ok) {
+      if (response.status === 403) router.replace("/admin");
+      else if (response.status === 401) router.replace("/admin/login");
+      throw new Error(result.error || "Security events could not be loaded.");
+    }
     return result;
-  }, [user]);
+  }, [user, router]);
 
   const loadFirstPage = useCallback(async () => {
     const result = await requestPage();
