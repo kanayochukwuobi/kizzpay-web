@@ -24,7 +24,7 @@ export function createConfiguredPaymentProvider({
   }
 
   const secretKey = env.PAYSTACK_SECRET_KEY;
-  if (typeof secretKey !== "string" || !/^sk_test_[A-Za-z0-9]+$/.test(secretKey)) {
+  if (typeof secretKey !== "string" || !/^(?:sk|rk)_test_[A-Za-z0-9]+$/.test(secretKey)) {
     throw new Error("Paystack Test Mode requires a valid sk_test_ secret key.");
   }
 
