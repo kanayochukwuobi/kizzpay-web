@@ -142,8 +142,8 @@ app.get("/api/platform/features", async (_req, res) => {
   try {
     const db = getFirestore(getFirebaseAdminApp());
     const snapshot = await db.collection("platformSettings").doc("features").get();
-    const available = snapshot.exists && snapshot.data()?.walletAvailable === true;
-    return res.set("Cache-Control", "no-store").json({ walletAvailable: available, walletStatus: available ? "available" : "coming_soon" });
+    const comingSoon = !snapshot.exists || snapshot.data()?.walletComingSoon !== false;
+    return res.set("Cache-Control", "no-store").json({ walletComingSoon: comingSoon, walletStatus: comingSoon ? "coming_soon" : "temporarily_unavailable" });
   } catch (error) {
     console.error("Platform feature settings read failed:", error?.message);
     return res.status(503).json({ error: "Platform settings are temporarily unavailable." });
@@ -151,19 +151,19 @@ app.get("/api/platform/features", async (_req, res) => {
 });
 
 app.put("/api/admin/platform/features", requireFirebaseAuth, requireAdmin, async (req, res) => {
-  if (typeof req.body?.walletAvailable !== "boolean") {
-    return res.status(400).json({ error: "walletAvailable must be a boolean." });
+  if (typeof req.body?.walletComingSoon !== "boolean") {
+    return res.status(400).json({ error: "walletComingSoon must be a boolean." });
   }
   try {
     const db = getFirestore(getFirebaseAdminApp());
     await db.collection("platformSettings").doc("features").set({
-      walletAvailable: req.body.walletAvailable,
+      walletComingSoon: req.body.walletComingSoon,
       updatedAt: new Date().toISOString(),
       updatedBy: req.firebaseUser.uid,
     }, { merge: true });
     return res.set("Cache-Control", "no-store").json({
-      walletAvailable: req.body.walletAvailable,
-      walletStatus: req.body.walletAvailable ? "available" : "coming_soon",
+      walletComingSoon: req.body.walletComingSoon,
+      walletStatus: req.body.walletComingSoon ? "coming_soon" : "temporarily_unavailable",
     });
   } catch (error) {
     console.error("Platform feature settings update failed:", error?.message);
