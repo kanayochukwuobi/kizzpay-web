@@ -15,8 +15,8 @@ export default function AdminFeatureControlsPage() {
   const router = useRouter();
   const [checking, setChecking] = useState(true);
   const [authorized, setAuthorized] = useState(false);
-  const [walletAvailable, setWalletAvailable] = useState(false);
-  const [savedWalletAvailable, setSavedWalletAvailable] = useState(false);
+  const [walletComingSoon, setWalletAvailable] = useState(false);
+  const [savedWalletComingSoon, setSavedWalletAvailable] = useState(false);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -27,7 +27,7 @@ export default function AdminFeatureControlsPage() {
       const response = await fetch(`${apiBase}/api/platform/features`, { cache: "no-store" });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Could not load platform settings.");
-      const available = data.walletAvailable === true;
+      const available = data.walletComingSoon !== false;
       setWalletAvailable(available);
       setSavedWalletAvailable(available);
     } catch (err) {
@@ -70,14 +70,14 @@ export default function AdminFeatureControlsPage() {
       const response = await fetch(`${apiBase}/api/admin/platform/features`, {
         method: "PUT",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ walletAvailable }),
+        body: JSON.stringify({ walletComingSoon }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Could not save platform settings.");
-      const saved = data.walletAvailable === true;
+      const saved = data.walletComingSoon !== false;
       setWalletAvailable(saved);
       setSavedWalletAvailable(saved);
-      setNotice(saved ? "Wallet access is now enabled for customers." : "Wallet is locked. Customers will see the Wallet Coming Soon page.");
+      setNotice(saved ? "Wallet Coming Soon is enabled for customers." : "Wallet Coming Soon is disabled. The standalone Wallet page remains unavailable.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save platform settings.");
     } finally {
@@ -88,7 +88,7 @@ export default function AdminFeatureControlsPage() {
   if (loading || checking) return <main className="kp-admin-loading">Verifying secure admin access...</main>;
   if (!authorized) return <main className="kp-admin-loading"><p>{error || "Unable to verify administrator access."}</p><Link href="/admin">Return to admin overview</Link></main>;
 
-  const dirty = walletAvailable !== savedWalletAvailable;
+  const dirty = walletComingSoon !== savedWalletComingSoon;
 
   return (
     <main className="kp-admin-page">
@@ -104,29 +104,29 @@ export default function AdminFeatureControlsPage() {
 
         <section className="kp-admin-panel" style={{ maxWidth: 760 }}>
           <div className="kp-admin-panel-heading">
-            <div><h2>Customer Wallet</h2><p>Lock the unfinished Wallet experience while development is paused.</p></div>
+            <div><h2>Wallet Coming Soon page</h2><p>Control the message shown on the separate Wallet navigation page. Wallet functions remain on the main dashboard.</p></div>
             <span style={{ width: 46, height: 46, borderRadius: 14, display: "grid", placeItems: "center", color: "#075bff", background: "#edf3ff" }}><Wallet size={22} /></span>
           </div>
 
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 18, padding: "18px 0", borderTop: "1px solid var(--line,#e8ebf3)", borderBottom: "1px solid var(--line,#e8ebf3)" }}>
             <div style={{ minWidth: 220, flex: 1 }}>
-              <b style={{ display: "block", fontSize: 15 }}>Wallet availability</b>
-              <p style={{ margin: "6px 0 0", color: "var(--muted,#69718a)", fontSize: 13, lineHeight: 1.6 }}>{walletAvailable ? "Customers can open the existing Wallet page." : "Customers keep the Wallet tab, but it opens a Wallet Coming Soon page."}</p>
+              <b style={{ display: "block", fontSize: 15 }}>Show Coming Soon message</b>
+              <p style={{ margin: "6px 0 0", color: "var(--muted,#69718a)", fontSize: 13, lineHeight: 1.6 }}>{walletComingSoon ? "The Wallet tab displays Coming Soon." : "The Wallet tab displays that the standalone Wallet area is temporarily unavailable."}</p>
             </div>
             <button
               type="button"
               role="switch"
-              aria-checked={walletAvailable}
+              aria-checked={walletComingSoon}
               onClick={() => { setWalletAvailable((current) => !current); setNotice(""); }}
-              style={{ minWidth: 154, padding: "11px 15px", border: 0, borderRadius: 12, background: walletAvailable ? "#e6f7ed" : "#fff3df", color: walletAvailable ? "#167344" : "#936000", fontWeight: 800, cursor: "pointer" }}
+              style={{ minWidth: 154, padding: "11px 15px", border: 0, borderRadius: 12, background: walletComingSoon ? "#e6f7ed" : "#fff3df", color: walletComingSoon ? "#167344" : "#936000", fontWeight: 800, cursor: "pointer" }}
             >
-              {walletAvailable ? "Available" : "Locked · Coming Soon"}
+              {walletComingSoon ? "Coming Soon · On" : "Coming Soon · Off"}
             </button>
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 9, marginTop: 18, color: walletAvailable ? "#167344" : "var(--muted,#69718a)", fontSize: 12, fontWeight: 700 }}>
-            {walletAvailable ? <CheckCircle2 size={16} /> : <LockKeyhole size={16} />}
-            {walletAvailable ? "Wallet is enabled" : "Wallet is locked by default"}
+          <div style={{ display: "flex", alignItems: "center", gap: 9, marginTop: 18, color: walletComingSoon ? "#167344" : "var(--muted,#69718a)", fontSize: 12, fontWeight: 700 }}>
+            {walletComingSoon ? <CheckCircle2 size={16} /> : <LockKeyhole size={16} />}
+            {walletComingSoon ? "Coming Soon message is active" : "Coming Soon message is inactive"}
           </div>
 
           {error && <p className="kp-admin-notice" role="alert">{error}</p>}
@@ -134,13 +134,13 @@ export default function AdminFeatureControlsPage() {
 
           <div className="kp-admin-form-actions" style={{ marginTop: 22 }}>
             <button type="button" onClick={saveSettings} disabled={saving || !dirty}><Save size={16} /> {saving ? "Saving..." : "Save changes"}</button>
-            <button type="button" className="kp-admin-secondary" disabled={saving || !dirty} onClick={() => { setWalletAvailable(savedWalletAvailable); setNotice(""); }}>Discard</button>
+            <button type="button" className="kp-admin-secondary" disabled={saving || !dirty} onClick={() => { setWalletAvailable(savedWalletComingSoon); setNotice(""); }}>Discard</button>
           </div>
         </section>
 
         <section className="kp-portal-notice" style={{ marginTop: 18 }}>
           <span><LockKeyhole size={19} /></span>
-          <div><b>Safety default</b><p>New or missing settings are treated as locked. Enabling Wallet only changes customer access; it does not activate deposits, withdrawals, transfers or currency conversion.</p></div>
+          <div><b>Dashboard separation</b><p>This control only changes the standalone Wallet page message. It does not enable wallet functionality. Customer balance, Fund Wallet and other account actions belong on the main dashboard.</p></div>
         </section>
       </div>
     </main>
