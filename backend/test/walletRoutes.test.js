@@ -139,6 +139,7 @@ test("unified history returns all wallet activity newest first for the authentic
   assert.deepEqual(body.transactions.map((item) => item.id), ["newer", "older"]);
   assert.equal(body.transactions[0].direction, "credit");
   assert.equal(body.transactions[0].amountMinor, 50000);
+  assert.equal(body.transactions[0].status, "successful");
   assert.equal("ownerUid" in body.transactions[0], false);
   assert.equal(response.headers.get("cache-control"), "no-store");
 });
