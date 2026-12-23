@@ -25,6 +25,11 @@ async function withApi({ writeEvent, clock = () => 1_800_000_000_000, maxEventsP
     req.firebaseUser = { uid: "trusted-admin-uid" };
     res.status(200).json({ ok: true });
   });
+  app.post("/api/admin/generated", (req, res) => {
+    req.firebaseUser = { uid: "trusted-admin-uid" };
+    req.adminAuditResourceId = "created-789";
+    res.status(201).json({ ok: true });
+  });
   app.post("/api/admin/unauthenticated", (req, res) => res.status(200).json({ ok: true }));
   app.post("/api/admin/fail", (req, res) => {
     req.firebaseUser = { uid: "trusted-admin-uid" };
@@ -116,5 +121,18 @@ test("caps audit writes at the configured per-minute limit", async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     assert.equal(events.length, 1);
     assert.equal(events[0].resourceId, "first");
+  });
+});
+
+
+test("records generated resource IDs supplied by successful create handlers", async () => {
+  const events = [];
+  await withApi({ writeEvent: async (event) => events.push(event) }, async (base) => {
+    const response = await fetch(base + "/api/admin/generated", { method: "POST" });
+    assert.equal(response.status, 201);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(events.length, 1);
+    assert.equal(events[0].resourceType, "generated");
+    assert.equal(events[0].resourceId, "created-789");
   });
 });
