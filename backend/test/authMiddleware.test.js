@@ -162,6 +162,23 @@ test("only the configured Firebase UID receives super-admin access", async () =>
   assert.equal(denied.nextCalled, false);
 });
 
+test("rejects the configured owner UID when the verified email does not match", async () => {
+  const middleware = createHarness({ superAdminUid: "admin-uid", superAdminEmail: "owner@example.test" });
+  const { res, nextCalled } = await invoke(middleware.requireSuperAdmin, { uid: "admin-uid" });
+  res.statusCode = 200;
+  // The middleware must compare the signed Firebase email claim, not profile input.
+  const mismatchMiddleware = createAuthMiddleware({
+    initializeAdmin() {},
+    async verifyIdToken() { return { uid: "admin-uid", email: "different@example.test", email_verified: true }; },
+    async getUserProfile() { return { exists: true, data: () => ({ role: "admin" }) }; },
+    superAdminUid: "admin-uid",
+    superAdminEmail: "owner@example.test",
+  });
+  const mismatch = await invoke(mismatchMiddleware.requireSuperAdmin, { uid: "admin-uid" });
+  assert.equal(mismatch.res.statusCode, 403);
+  assert.equal(mismatch.nextCalled, false);
+});
+
 test("super-admin access fails closed when no owner UID is configured", async () => {
   const middleware = createHarness({ superAdminUid: "", superAdminEmail: "" });
   const { res, nextCalled } = await invoke(middleware.requireSuperAdmin, { uid: "admin-uid" });
