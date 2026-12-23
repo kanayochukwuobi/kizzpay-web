@@ -209,8 +209,8 @@ The admin data-plan editor now obtains its network selector options from the aut
 
 ## API abuse controls and security activity
 
-The API currently applies a process-local limit of 120 requests per source IP per
-minute. Payment funding routes have stricter per-authenticated-customer limits:
+The API currently applies a process-local token-bucket limit of 120 requests per source IP per
+minute on average, with a maximum burst of 30 immediate requests. Payment funding routes have stricter per-authenticated-customer limits:
 10 initialization attempts and 30 verification attempts per minute. These limits
 are separate. The IP limiter is a basic traffic guard, not a complete DDoS defence:
 distributed traffic from many IP addresses can bypass per-IP quotas. Its in-memory
