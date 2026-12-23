@@ -14,7 +14,7 @@ function safePublicUrl(value) {
   const candidate = String(value || "").trim();
   if (!candidate || [...candidate].some((character) => {
     const code = character.charCodeAt(0);
-    return code <= 0x1f || code === 0x7f || character === "\\\\";
+    return code <= 0x1f || code === 0x7f || code === 0x5c;
   })) return "";
   if (candidate.startsWith("/") && !candidate.startsWith("//")) return candidate;
   try {
