@@ -10,6 +10,19 @@ function customerPlacements(placement) {
   return placement === "dashboard" || placement === "more_services" || placement === "airtime"
     ? [placement, "both"] : [placement];
 }
+function safePublicUrl(value) {
+  const candidate = String(value || "").trim();
+  if (!candidate || /[\\u0000-\\u001f\\u007f\\\\]/.test(candidate)) return "";
+  if (candidate.startsWith("/") && !candidate.startsWith("//")) return candidate;
+  try {
+    const parsed = new URL(candidate);
+    return parsed.protocol === "https:" && !parsed.username && !parsed.password
+      ? parsed.toString() : "";
+  } catch {
+    return "";
+  }
+}
+
 function mapPromotion({ id, data = {} }) {
   return {
     id,
@@ -17,8 +30,8 @@ function mapPromotion({ id, data = {} }) {
     title: String(data.title || ""),
     description: String(data.description || ""),
     action: String(data.action || "Explore offer"),
-    imageUrl: String(data.imageUrl || ""),
-    linkUrl: String(data.linkUrl || ""),
+    imageUrl: safePublicUrl(data.imageUrl),
+    linkUrl: safePublicUrl(data.linkUrl),
     placement: String(data.placement || "dashboard"),
     order: Number(data.order ?? 0),
     active: data.active === true,
