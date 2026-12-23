@@ -1,5 +1,6 @@
 import express from "express";
 import { createDataPlanCursorCodec } from "./dataPlanCursor.js";
+import { safePublicUrl } from "./safePublicUrl.js";
 
 const CUSTOMER_PAGE_SIZE = 24;
 const ADMIN_PAGE_SIZE = 50;
@@ -9,21 +10,6 @@ const ADMIN_SCOPE = { networkId: "admin_all", category: "admin_promotions" };
 function customerPlacements(placement) {
   return placement === "dashboard" || placement === "more_services" || placement === "airtime"
     ? [placement, "both"] : [placement];
-}
-function safePublicUrl(value) {
-  const candidate = String(value || "").trim();
-  if (!candidate || [...candidate].some((character) => {
-    const code = character.charCodeAt(0);
-    return code <= 0x1f || code === 0x7f || code === 0x5c;
-  })) return "";
-  if (candidate.startsWith("/") && !candidate.startsWith("//")) return candidate;
-  try {
-    const parsed = new URL(candidate);
-    return parsed.protocol === "https:" && !parsed.username && !parsed.password
-      ? parsed.toString() : "";
-  } catch {
-    return "";
-  }
 }
 
 function mapPromotion({ id, data = {} }) {
