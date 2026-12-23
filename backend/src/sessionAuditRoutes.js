@@ -38,6 +38,11 @@ export function createSessionAuditRouter({
         if (!existingKey.endsWith(":" + window)) windows.delete(existingKey);
         if (windows.size <= 5_000) break;
       }
+      while (windows.size >= 10_000) {
+        const oldestKey = windows.keys().next().value;
+        if (oldestKey === undefined) break;
+        windows.delete(oldestKey);
+      }
     }
 
     const ip = String(req.ip || req.socket?.remoteAddress || "unknown").slice(0, 128);
