@@ -46,6 +46,7 @@ export function createSecurityEventRouter({
       const events = page.documents.map(({ id, data = {} }) => ({
         id,
         category: String(data.category || "unknown"),
+        action: typeof data.action === "string" ? data.action : null,
         severity: String(data.severity || "info"),
         statusCode: Number(data.statusCode || 0),
         method: String(data.method || ""),
