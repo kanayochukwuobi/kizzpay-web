@@ -131,15 +131,15 @@ export default function AdminSecurityPage() {
           {events.length === 0 ? (
             <p className="kp-portal-empty">No security events have been recorded yet, or this super-admin account has not been configured.</p>
           ) : events.map((event) => (
-            <article className="kp-portal-promo-item" key={event.id}>
-              <div className="kp-portal-promo-preview"><ShieldAlert size={20} /></div>
+            <article className="kp-portal-promo-row" key={event.id}>
+              <div className="kp-portal-promo-placeholder"><ShieldAlert size={20} /></div>
               <div className="kp-portal-promo-copy">
                 <b>{event.category.split("_").join(" ")} · HTTP {event.statusCode}</b>
-                <p>{event.method} {event.path} · {event.occurredAt ? new Date(event.occurredAt).toLocaleString() : "Time unavailable"}</p>
-                <p>{event.actorUid ? "Account: " + event.actorUid : "Unauthenticated request"}{event.ipHash ? " · Network hash: " + event.ipHash.slice(0, 12) : ""}</p>
-                {event.userAgent && <p>{event.userAgent}</p>}
+                <span>{event.method} {event.path} · {event.occurredAt ? new Date(event.occurredAt).toLocaleString() : "Time unavailable"}</span>
+                <span>{event.actorUid ? "Account: " + event.actorUid : "Unauthenticated request"}{event.ipHash ? " · Network hash: " + event.ipHash.slice(0, 12) : ""}</span>
+                {event.userAgent && <span>{event.userAgent}</span>}
               </div>
-              <span className="kp-portal-module-tag">{event.severity}</span>
+              <span className="kp-portal-status">{event.severity}</span>
             </article>
           ))}
           {hasMore && <div style={{ display: "flex", justifyContent: "center", paddingTop: 16 }}>
