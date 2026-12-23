@@ -31,6 +31,22 @@ test("Paystack adapter refuses non-Test Mode credentials", () => {
   );
 });
 
+test("Paystack adapter accepts a restricted Test Mode API key", async () => {
+  let authorization;
+  const provider = createPaystackTestProvider({
+    secretKey: "rk_test_example123",
+    fetchImpl: async (_url, options) => {
+      authorization = options.headers.Authorization;
+      return jsonResponse({
+        reference: payment.reference,
+        authorization_url: "https://checkout.paystack.com/test-access",
+      });
+    },
+  });
+  await provider.initialize(payment);
+  assert.equal(authorization, "Bearer rk_test_example123");
+});
+
 test("Paystack Test Mode initialization sends NGN minor units and owner metadata", async () => {
   let captured;
   const provider = createPaystackTestProvider({
