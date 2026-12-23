@@ -257,7 +257,18 @@ export default function DashboardPage() {
     }
 
     loadSpendBalance();
-    return () => { cancelled = true; };
+    const refreshWhenReturning = () => {
+      if (document.visibilityState === "visible") {
+        void loadSpendBalance();
+      }
+    };
+    window.addEventListener("focus", refreshWhenReturning);
+    document.addEventListener("visibilitychange", refreshWhenReturning);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("focus", refreshWhenReturning);
+      document.removeEventListener("visibilitychange", refreshWhenReturning);
+    };
   }, [user, emailVerified]);
 
 
