@@ -150,7 +150,7 @@ export default function AdminSecurityPage() {
         </section>
         <section className="kp-portal-notice">
           <span><ShieldCheck size={19} /></span>
-          <div><b>Privacy and retention</b><p>Raw IP addresses and authentication tokens are not stored in this log. Network hashes are available only when SECURITY_LOG_HMAC_SECRET is configured. Events are currently assigned a 90-day expiry field; automatic deletion still requires the Firestore TTL policy to be enabled.</p></div>
+          <div><b>Privacy and retention</b><p>Raw IP addresses and authentication tokens are not stored in this log. Network hashes are available only when SECURITY_LOG_HMAC_SECRET is configured. Events have a 90-day expiry timestamp. Automatic deletion requires the updated Firestore index configuration to be deployed and may take up to 24 hours after expiry.</p></div>
         </section>
       </div>
     </main>
