@@ -219,10 +219,10 @@ Use a shared rate-limit store and edge/WAF protection during the hosting stage.
 
 Responses with HTTP 401, 403, 429 or 5xx are recorded in the backend-owned
 securityEvents collection. Events are deduplicated to at most one record per
-source, category and minute and capped at 300 persisted events per backend
+source, category and minute and capped at 300 event-write attempts per backend
 instance per minute to limit log-write amplification. If that cap is reached,
-additional events are counted in memory and the next persisted event reports the
-previous window's dropped-event count. Raw IP addresses,
+additional unique events are counted in memory and the next recorded event reports
+the previous window's dropped-event count. Raw IP addresses,
 authorization headers and payment credentials are not stored. If
 SECURITY_LOG_HMAC_SECRET is configured with at least 32 random bytes, the event
 includes a keyed hash that helps correlate repeated source addresses without
