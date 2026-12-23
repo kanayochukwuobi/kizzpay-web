@@ -46,6 +46,7 @@ app.disable("x-powered-by");
 // network correlation in the protected super-admin log.
 const recordSecurityEvent = createSecurityEventRecorder({
   hashSecret: process.env.SECURITY_LOG_HMAC_SECRET || "",
+  maxEventsPerWindow: 60,
   writeEvent: async (event) => {
     const db = getFirestore(getFirebaseAdminApp());
     await db.collection("securityEvents").add(event);
