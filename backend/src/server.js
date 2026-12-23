@@ -5,8 +5,8 @@ import helmet from "helmet";
 import { requireAdmin, requireFirebaseAuth, requireSuperAdmin } from "./authMiddleware.js";
 import { getFirestore } from "firebase-admin/firestore";
 import { getFirebaseAdminApp } from "./firebaseAdmin.js";
-import { readFirestoreCollection, readFirestoreCollectionPage, readFirestoreDocument } from "./firestoreCollectionReader.js";
-import { createCachedCollectionReader } from "./catalogueReadCache.js";
+import { readFirestoreCollectionPage, readFirestoreDocument } from "./firestoreCollectionReader.js";
+import { createCachedCollectionPageReader } from "./catalogueReadCache.js";
 import { createDataPlanPaginationRouter } from "./dataPlanPaginationRoutes.js";
 import { createCatalogueRouter } from "./catalogueRoutes.js";
 import { createAirtimeNetworkPaginationRouter } from "./airtimeNetworkPaginationRoutes.js";
@@ -107,23 +107,18 @@ app.get("/api/admin/auth-check", requireFirebaseAuth, requireAdmin, (_req, res) 
   res.set("Cache-Control", "no-store").json({ authorized: true, role: "admin" });
 });
 
-async function readCatalogueCollectionUncached(collectionName, filters = []) {
-  const db = getFirestore(getFirebaseAdminApp());
-  return readFirestoreCollection(db, collectionName, filters);
-}
-
-// Public catalogue data changes infrequently. A short bounded cache reduces
-// repeated Firestore reads and coalesces simultaneous identical requests.
-const readCatalogueCollection = createCachedCollectionReader({
-  readCollection: readCatalogueCollectionUncached,
-  ttlMs: 10_000,
-  maxEntries: 250,
-});
-
-async function readCatalogueCollectionPage(collectionName, options) {
+async function readCatalogueCollectionPageUncached(collectionName, options) {
   const db = getFirestore(getFirebaseAdminApp());
   return readFirestoreCollectionPage(db, collectionName, options);
 }
+
+// Cache bounded page reads for ten seconds. Query filters and cursors are part
+// of the cache key, so one customer's page cannot be substituted for another.
+const readCatalogueCollectionPage = createCachedCollectionPageReader({
+  readCollectionPage: readCatalogueCollectionPageUncached,
+  ttlMs: 10_000,
+  maxEntries: 250,
+});
 
 async function countCatalogueDocuments(collectionName, filters = []) {
   const db = getFirestore(getFirebaseAdminApp());
@@ -188,7 +183,6 @@ app.use("/api", createAirtimeNetworkPaginationRouter({
 }));
 
 app.use("/api", createDataPlanPaginationRouter({
-  readCollection: readCatalogueCollection,
   readCollectionPage: readCatalogueCollectionPage,
   readDocument: readCatalogueDocument,
   cursorSecret: process.env.CATALOGUE_CURSOR_SECRET,
