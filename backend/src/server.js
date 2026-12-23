@@ -38,6 +38,7 @@ import {
   createPaystackWebhookRouter,
   getPaystackWebhookSecret,
 } from "./payments/paystackWebhook.js";
+import { createPaymentReconciliationRouter } from "./paymentReconciliationRoutes.js";
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -265,6 +266,14 @@ app.use("/api", createSessionAuditRouter({
     const db = getFirestore(getFirebaseAdminApp());
     await db.collection("securityEvents").add(event);
   },
+}));
+
+app.use("/api", createPaymentReconciliationRouter({
+  getDb: () => getFirestore(getFirebaseAdminApp()),
+  readCollectionPage: readCatalogueCollectionPageUncached,
+  requireFirebaseAuth,
+  requireSuperAdmin,
+  cursorSecret: process.env.SECURITY_LOG_CURSOR_SECRET,
 }));
 
 app.use("/api", createSecurityEventRouter({
