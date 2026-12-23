@@ -149,3 +149,22 @@ test("returns a safe service error when the admin profile lookup fails", async (
   });
   assert.equal(nextCalled, false);
 });
+
+test("only the configured Firebase UID receives super-admin access", async () => {
+  const middleware = createHarness({ superAdminUid: "admin-uid" });
+  const allowed = await invoke(middleware.requireSuperAdmin, { uid: "admin-uid" });
+  assert.equal(allowed.res.statusCode, 200);
+  assert.equal(allowed.req.firebaseUserProfile.role, "admin");
+  assert.equal(allowed.nextCalled, true);
+
+  const denied = await invoke(middleware.requireSuperAdmin, { uid: "customer-uid" });
+  assert.equal(denied.res.statusCode, 403);
+  assert.equal(denied.nextCalled, false);
+});
+
+test("super-admin access fails closed when no owner UID is configured", async () => {
+  const middleware = createHarness({ superAdminUid: "" });
+  const { res, nextCalled } = await invoke(middleware.requireSuperAdmin, { uid: "admin-uid" });
+  assert.equal(res.statusCode, 403);
+  assert.equal(nextCalled, false);
+});
