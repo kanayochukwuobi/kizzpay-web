@@ -37,6 +37,7 @@ export default function AdminSecurityPage() {
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [notice, setNotice] = useState("");
+  const [pageLoadFailed, setPageLoadFailed] = useState(false);
 
   const requestPage = useCallback(async (cursor?: string) => {
     if (!user) throw new Error("Your administrator session has expired. Sign in again.");
@@ -57,6 +58,8 @@ export default function AdminSecurityPage() {
     setEvents(Array.isArray(result.events) ? result.events as SecurityEvent[] : []);
     setNextCursor(typeof result.nextCursor === "string" ? result.nextCursor : null);
     setHasMore(result.hasMore === true);
+    setPageLoadFailed(false);
+    setNotice("");
   }, [requestPage]);
 
   const loadMore = useCallback(async () => {
@@ -96,7 +99,10 @@ export default function AdminSecurityPage() {
         try {
           await loadFirstPage();
         } catch (error) {
-          if (!cancelled) setNotice(error instanceof Error ? error.message : "Security events could not be loaded.");
+          if (!cancelled) {
+            setPageLoadFailed(true);
+            setNotice(error instanceof Error ? error.message : "Security events could not be loaded.");
+          }
         }
       } catch (error) {
         if (!cancelled) setNotice(error instanceof Error ? error.message : "Administrator access could not be verified.");
@@ -126,7 +132,10 @@ export default function AdminSecurityPage() {
           </div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <Link href="/admin/payment-reconciliation" className="kp-portal-secondary">Payment reconciliation</Link>
-            <button type="button" className="kp-portal-secondary" onClick={() => loadFirstPage().catch((error) => setNotice(error instanceof Error ? error.message : "Refresh failed."))}>
+            <button type="button" className="kp-portal-secondary" onClick={() => loadFirstPage().catch((error) => {
+                setPageLoadFailed(true);
+                setNotice(error instanceof Error ? error.message : "Refresh failed.");
+              })}>
               <RefreshCw size={16} /> Refresh
             </button>
           </div>
@@ -140,7 +149,7 @@ export default function AdminSecurityPage() {
             <div><h2><ShieldAlert size={18} /> Recent security events</h2><p>Access requires the owner Firebase UID and verified email configured on the backend.</p></div>
           </div>
           {events.length === 0 ? (
-            <p className="kp-portal-empty">No security events have been recorded yet, or this super-admin account has not been configured.</p>
+            <p className="kp-portal-empty">{pageLoadFailed ? "Security events are unavailable until the owner access or event-log configuration issue shown above is resolved." : "No security events have been recorded yet."}</p>
           ) : events.map((event) => (
             <article className="kp-portal-promo-row" key={event.id}>
               <div className="kp-portal-promo-placeholder"><ShieldAlert size={20} /></div>
