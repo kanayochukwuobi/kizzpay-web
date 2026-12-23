@@ -637,10 +637,6 @@ useEffect(() => {
             <LayoutDashboard size={19} />
             <span>Dashboard</span>
           </Link>
-          <Link href="/dashboard/wallet" className="kp-side-link">
-            <Wallet size={19} />
-            <span>My Wallet</span>
-          </Link>
           <Link href="/dashboard/services" className="kp-side-link">
             <Grid3X3 size={19} />
             <span>All Services</span>
@@ -1181,16 +1177,6 @@ useEffect(() => {
   >
     <LayoutDashboard size={21} strokeWidth={activeMobileTab === "home" ? 2.4 : 2} />
     <span>Home</span>
-  </Link>
-
-  <Link
-    href="/dashboard/wallet"
-    className={activeMobileTab === "wallet" ? "active" : ""}
-    onClick={() => setActiveMobileTab("wallet")}
-    aria-current={activeMobileTab === "wallet" ? "page" : undefined}
-  >
-    <Wallet size={21} strokeWidth={activeMobileTab === "wallet" ? 2.4 : 2} />
-    <span>Wallet</span>
   </Link>
 
   <Link
