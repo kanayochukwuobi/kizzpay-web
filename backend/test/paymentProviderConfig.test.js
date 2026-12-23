@@ -50,7 +50,7 @@ test("paystack_test rejects a missing API key", () => {
     () => createConfiguredPaymentProvider({
       env: { PAYMENT_PROVIDER: "paystack_test" },
     }),
-    /valid Paystack Test Mode API key/,
+    /valid (?:sk_test_|rk_test_)/,
   );
 });
 
@@ -62,7 +62,7 @@ test("paystack_test rejects a key that is not a Test Mode key", () => {
         PAYSTACK_SECRET_KEY: "not-a-test-key",
       },
     }),
-    /valid Paystack Test Mode API key/,
+    /valid (?:sk_test_|rk_test_)/,
   );
 });
 
