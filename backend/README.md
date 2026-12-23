@@ -219,7 +219,7 @@ Use a shared rate-limit store and edge/WAF protection during the hosting stage.
 
 Responses with HTTP 401, 403, 429 or 5xx are recorded in the backend-owned
 securityEvents collection. Events are deduplicated to at most one record per
-source, category and minute and capped at 300 event-write attempts per backend
+source, category and minute and capped at 60 event-write attempts per backend
 instance per minute to limit log-write amplification. If that cap is reached,
 additional unique events are counted in memory and the next recorded event reports
 the previous window's dropped-event count. Raw IP addresses,
