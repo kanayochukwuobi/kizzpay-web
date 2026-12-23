@@ -130,31 +130,25 @@ test("only a verified admin can read admin catalogue and private provider config
   await assertSucceeds(getDoc(doc(adminDb, "privateServiceProductConfig/provider")));
 });
 
-test("catalogue admin writes are validated and customers cannot write", async () => {
+test("catalogue mutations are backend-only and browser writes are denied", async () => {
   const customerDb = testEnv.authenticatedContext("customer-user").firestore();
   const adminDb = testEnv.authenticatedContext("admin-user", { email_verified: true }).firestore();
 
   await assertFails(getDoc(doc(customerDb, "serviceCatalog/airtime")));
   await assertFails(setDoc(doc(customerDb, "serviceCatalog/new"), {
-    name: "New service",
-    category: "Airtime & Data",
-    status: "active",
+    name: "New service", category: "Airtime & Data", status: "active",
   }));
-  await assertSucceeds(setDoc(doc(adminDb, "serviceCatalog/data"), {
-    name: "Data",
-    category: "Airtime & Data",
-    status: "active",
+  await assertFails(setDoc(doc(adminDb, "serviceCatalog/data"), {
+    name: "Data", category: "Airtime & Data", status: "active",
   }));
   await assertFails(setDoc(doc(adminDb, "serviceCatalog/invalid"), {
-    name: "Invalid",
-    category: "Unknown category",
-    status: "active",
+    name: "Invalid", category: "Unknown category", status: "active",
     providerSecret: "must-not-be-public",
   }));
   await assertFails(setDoc(doc(adminDb, "dataPlans/new-plan"), { name: "Client write blocked" }));
 });
 
-test("all remaining admin catalogue collections enforce verified-admin access and schemas", async () => {
+test("admin catalogue reads remain available but all browser writes are denied", async () => {
   const customerDb = testEnv.authenticatedContext("customer-user").firestore();
   const unverifiedAdminDb = testEnv.authenticatedContext("admin-user", { email_verified: false }).firestore();
   const adminDb = testEnv.authenticatedContext("admin-user", { email_verified: true }).firestore();
@@ -185,37 +179,35 @@ test("all remaining admin catalogue collections enforce verified-admin access an
     }],
   ];
 
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    for (const [collectionName, id, record] of validRecords) {
+      await setDoc(doc(db, collectionName, id), record);
+    }
+  });
+
   for (const [collectionName, id, record] of validRecords) {
     await assertFails(getDoc(doc(customerDb, collectionName, id)));
     await assertFails(setDoc(doc(customerDb, collectionName, id), record));
     await assertFails(setDoc(doc(unverifiedAdminDb, collectionName, id), record));
-    await assertSucceeds(setDoc(doc(adminDb, collectionName, id), record));
+    await assertFails(setDoc(doc(adminDb, collectionName, id), record));
+    await assertFails(updateDoc(doc(adminDb, collectionName, id), { active: false }));
+    await assertFails(deleteDoc(doc(adminDb, collectionName, id)));
     await assertSucceeds(getDoc(doc(adminDb, collectionName, id)));
   }
 
-  await assertFails(setDoc(doc(adminDb, "airtimeNetworks", "invalid"), {
-    name: "Invalid", code: "INVALID", status: "active", prefixes: "not-a-list",
-  }));
-  await assertFails(setDoc(doc(adminDb, "serviceProducts", "secret-leak"), {
+  await assertFails(setDoc(doc(adminDb, "privateServiceProductConfig/new"), { metadata: "browser write blocked" }));
+  await assertFails(updateDoc(doc(adminDb, "privateServiceProductConfig/provider"), { metadata: "browser write blocked" }));
+  await assertFails(deleteDoc(doc(adminDb, "privateServiceProductConfig/provider")));
+  await assertFails(setDoc(doc(adminDb, "serviceProducts/secret-leak"), {
     service: "gift_cards", name: "Invalid", price: 1, active: true,
     providerSecret: "must-not-be-public",
   }));
-  await assertFails(setDoc(doc(adminDb, "games", "invalid"), {
-    name: "Invalid", active: "yes",
-  }));
-  await assertFails(setDoc(doc(adminDb, "gamePacks", "invalid"), {
-    gameId: "test-game", name: "Invalid", price: -1, currency: "NGN", active: true,
-  }));
-  await assertFails(setDoc(doc(adminDb, "promotions", "invalid"), {
-    title: "Invalid", active: true, placement: "unknown-placement",
-  }));
-
   await assertFails(getDoc(doc(customerDb, "unlistedCollection/private-record")));
   await assertFails(setDoc(doc(customerDb, "unlistedCollection/private-record"), {
     value: "no matching allow rule",
   }));
 });
-
 
 test("security event records are inaccessible to all browser clients", async () => {
   const customerDb = testEnv.authenticatedContext("customer-user").firestore();
