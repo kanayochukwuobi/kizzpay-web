@@ -7,6 +7,7 @@ import { doc, getDoc } from "firebase/firestore";
 import { signOut } from "firebase/auth";
 import { auth, db } from "@/lib/firebase";
 import { useAuth } from "@/components/AuthProvider";
+import { recordSessionAuditEvent } from "@/lib/sessionAudit";
 import {
   Activity, ArrowRight, BarChart3, Bell, ChevronRight, CircleHelp,
   Gift, LayoutDashboard, LogOut, Megaphone, Package, Settings, Gamepad2,
@@ -96,8 +97,16 @@ export default function AdminDashboardPage() {
   }, [user, loading, router, loadOverview]);
 
   async function handleLogout() {
-    await signOut(auth);
-    router.replace("/admin/login");
+    try {
+      if (auth.currentUser) {
+        await recordSessionAuditEvent(auth.currentUser, "logout_initiated");
+      }
+      await signOut(auth);
+      router.replace("/admin/login");
+    } catch (error) {
+      console.error("Admin logout error:", error);
+      setAccessError("Unable to complete logout right now. Please try again.");
+    }
   }
 
   if (loading || checking) return <main className="kp-portal-loading">Verifying secure admin access...</main>;
