@@ -219,6 +219,9 @@ traffic guard, not a complete DDoS defence:
 distributed traffic from many IP addresses can bypass per-IP quotas. Its in-memory
 tracking map is capped at 10,000 sources and is not shared across backend instances.
 Use a shared rate-limit store and edge/WAF protection during the hosting stage.
+When deployed behind a reverse proxy, configure Express to trust only the known
+proxy addresses or hop count; do not blindly trust arbitrary X-Forwarded-For
+headers, or clients may spoof the address used by the IP limiter.
 
 Responses with HTTP 401, 403, 429 or 5xx are recorded in the backend-owned
 securityEvents collection. Events are deduplicated to at most one record per
