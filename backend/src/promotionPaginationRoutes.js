@@ -12,7 +12,10 @@ function customerPlacements(placement) {
 }
 function safePublicUrl(value) {
   const candidate = String(value || "").trim();
-  if (!candidate || /[\\u0000-\\u001f\\u007f\\\\]/.test(candidate)) return "";
+  if (!candidate || [...candidate].some((character) => {
+    const code = character.charCodeAt(0);
+    return code <= 0x1f || code === 0x7f || character === "\\\\";
+  })) return "";
   if (candidate.startsWith("/") && !candidate.startsWith("//")) return candidate;
   try {
     const parsed = new URL(candidate);
