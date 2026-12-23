@@ -134,7 +134,7 @@ export default function AdminSecurityPage() {
             <article className="kp-portal-promo-item" key={event.id}>
               <div className="kp-portal-promo-preview"><ShieldAlert size={20} /></div>
               <div className="kp-portal-promo-copy">
-                <b>{event.category.replaceAll("_", " ")} · HTTP {event.statusCode}</b>
+                <b>{event.category.split("_").join(" ")} · HTTP {event.statusCode}</b>
                 <p>{event.method} {event.path} · {event.occurredAt ? new Date(event.occurredAt).toLocaleString() : "Time unavailable"}</p>
                 <p>{event.actorUid ? "Account: " + event.actorUid : "Unauthenticated request"}{event.ipHash ? " · Network hash: " + event.ipHash.slice(0, 12) : ""}</p>
                 {event.userAgent && <p>{event.userAgent}</p>}
