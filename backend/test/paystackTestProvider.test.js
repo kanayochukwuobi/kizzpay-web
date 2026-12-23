@@ -27,7 +27,7 @@ test("Paystack adapter refuses non-Test Mode credentials", () => {
   );
   assert.throws(
     () => createPaystackTestProvider({ secretKey: "", fetchImpl: async () => {} }),
-    /Test Mode secret key/,
+    /Paystack Test Mode API key/,
   );
 });
 
