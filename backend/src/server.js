@@ -62,6 +62,7 @@ app.use("/api", (req, res, next) => {
 app.use("/api", createIpRateLimiter({
   windowMs: 60_000,
   maxRequests: 120,
+  burstCapacity: 30,
   maxTrackedIps: 10_000,
 }));
 
