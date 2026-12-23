@@ -60,7 +60,17 @@ export default function FundWalletPage() {
         }
       } else {
         setStatus("warning");
-        setMessage("Payment is not confirmed yet. Your wallet has not been credited. Wait a moment and check again.");
+        const reasons: Record<string, string> = {
+          transaction_not_successful: "Paystack has not marked this transaction as successful yet.",
+          amount_mismatch: "The amount returned by Paystack does not match this funding request.",
+          currency_mismatch: "The currency returned by Paystack does not match this funding request.",
+          reference_mismatch: "Paystack returned a different transaction reference.",
+          owner_metadata_mismatch: "The payment owner could not be matched securely.",
+          kizzpay_reference_mismatch: "The payment reference could not be matched securely.",
+          provider_verification_incomplete: "Paystack has not returned all the details needed to confirm this payment.",
+        };
+        const reason = typeof result.verificationReason === "string" ? result.verificationReason : "";
+        setMessage((reasons[reason] || "Payment is not confirmed yet.") + " Your wallet has not been credited. KizzPay will keep checking; you can also check manually.");
       }
     } catch (error) {
       setStatus("error");
@@ -73,9 +83,16 @@ export default function FundWalletPage() {
     const onReturn = () => { if (document.visibilityState === "visible") void verifyPayment(true); };
     window.addEventListener("focus", onReturn);
     document.addEventListener("visibilitychange", onReturn);
-    // Also reconcile a pending reference restored after a page reload.
+    // Reconcile after reload and poll while the provider is still settling.
     void verifyPayment(true);
-    return () => { window.removeEventListener("focus", onReturn); document.removeEventListener("visibilitychange", onReturn); };
+    const poll = window.setInterval(() => {
+      if (document.visibilityState === "visible") void verifyPayment(true);
+    }, 10_000);
+    return () => {
+      window.clearInterval(poll);
+      window.removeEventListener("focus", onReturn);
+      document.removeEventListener("visibilitychange", onReturn);
+    };
   }, [reference, verifyPayment]);
 
   async function startCheckout() {
