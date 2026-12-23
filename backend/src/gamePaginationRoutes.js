@@ -1,5 +1,6 @@
 import express from "express";
 import { createDataPlanCursorCodec } from "./dataPlanCursor.js";
+import { safePublicUrl } from "./safePublicUrl.js";
 
 const GAME_PAGE_SIZE = 24;
 const PACK_PAGE_SIZE = 24;
@@ -13,7 +14,7 @@ const GAME_SCOPES = {
 function mapGame({ id, data = {} }) {
   return {
     id, name: String(data.name || ""), description: String(data.description || ""),
-    imageUrl: String(data.imageUrl || ""), playerIdLabel: String(data.playerIdLabel || "Player ID"),
+    imageUrl: safePublicUrl(data.imageUrl), playerIdLabel: String(data.playerIdLabel || "Player ID"),
     playerIdHint: String(data.playerIdHint || ""), instructions: String(data.instructions || ""),
     active: data.active === true, sortOrder: Number(data.sortOrder ?? 0),
   };
