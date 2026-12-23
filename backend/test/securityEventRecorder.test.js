@@ -1,0 +1,41 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createSecurityEventRecorder } from "../src/securityEventRecorder.js";
+
+test("records security responses without persisting raw IP addresses", async () => {
+  const events = [];
+  const record = createSecurityEventRecorder({
+    hashSecret: "test-security-log-secret-that-is-at-least-32-bytes",
+    writeEvent: async (event) => events.push(event),
+    clock: () => 1_800_000_000_000,
+  });
+  record({ ip: "203.0.113.10", path: "/api/admin/overview", method: "GET", headers: { "user-agent": "test" } }, { statusCode: 429 });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(events.length, 1);
+  assert.equal(events[0].category, "rate_limit");
+  assert.equal(events[0].statusCode, 429);
+  assert.equal(events[0].ipHash.length, 64);
+  assert.equal(JSON.stringify(events[0]).includes("203.0.113.10"), false);
+  assert.equal(events[0].userAgent, "test");
+});
+
+test("deduplicates repeated events from one source in the same window", async () => {
+  const events = [];
+  const record = createSecurityEventRecorder({
+    writeEvent: async (event) => events.push(event),
+    clock: () => 1_800_000_000_000,
+  });
+  const req = { ip: "203.0.113.11", path: "/api/wallets", method: "GET", headers: {} };
+  record(req, { statusCode: 401 });
+  record(req, { statusCode: 401 });
+  record(req, { statusCode: 403 });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(events.length, 2);
+  assert.deepEqual(events.map((event) => event.category).sort(), ["authentication_failure", "authorization_failure"]);
+});
+
+test("ignores successful responses and validates recorder limits", () => {
+  const record = createSecurityEventRecorder({ writeEvent: async () => {} });
+  record({ ip: "127.0.0.1", path: "/", method: "GET", headers: {} }, { statusCode: 200 });
+  assert.throws(() => createSecurityEventRecorder({ writeEvent: async () => {}, windowMs: 1 }), /limits are invalid/i);
+});
