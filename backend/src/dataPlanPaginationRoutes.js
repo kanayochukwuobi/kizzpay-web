@@ -25,15 +25,12 @@ function mapPlan(document) {
 }
 
 export function createDataPlanPaginationRouter({
-  readCollection,
   readCollectionPage,
   readDocument,
   cursorSecret,
   pageSize = PAGE_SIZE,
 }) {
-  if (typeof readCollection !== "function"
-    || typeof readCollectionPage !== "function"
-    || typeof readDocument !== "function") {
+  if (typeof readCollectionPage !== "function" || typeof readDocument !== "function") {
     throw new TypeError("Catalogue readers are required for data-plan pagination.");
   }
   if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) {
@@ -69,8 +66,16 @@ export function createDataPlanPaginationRouter({
     }
     try {
       if (!await requireMigrationReady(res)) return;
-      const documents = await readCollection("dataPlanCategories", [["networkId", "==", networkId]]);
-      const categories = documents.map(({ id, data }) => ({
+      const categoryPage = await readCollectionPage("dataPlanCategories", {
+        filters: [["networkId", "==", networkId]],
+        orderBy: [{ field: "__name__", direction: "asc" }],
+        limit: 100,
+        startAfter: [],
+      });
+      if (categoryPage.hasMore) {
+        return res.status(503).json({ error: "This network has too many data categories to display safely. Contact an administrator." });
+      }
+      const categories = categoryPage.documents.map(({ id, data }) => ({
         id: String(data.categoryKey || ""),
         label: String(data.label || ""),
         sortOrder: Number(data.sortOrder),
