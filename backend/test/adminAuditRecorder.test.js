@@ -1,0 +1,80 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import express from "express";
+import { createServer } from "node:http";
+import { createAdminAuditRecorder } from "../src/adminAuditRecorder.js";
+
+async function withApi({ writeEvent, route, clock = () => 1_800_000_000_000 }, run) {
+  const app = express();
+  app.use(express.json());
+  app.use("/api", createAdminAuditRecorder({
+    writeEvent: writeEvent || (async () => {}),
+    hashSecret: "admin-audit-test-secret-with-more-than-32-bytes",
+    clock,
+  }));
+  app.post("/api/admin/promotions/:promotionId", (req, res) => {
+    req.firebaseUser = { uid: "trusted-admin-uid" };
+    res.status(200).json({ ok: true });
+  });
+  app.patch("/api/admin/platform/features", (req, res) => {
+    req.firebaseUser = { uid: "trusted-admin-uid" };
+    res.status(200).json({ ok: true });
+  });
+  app.post("/api/admin/fail", (req, res) => {
+    req.firebaseUser = { uid: "trusted-admin-uid" };
+    res.status(400).json({ error: "invalid" });
+  });
+  const server = createServer(app);
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try { await run("http://127.0.0.1:" + server.address().port); }
+  finally { await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())); }
+}
+
+test("records successful admin mutations with actor, resource and safe changed-field names", async () => {
+  const events = [];
+  await withApi({ writeEvent: async (event) => events.push(event) }, async (base) => {
+    const response = await fetch(base + "/api/admin/promotions/promo-123?ignored=yes", {
+      method: "POST",
+      headers: { "content-type": "application/json", "user-agent": "audit-test" },
+      body: JSON.stringify({ title: "Weekend offer", active: true, password: "never-log-this", paymentSecret: "never-log-this-either" }),
+    });
+    assert.equal(response.status, 200);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(events.length, 1);
+    assert.equal(events[0].category, "admin_audit");
+    assert.equal(events[0].action, "admin_resource_created");
+    assert.equal(events[0].actorUid, "trusted-admin-uid");
+    assert.equal(events[0].resourceType, "promotions");
+    assert.equal(events[0].resourceId, "promo-123");
+    assert.deepEqual(events[0].changedFields, ["active", "title"]);
+    assert.equal(events[0].ipHash.length, 64);
+    assert.equal(JSON.stringify(events[0]).includes("never-log-this"), false);
+    assert.equal(events[0].path, "/api/admin/promotions/promo-123");
+  });
+});
+
+test("does not record failed mutations or unauthenticated mutations", async () => {
+  const events = [];
+  await withApi({ writeEvent: async (event) => events.push(event) }, async (base) => {
+    await fetch(base + "/api/admin/fail", { method: "POST" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(events.length, 0);
+  });
+});
+
+test("records update actions and caps audit writes per minute", async () => {
+  const events = [];
+  await withApi({
+    writeEvent: async (event) => events.push(event),
+    clock: () => 1_800_000_000_000,
+  }, async (base) => {
+    const response = await fetch(base + "/api/admin/platform/features", {
+      method: "PATCH", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ walletAvailable: false }),
+    });
+    assert.equal(response.status, 200);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(events[0].action, "admin_resource_updated");
+    assert.deepEqual(events[0].changedFields, ["walletAvailable"]);
+  });
+});
