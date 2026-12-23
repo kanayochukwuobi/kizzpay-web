@@ -215,3 +215,16 @@ test("all remaining admin catalogue collections enforce verified-admin access an
     value: "no matching allow rule",
   }));
 });
+
+
+test("security event records are inaccessible to all browser clients", async () => {
+  const customerDb = testEnv.authenticatedContext("customer-user").firestore();
+  const adminDb = testEnv.authenticatedContext("admin-user", { email_verified: true }).firestore();
+  for (const db of [customerDb, adminDb]) {
+    await assertFails(getDoc(doc(db, "securityEvents/event-1")));
+    await assertFails(setDoc(doc(db, "securityEvents/event-1"), {
+      category: "rate_limit",
+      statusCode: 429,
+    }));
+  }
+});
