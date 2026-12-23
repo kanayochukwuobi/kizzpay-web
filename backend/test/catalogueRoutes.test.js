@@ -83,7 +83,7 @@ test("customer airtime network page is bounded and maps legacy status fields", a
         documents: [
           { id: "mtn", data: { name: "MTN", code: "MTN", active: true, prefixes: ["0803"], sortOrder: 1 } },
           { id: "airtel", data: { name: "Airtel", code: "AIRTEL", status: "coming_soon", prefixes: ["0802"], sortOrder: 2 } },
-          { id: "disabled", data: { name: "Hidden", code: "H", status: "disabled" } },
+          { id: "disabled", data: { name: "Hidden", code: "H", status: "disabled", sortOrder: 3 } },
         ],
         hasMore: true,
         nextCursor: ["disabled"],
