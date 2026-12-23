@@ -35,7 +35,6 @@ test("records only allow-listed session actions using the authenticated UID", as
     assert.equal(events[0].action, "login_succeeded");
     assert.equal(events[0].ipHash.length, 64);
     assert.equal("email" in events[0], false);
-    assert.equal("actorUid" in JSON.parse('{"actorUid":"forged-uid"}'), true);
   });
 });
 
