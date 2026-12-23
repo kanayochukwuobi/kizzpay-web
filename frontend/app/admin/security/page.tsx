@@ -1,0 +1,158 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { doc, getDoc } from "firebase/firestore";
+import { signOut } from "firebase/auth";
+import { ArrowLeft, RefreshCw, ShieldAlert, ShieldCheck } from "lucide-react";
+import { auth, db } from "@/lib/firebase";
+import { useAuth } from "@/components/AuthProvider";
+
+type SecurityEvent = {
+  id: string;
+  category: string;
+  severity: string;
+  statusCode: number;
+  method: string;
+  path: string;
+  actorUid: string | null;
+  ipHash: string | null;
+  userAgent: string;
+  occurredAt: string;
+};
+
+export default function AdminSecurityPage() {
+  const { user, loading } = useAuth();
+  const router = useRouter();
+  const [checking, setChecking] = useState(true);
+  const [authorized, setAuthorized] = useState(false);
+  const [events, setEvents] = useState<SecurityEvent[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [notice, setNotice] = useState("");
+
+  const requestPage = useCallback(async (cursor?: string) => {
+    if (!user) throw new Error("Your administrator session has expired. Sign in again.");
+    const token = await user.getIdToken();
+    const base = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+    const query = cursor ? "?cursor=" + encodeURIComponent(cursor) : "";
+    const response = await fetch(base + "/api/admin/security-events/page" + query, {
+      headers: { Authorization: "Bearer " + token },
+      cache: "no-store",
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || "Security events could not be loaded.");
+    return result;
+  }, [user]);
+
+  const loadFirstPage = useCallback(async () => {
+    const result = await requestPage();
+    setEvents(Array.isArray(result.events) ? result.events as SecurityEvent[] : []);
+    setNextCursor(typeof result.nextCursor === "string" ? result.nextCursor : null);
+    setHasMore(result.hasMore === true);
+  }, [requestPage]);
+
+  const loadMore = useCallback(async () => {
+    if (!nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const result = await requestPage(nextCursor);
+      const incoming = Array.isArray(result.events) ? result.events as SecurityEvent[] : [];
+      setEvents((current) => {
+        const known = new Set(current.map((event) => event.id));
+        return [...current, ...incoming.filter((event) => !known.has(event.id))];
+      });
+      setNextCursor(typeof result.nextCursor === "string" ? result.nextCursor : null);
+      setHasMore(result.hasMore === true);
+      setNotice("");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not load more security events.");
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [nextCursor, loadingMore, requestPage]);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function verify() {
+      if (loading) return;
+      if (!user) { router.replace("/admin/login"); return; }
+      try {
+        const profile = await getDoc(doc(db, "users", user.uid));
+        if (!profile.exists() || profile.data().role !== "admin") {
+          await signOut(auth);
+          router.replace("/admin/login");
+          return;
+        }
+        if (cancelled) return;
+        setAuthorized(true);
+        try {
+          await loadFirstPage();
+        } catch (error) {
+          if (!cancelled) setNotice(error instanceof Error ? error.message : "Security events could not be loaded.");
+        }
+      } catch (error) {
+        if (!cancelled) setNotice(error instanceof Error ? error.message : "Administrator access could not be verified.");
+      } finally {
+        if (!cancelled) setChecking(false);
+      }
+    }
+    verify();
+    return () => { cancelled = true; };
+  }, [user, loading, router, loadFirstPage]);
+
+  if (loading || checking) return <main className="kp-portal-loading">Verifying secure admin access...</main>;
+  if (!authorized) return <main className="kp-portal-loading">{notice || "Unable to verify administrator access."}</main>;
+
+  return (
+    <main className="kp-portal-subpage">
+      <header className="kp-portal-sub-topbar">
+        <Link href="/admin"><ArrowLeft size={18} /> Admin overview</Link>
+        <span><ShieldCheck size={17} /> KizzPay Admin</span>
+      </header>
+      <div className="kp-portal-sub-content">
+        <div className="kp-portal-sub-heading">
+          <div>
+            <span className="kp-portal-kicker">PLATFORM SECURITY</span>
+            <h1>Security activity</h1>
+            <p>Review blocked requests, authentication failures and server errors.</p>
+          </div>
+          <button type="button" className="kp-portal-secondary" onClick={() => loadFirstPage().catch((error) => setNotice(error instanceof Error ? error.message : "Refresh failed."))}>
+            <RefreshCw size={16} /> Refresh
+          </button>
+        </div>
+        {notice && <p className="kp-portal-feedback" role="status">{notice}</p>}
+        <section className="kp-portal-panel">
+          <div className="kp-portal-panel-heading">
+            <div><h2><ShieldAlert size={18} /> Recent security events</h2><p>Access is restricted to the Firebase UID configured as SUPER_ADMIN_UID on the backend.</p></div>
+          </div>
+          {events.length === 0 ? (
+            <p className="kp-portal-empty">No security events have been recorded yet, or this super-admin account has not been configured.</p>
+          ) : events.map((event) => (
+            <article className="kp-portal-promo-item" key={event.id}>
+              <div className="kp-portal-promo-preview"><ShieldAlert size={20} /></div>
+              <div className="kp-portal-promo-copy">
+                <b>{event.category.replaceAll("_", " ")} · HTTP {event.statusCode}</b>
+                <p>{event.method} {event.path} · {event.occurredAt ? new Date(event.occurredAt).toLocaleString() : "Time unavailable"}</p>
+                <p>{event.actorUid ? "Account: " + event.actorUid : "Unauthenticated request"}{event.ipHash ? " · Network hash: " + event.ipHash.slice(0, 12) : ""}</p>
+                {event.userAgent && <p>{event.userAgent}</p>}
+              </div>
+              <span className="kp-portal-module-tag">{event.severity}</span>
+            </article>
+          ))}
+          {hasMore && <div style={{ display: "flex", justifyContent: "center", paddingTop: 16 }}>
+            <button type="button" className="kp-portal-secondary" onClick={loadMore} disabled={loadingMore}>
+              {loadingMore ? "Loading..." : "Load older events"}
+            </button>
+          </div>}
+        </section>
+        <section className="kp-portal-notice">
+          <span><ShieldCheck size={19} /></span>
+          <div><b>Privacy and retention</b><p>Raw IP addresses and authentication tokens are not stored in this log. Network hashes are available only when SECURITY_LOG_HMAC_SECRET is configured. Events are currently assigned a 90-day expiry field; automatic deletion still requires the Firestore TTL policy to be enabled.</p></div>
+        </section>
+      </div>
+    </main>
+  );
+}
