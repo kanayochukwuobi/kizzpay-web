@@ -54,6 +54,8 @@ export function createSecurityEventRouter({
         ipHash: typeof data.ipHash === "string" ? data.ipHash : null,
         userAgent: String(data.userAgent || ""),
         occurredAt: String(data.occurredAt || ""),
+        droppedPreviousWindow: Number.isInteger(data.droppedPreviousWindow) && data.droppedPreviousWindow > 0
+          ? data.droppedPreviousWindow : 0,
       }));
       const nextCursor = page.hasMore && page.nextCursor
         ? codec.encode({ ...CURSOR_SCOPE, values: page.nextCursor }) : null;
