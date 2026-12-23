@@ -215,7 +215,8 @@ app.use("/api", createAdminOverviewRouter({
 }));
 
 app.use("/api", createSecurityEventRouter({
-  readCollectionPage: readCatalogueCollectionPage,
+  // Security logs should not inherit the short public-catalogue cache.
+  readCollectionPage: readCatalogueCollectionPageUncached,
   requireFirebaseAuth,
   requireSuperAdmin,
   cursorSecret: process.env.CATALOGUE_CURSOR_SECRET,
