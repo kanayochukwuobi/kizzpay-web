@@ -18,6 +18,9 @@ type SecurityEvent = {
   method: string;
   path: string;
   actorUid: string | null;
+  resourceType?: string | null;
+  resourceId?: string | null;
+  changedFields?: string[];
   ipHash: string | null;
   userAgent: string;
   occurredAt: string;
@@ -142,6 +145,8 @@ export default function AdminSecurityPage() {
                 <b>{(event.action || event.category).split("_").join(" ")} · HTTP {event.statusCode}</b>
                 <span>{event.method} {event.path} · {event.occurredAt ? new Date(event.occurredAt).toLocaleString() : "Time unavailable"}</span>
                 <span>{event.actorUid ? "Account: " + event.actorUid : "Unauthenticated request"}{event.ipHash ? " · Network hash: " + event.ipHash.slice(0, 12) : ""}</span>
+                {event.resourceType && <span>Resource: {event.resourceType}{event.resourceId ? " · ID: " + event.resourceId : ""}</span>}
+                {event.changedFields && event.changedFields.length > 0 && <span>Changed fields: {event.changedFields.join(", ")}</span>}
                 {event.userAgent && <span>{event.userAgent}</span>}
               </div>
               <span className="kp-portal-status">{event.severity}</span>
