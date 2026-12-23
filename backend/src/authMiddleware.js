@@ -4,8 +4,9 @@ import { getFirebaseAdminApp } from "./firebaseAdmin.js";
 
 // Dependency-injected middleware factory keeps the production checks testable
 // without contacting Firebase or requiring real user credentials in tests.
-export function createAuthMiddleware({ initializeAdmin, verifyIdToken, getUserProfile, superAdminUid = process.env.SUPER_ADMIN_UID || "" }) {
+export function createAuthMiddleware({ initializeAdmin, verifyIdToken, getUserProfile, superAdminUid = process.env.SUPER_ADMIN_UID || "", superAdminEmail = process.env.SUPER_ADMIN_EMAIL || "" }) {
   const configuredSuperAdminUid = typeof superAdminUid === "string" ? superAdminUid.trim() : "";
+  const configuredSuperAdminEmail = typeof superAdminEmail === "string" ? superAdminEmail.trim().toLowerCase() : "";
 
   async function requireFirebaseAuth(req, res, next) {
     const header = req.headers.authorization || "";
@@ -52,7 +53,11 @@ export function createAuthMiddleware({ initializeAdmin, verifyIdToken, getUserPr
   }
 
   async function requireSuperAdmin(req, res, next) {
-    if (!configuredSuperAdminUid || req.firebaseUser?.uid !== configuredSuperAdminUid) {
+    const verifiedEmail = typeof req.firebaseUser?.email === "string" ? req.firebaseUser.email.trim().toLowerCase() : "";
+    if (!configuredSuperAdminUid || !configuredSuperAdminEmail
+      || req.firebaseUser?.uid !== configuredSuperAdminUid
+      || req.firebaseUser?.email_verified !== true
+      || verifiedEmail !== configuredSuperAdminEmail) {
       return res.status(403).json({ error: "Super administrator access is required." });
     }
     try {
