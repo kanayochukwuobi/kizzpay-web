@@ -20,6 +20,7 @@ import { createAirtimeNetworkAdminPaginationRouter } from "./airtimeNetworkAdmin
 import { createAdminOverviewRouter } from "./adminOverviewRoutes.js";
 import { createSecurityEventRecorder } from "./securityEventRecorder.js";
 import { createSecurityEventRouter } from "./securityEventRoutes.js";
+import { createSessionAuditRouter } from "./sessionAuditRoutes.js";
 import { createFirestoreWalletReadStore } from "./wallet/firestoreWalletReadStore.js";
 import { createWalletRouter } from "./wallet/walletRoutes.js";
 import { createConfiguredPaymentProvider } from "./payments/paymentProviderConfig.js";
@@ -214,6 +215,15 @@ app.use("/api", createAdminOverviewRouter({
   countDocuments: countCatalogueDocuments,
   requireFirebaseAuth,
   requireAdmin,
+}));
+
+app.use("/api", createSessionAuditRouter({
+  requireFirebaseAuth,
+  hashSecret: process.env.SECURITY_LOG_HMAC_SECRET || "",
+  writeEvent: async (event) => {
+    const db = getFirestore(getFirebaseAdminApp());
+    await db.collection("securityEvents").add(event);
+  },
 }));
 
 app.use("/api", createSecurityEventRouter({
