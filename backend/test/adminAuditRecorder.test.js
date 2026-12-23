@@ -82,3 +82,18 @@ test("records update actions with safe changed-field names", async () => {
   });
 });
 
+test("caps audit writes at the configured per-minute limit", async () => {
+  const events = [];
+  await withApi({
+    writeEvent: async (event) => events.push(event),
+    maxEventsPerWindow: 1,
+  }, async (base) => {
+    const first = await fetch(base + "/api/admin/promotions/first", { method: "POST" });
+    const second = await fetch(base + "/api/admin/promotions/second", { method: "POST" });
+    assert.equal(first.status, 200);
+    assert.equal(second.status, 200);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(events.length, 1);
+    assert.equal(events[0].resourceId, "first");
+  });
+});
