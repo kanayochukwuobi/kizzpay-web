@@ -17,10 +17,10 @@ function createResponse() {
   };
 }
 
-async function invoke(handler, { authorization, uid = "customer-uid" } = {}) {
+async function invoke(handler, { authorization, uid = "customer-uid", email, emailVerified = true } = {}) {
   const req = {
     headers: authorization ? { authorization } : {},
-    firebaseUser: { uid, email: uid === "admin-uid" ? "owner@example.test" : "customer@example.test", email_verified: true },
+    firebaseUser: { uid, email: email || (uid === "admin-uid" ? "owner@example.test" : "customer@example.test"), email_verified: emailVerified },
   };
   const res = createResponse();
   let nextCalled = false;
@@ -164,19 +164,12 @@ test("only the configured Firebase UID receives super-admin access", async () =>
 
 test("rejects the configured owner UID when the verified email does not match", async () => {
   const middleware = createHarness({ superAdminUid: "admin-uid", superAdminEmail: "owner@example.test" });
-  const { res, nextCalled } = await invoke(middleware.requireSuperAdmin, { uid: "admin-uid" });
-  res.statusCode = 200;
-  // The middleware must compare the signed Firebase email claim, not profile input.
-  const mismatchMiddleware = createAuthMiddleware({
-    initializeAdmin() {},
-    async verifyIdToken() { return { uid: "admin-uid", email: "different@example.test", email_verified: true }; },
-    async getUserProfile() { return { exists: true, data: () => ({ role: "admin" }) }; },
-    superAdminUid: "admin-uid",
-    superAdminEmail: "owner@example.test",
+  const { res, nextCalled } = await invoke(middleware.requireSuperAdmin, {
+    uid: "admin-uid",
+    email: "different@example.test",
   });
-  const mismatch = await invoke(mismatchMiddleware.requireSuperAdmin, { uid: "admin-uid" });
-  assert.equal(mismatch.res.statusCode, 403);
-  assert.equal(mismatch.nextCalled, false);
+  assert.equal(res.statusCode, 403);
+  assert.equal(nextCalled, false);
 });
 
 test("super-admin access fails closed when no owner UID is configured", async () => {
