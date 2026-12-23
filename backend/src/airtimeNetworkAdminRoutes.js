@@ -39,6 +39,7 @@ export function createAirtimeNetworkAdminRouter({ getDb, requireFirebaseAuth, re
       const ref = await getDb().collection("airtimeNetworks").add({
         ...network, createdAt: timestamp, updatedAt: timestamp,
       });
+      req.adminAuditResourceId = ref.id;
       return res.set("Cache-Control", "no-store").status(201).json({ id: ref.id, network });
     } catch (error) {
       const status = Number.isInteger(error?.status) ? error.status : 500;
