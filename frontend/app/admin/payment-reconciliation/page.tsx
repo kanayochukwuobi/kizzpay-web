@@ -54,7 +54,11 @@ export default function AdminPaymentReconciliationPage() {
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) {
-      if (response.status === 403) throw new Error("This reconciliation view is restricted to the configured owner account.");
+      if (response.status === 403) {
+        router.replace("/admin");
+        throw new Error("This reconciliation view is restricted to authorized super administrators.");
+      }
+      if (response.status === 401) router.replace("/admin/login");
       throw new Error(result.error || "Payment reconciliation could not be loaded.");
     }
     return result;
