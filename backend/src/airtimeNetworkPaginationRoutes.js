@@ -1,5 +1,6 @@
 import express from "express";
 import { createDataPlanCursorCodec } from "./dataPlanCursor.js";
+import { safePublicUrl } from "./safePublicUrl.js";
 
 const PAGE_SIZE = 100;
 const CURSOR_SCOPE = { networkId: "customer_airtime_networks", category: "airtime_networks" };
@@ -33,7 +34,7 @@ export function createAirtimeNetworkPaginationRouter({ readCollectionPage, curso
         const status = data.status || (data.active === true ? "active" : "disabled");
         return {
           id, name: String(data.name || ""), code: String(data.code || ""),
-          logoUrl: String(data.logoUrl || ""),
+          logoUrl: safePublicUrl(data.logoUrl),
           prefixes: Array.isArray(data.prefixes) ? data.prefixes : [],
           status, active: status === "active", sortOrder: Number(data.sortOrder ?? 0),
         };
