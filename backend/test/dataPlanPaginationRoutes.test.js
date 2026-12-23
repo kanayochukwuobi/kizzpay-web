@@ -7,7 +7,6 @@ import { createDataPlanPaginationRouter } from "../src/dataPlanPaginationRoutes.
 const SECRET = "test-only-catalogue-cursor-secret-32-bytes-minimum";
 
 async function withApi({
-  readCollection = async () => [],
   readCollectionPage = async () => ({ documents: [], hasMore: false, nextCursor: null }),
   readDocument = async () => ({ id: "dataPlanCategories", data: { status: "ready", version: 1 } }),
   cursorSecret = SECRET,
@@ -15,7 +14,7 @@ async function withApi({
 } = {}, run) {
   const app = express();
   app.use("/api", createDataPlanPaginationRouter({
-    readCollection, readCollectionPage, readDocument, cursorSecret, pageSize,
+    readCollectionPage, readDocument, cursorSecret, pageSize,
   }));
   const server = createServer(app);
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -30,20 +29,29 @@ async function withApi({
 test("category endpoint returns only valid categories with active plans in stable order", async () => {
   let query;
   await withApi({
-    readCollection: async (...args) => {
+    readCollectionPage: async (...args) => {
       query = args;
-      return [
-        { id: "n1__monthly", data: { categoryKey: "monthly", label: "Monthly", sortOrder: 2, activePlanCount: 3 } },
-        { id: "n1__weekly", data: { categoryKey: "weekly", label: "Weekly", sortOrder: 1, activePlanCount: 2 } },
-        { id: "n1__empty", data: { categoryKey: "empty", label: "Empty", sortOrder: 0, activePlanCount: 0 } },
-        { id: "n1__invalid", data: { categoryKey: "invalid", label: "Invalid", sortOrder: -1, activePlanCount: 5 } },
-      ];
+      return {
+        documents: [
+          { id: "n1__monthly", data: { categoryKey: "monthly", label: "Monthly", sortOrder: 2, activePlanCount: 3 } },
+          { id: "n1__weekly", data: { categoryKey: "weekly", label: "Weekly", sortOrder: 1, activePlanCount: 2 } },
+          { id: "n1__empty", data: { categoryKey: "empty", label: "Empty", sortOrder: 0, activePlanCount: 0 } },
+          { id: "n1__invalid", data: { categoryKey: "invalid", label: "Invalid", sortOrder: -1, activePlanCount: 5 } },
+        ],
+        hasMore: false,
+        nextCursor: null,
+      };
     },
   }, async (base) => {
     const response = await fetch(base + "/api/data-plan-categories?networkId=n1");
     assert.equal(response.status, 200);
     assert.deepEqual((await response.json()).categories.map((item) => item.id), ["weekly", "monthly"]);
-    assert.deepEqual(query, ["dataPlanCategories", [["networkId", "==", "n1"]]]);
+    assert.deepEqual(query, ["dataPlanCategories", {
+      filters: [["networkId", "==", "n1"]],
+      orderBy: [{ field: "__name__", direction: "asc" }],
+      limit: 100,
+      startAfter: [],
+    }]);
   });
 });
 
