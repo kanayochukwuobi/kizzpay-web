@@ -21,6 +21,10 @@ async function withApi({ writeEvent, clock = () => 1_800_000_000_000, maxEventsP
     req.firebaseUser = { uid: "trusted-admin-uid" };
     res.status(200).json({ ok: true });
   });
+  app.patch("/api/admin/data-plans/:planId/status", (req, res) => {
+    req.firebaseUser = { uid: "trusted-admin-uid" };
+    res.status(200).json({ ok: true });
+  });
   app.post("/api/admin/unauthenticated", (req, res) => res.status(200).json({ ok: true }));
   app.post("/api/admin/fail", (req, res) => {
     req.firebaseUser = { uid: "trusted-admin-uid" };
@@ -79,6 +83,23 @@ test("records update actions with safe changed-field names", async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     assert.equal(events[0].action, "admin_resource_updated");
     assert.deepEqual(events[0].changedFields, ["walletAvailable"]);
+  });
+});
+
+test("keeps the affected resource ID when an admin route has an action suffix", async () => {
+  const events = [];
+  await withApi({ writeEvent: async (event) => events.push(event) }, async (base) => {
+    const response = await fetch(base + "/api/admin/data-plans/plan-456/status", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ status: "disabled" }),
+    });
+    assert.equal(response.status, 200);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(events.length, 1);
+    assert.equal(events[0].resourceType, "data-plans");
+    assert.equal(events[0].resourceId, "plan-456");
+    assert.deepEqual(events[0].changedFields, ["status"]);
   });
 });
 
