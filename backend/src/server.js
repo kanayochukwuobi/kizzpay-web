@@ -6,6 +6,7 @@ import { requireAdmin, requireFirebaseAuth } from "./authMiddleware.js";
 import { getFirestore } from "firebase-admin/firestore";
 import { getFirebaseAdminApp } from "./firebaseAdmin.js";
 import { readFirestoreCollection, readFirestoreCollectionPage, readFirestoreDocument } from "./firestoreCollectionReader.js";
+import { createCachedCollectionReader } from "./catalogueReadCache.js";
 import { createDataPlanPaginationRouter } from "./dataPlanPaginationRoutes.js";
 import { createCatalogueRouter } from "./catalogueRoutes.js";
 import { createDataPlanAdminRouter } from "./dataPlanAdminRoutes.js";
@@ -87,10 +88,18 @@ app.get("/api/admin/auth-check", requireFirebaseAuth, requireAdmin, (_req, res) 
   res.set("Cache-Control", "no-store").json({ authorized: true, role: "admin" });
 });
 
-async function readCatalogueCollection(collectionName, filters = []) {
+async function readCatalogueCollectionUncached(collectionName, filters = []) {
   const db = getFirestore(getFirebaseAdminApp());
   return readFirestoreCollection(db, collectionName, filters);
 }
+
+// Public catalogue data changes infrequently. A short bounded cache reduces
+// repeated Firestore reads and coalesces simultaneous identical requests.
+const readCatalogueCollection = createCachedCollectionReader({
+  readCollection: readCatalogueCollectionUncached,
+  ttlMs: 10_000,
+  maxEntries: 250,
+});
 
 async function readCatalogueCollectionPage(collectionName, options) {
   const db = getFirestore(getFirebaseAdminApp());
