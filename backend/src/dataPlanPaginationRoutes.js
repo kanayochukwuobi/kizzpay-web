@@ -49,6 +49,10 @@ export function createDataPlanPaginationRouter({
     const state = await readDocument(MIGRATION_STATE_PATH);
     const data = state?.data || {};
     if (data.status !== "ready" || data.version !== 1) {
+      console.warn("Data-plan catalogue migration is not ready:", {
+        status: data.status || "missing",
+        version: Number.isInteger(data.version) ? data.version : null,
+      });
       res.status(503).json({ error: "The data catalogue is being prepared. Please try again later." });
       return false;
     }
