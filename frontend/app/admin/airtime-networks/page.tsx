@@ -170,10 +170,9 @@ export default function AdminAirtimeNetworksPage() {
       logoUrl: form.logoUrl.trim(),
       prefixes: form.prefixes.split(",").map((prefix) => prefix.trim()).filter(Boolean),
       active: form.status === "active",
-      updatedAt: serverTimestamp(),
     };
     try {
-      const { active: _active, updatedAt: _updatedAt, ...networkPayload } = payload;
+      const { active: _active, ...networkPayload } = payload;
       if (editing) await mutateNetwork("/" + encodeURIComponent(editing), "PUT", networkPayload);
       else await mutateNetwork("", "POST", networkPayload);
       setForm(empty);
