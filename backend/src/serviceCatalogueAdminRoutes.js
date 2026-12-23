@@ -35,6 +35,7 @@ export function createServiceCatalogueAdminRouter({ getDb, requireFirebaseAuth, 
       const service = validateService(req.body);
       const timestamp = new Date().toISOString();
       const ref = await getDb().collection("serviceCatalog").add({ ...service, createdAt: timestamp, updatedAt: timestamp });
+      req.adminAuditResourceId = ref.id;
       return res.set("Cache-Control", "no-store").status(201).json({ id: ref.id, service });
     } catch (error) {
       const status = Number.isInteger(error?.status) ? error.status : 500;
