@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { addDoc, collection, deleteDoc, doc, getDoc, serverTimestamp, updateDoc } from "firebase/firestore";
+import { doc, getDoc } from "firebase/firestore";
 import { ArrowLeft, Plus, Save, RefreshCw, ShieldCheck, X, Trash2, Package, Smartphone, Wifi, Zap, Tv, Globe, Gift, Users, Gamepad2, GraduationCap, MessageSquareText, Plane, Store, ArrowLeftRight, Phone, RadioTower, ReceiptText, Grid2X2, Layers3 } from "lucide-react";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/components/AuthProvider";
@@ -65,6 +65,19 @@ export default function AdminServicesPage() {
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error || "Service catalogue could not be loaded.");
+    return result;
+  }, [user]);
+
+  const adminMutate = useCallback(async (path: string, method: "POST" | "PUT" | "PATCH" | "DELETE", payload?: unknown) => {
+    if (!user) throw new Error("Your administrator session has expired. Sign in again.");
+    const token = await user.getIdToken();
+    const base = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+    const response = await fetch(base + "/api/admin/services" + path, {
+      method, headers: { Authorization: "Bearer " + token, ...(payload ? { "Content-Type": "application/json" } : {}) },
+      ...(payload ? { body: JSON.stringify(payload) } : {}), cache: "no-store",
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || "Service catalogue change could not be saved.");
     return result;
   }, [user]);
 
@@ -143,14 +156,13 @@ export default function AdminServicesPage() {
       name: form.name.trim(),
       description: form.description.trim(),
       keywords: form.keywords.trim(),
-      updatedAt: serverTimestamp(),
     };
     try {
       if (editingId) {
-        await updateDoc(doc(db, "serviceCatalog", editingId), payload);
+        await adminMutate("/" + encodeURIComponent(editingId), "PUT", payload);
         setNotice("Service updated.");
       } else {
-        await addDoc(collection(db, "serviceCatalog"), { ...payload, createdAt: serverTimestamp() });
+        await adminMutate("", "POST", payload);
         setNotice("Service added to the catalogue.");
       }
       resetForm();
@@ -175,7 +187,7 @@ export default function AdminServicesPage() {
 
   async function changeStatus(service: ServiceRecord, status: ServiceStatus) {
     try {
-      await updateDoc(doc(db, "serviceCatalog", service.id), { status, updatedAt: serverTimestamp() });
+      await adminMutate("/" + encodeURIComponent(service.id) + "/status", "PATCH", { status });
       await loadServices();
     } catch (error) {
       console.error("Could not change service status:", error);
@@ -187,7 +199,7 @@ export default function AdminServicesPage() {
     const confirmed = window.confirm(`Permanently delete "${service.name}" from the service catalogue? This removes the Firestore document and cannot be undone.`);
     if (!confirmed) return;
     try {
-      await deleteDoc(doc(db, "serviceCatalog", service.id));
+      await adminMutate("/" + encodeURIComponent(service.id), "DELETE");
       if (editingId === service.id) resetForm();
       await loadServices();
       setNotice(`"${service.name}" was permanently removed from the catalogue.`);
@@ -201,27 +213,18 @@ export default function AdminServicesPage() {
     setSeeding(true);
     setNotice("");
     try {
-      const existingByName = new Map(services.map((service) => [service.name.toLowerCase(), service]));
       const orderByCategory: Record<string, number> = {};
-      for (const [name, category, icon, description, keywords] of starterServices) {
+      const payload = starterServices.map(([name, category, icon, description, keywords]) => {
         const sortOrder = orderByCategory[category] ?? 0;
         orderByCategory[category] = sortOrder + 1;
-        const existing = existingByName.get(name.toLowerCase());
-        const payload = {
-          name, category, icon, description, keywords, status: "coming_soon" as ServiceStatus,
-          sortOrder, updatedAt: serverTimestamp(),
-        };
-        if (existing) {
-          await updateDoc(doc(db, "serviceCatalog", existing.id), payload);
-        } else {
-          await addDoc(collection(db, "serviceCatalog"), { ...payload, createdAt: serverTimestamp() });
-        }
-      }
+        return { name, category, icon, description, keywords, status: "coming_soon" as ServiceStatus, sortOrder };
+      });
+      const result = await adminMutate("/seed-starter", "POST", { services: payload });
       await loadServices();
-      setNotice("The starter catalogue is now saved in Firestore. All listed services are marked Coming Soon.");
+      setNotice(`Starter catalogue saved: ${result.created} added and ${result.updated} updated. All are marked Coming Soon.`);
     } catch (error) {
       console.error("Could not seed starter catalogue:", error);
-      setNotice("Could not add starter services. Check admin access and Firestore rules.");
+      setNotice(error instanceof Error ? error.message : "Could not add starter services.");
     } finally {
       setSeeding(false);
     }
