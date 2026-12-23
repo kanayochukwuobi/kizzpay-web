@@ -1,0 +1,117 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import express from "express";
+import { createServer } from "node:http";
+import { buildLedgerDocumentId } from "../src/wallet/firestoreLedgerStore.js";
+import { createPaymentReconciliationRouter } from "../src/paymentReconciliationRoutes.js";
+
+const SECRET = "test-only-payment-reconciliation-cursor-secret-32-bytes";
+const REFERENCE = "kizzpay_0123456789abcdef0123456789abcdef";
+
+function makeLedger(ownerUid, amountMinor) {
+  return {
+    ownerUid,
+    transaction: {
+      ownerUid,
+      transactionType: "wallet_funding",
+      idempotencyKey: `payment:${REFERENCE}`,
+      currency: "NGN",
+      entries: [
+        { accountKind: "wallet", ownerUid, walletType: "spend", currency: "NGN", direction: "credit", amountMinor },
+        { accountKind: "system", systemAccount: "payment_clearing", currency: "NGN", direction: "debit", amountMinor },
+      ],
+    },
+  };
+}
+
+async function withApi({ documents = [], ledgerById = new Map(), cursorSecret = SECRET, requireSuperAdmin = (_req, _res, next) => next() } = {}, run) {
+  let readArgs;
+  const app = express();
+  app.use("/api", createPaymentReconciliationRouter({
+    getDb: () => ({
+      collection(name) {
+        assert.equal(name, "walletLedger");
+        return { doc(id) { return { async get() {
+          const value = ledgerById.get(id);
+          return { exists: Boolean(value), data: () => value };
+        } }; } };
+      },
+    }),
+    readCollectionPage: async (...args) => {
+      readArgs = args;
+      return { documents, hasMore: false, nextCursor: null };
+    },
+    requireFirebaseAuth: (_req, _res, next) => next(),
+    requireSuperAdmin,
+    cursorSecret,
+    pageSize: 10,
+  }));
+  const server = createServer(app);
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    await run("http://127.0.0.1:" + server.address().port, () => readArgs);
+  } finally {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+}
+
+test("owner reconciliation classifies matching ledger and pending records without exposing raw identifiers", async () => {
+  const ownerUid = "customer-owner-123456";
+  const ledgerId = buildLedgerDocumentId(ownerUid, `payment:${REFERENCE}`);
+  await withApi({
+    documents: [
+      { id: "payment-doc", data: { reference: REFERENCE, ownerUid, amountMinor: 25000, currency: "NGN", status: "credited", createdAt: "2026-12-23T00:00:00.000Z" } },
+      { id: "pending-doc", data: { reference: "kizzpay_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", ownerUid, amountMinor: 5000, currency: "NGN", status: "pending", createdAt: "2026-12-22T00:00:00.000Z" } },
+    ],
+    ledgerById: new Map([[ledgerId, makeLedger(ownerUid, 25000)]]),
+  }, async (base, getReadArgs) => {
+    const response = await fetch(base + "/api/admin/payment-reconciliation/page");
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    const body = await response.json();
+    assert.equal(body.readOnly, true);
+    assert.equal(body.records[0].classification, "reconciled");
+    assert.equal(body.records[0].ledgerStatus, "matching");
+    assert.equal(body.records[0].reference.includes(REFERENCE), false);
+    assert.equal(body.records[0].ownerUid.includes(ownerUid), false);
+    assert.equal(body.records[1].classification, "pending");
+    assert.deepEqual(getReadArgs()[0], "walletPayments");
+    assert.equal(getReadArgs()[1].limit, 10);
+  });
+});
+
+test("flags a credited payment without a matching ledger entry", async () => {
+  await withApi({
+    documents: [{ id: "payment-doc", data: { reference: REFERENCE, ownerUid: "customer-owner-123456", amountMinor: 25000, currency: "NGN", status: "credited", createdAt: "2026-12-23T00:00:00.000Z" } }],
+  }, async (base) => {
+    const body = await (await fetch(base + "/api/admin/payment-reconciliation/page")).json();
+    assert.equal(body.records[0].classification, "credited_without_ledger");
+  });
+});
+
+test("flags a ledger/payment amount mismatch without changing either record", async () => {
+  const ownerUid = "customer-owner-123456";
+  const ledgerId = buildLedgerDocumentId(ownerUid, `payment:${REFERENCE}`);
+  await withApi({
+    documents: [{ id: "payment-doc", data: { reference: REFERENCE, ownerUid, amountMinor: 25000, currency: "NGN", status: "pending", createdAt: "2026-12-23T00:00:00.000Z" } }],
+    ledgerById: new Map([[ledgerId, makeLedger(ownerUid, 20000)]]),
+  }, async (base) => {
+    const body = await (await fetch(base + "/api/admin/payment-reconciliation/page")).json();
+    assert.equal(body.records[0].classification, "ledger_mismatch");
+    assert.equal(body.records[0].ledgerStatus, "mismatch");
+  });
+});
+
+test("payment reconciliation requires owner authorization", async () => {
+  await withApi({
+    requireSuperAdmin: (_req, res) => res.status(403).json({ error: "Super administrator access is required." }),
+  }, async (base) => {
+    assert.equal((await fetch(base + "/api/admin/payment-reconciliation/page")).status, 403);
+  });
+});
+
+test("payment reconciliation fails closed without a strong cursor secret", async () => {
+  await withApi({ cursorSecret: "weak" }, async (base) => {
+    assert.equal((await fetch(base + "/api/admin/payment-reconciliation/page")).status, 503);
+  });
+});
