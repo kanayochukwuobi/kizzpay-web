@@ -58,6 +58,13 @@ export default function WalletPage() {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [error, setError] = useState("");
   const historySectionRef = useRef<HTMLElement | null>(null);
+  const [fundingAmount, setFundingAmount] = useState("100");
+  const [fundingBusy, setFundingBusy] = useState(false);
+  const [fundingReference, setFundingReference] = useState("");
+  const [fundingMessage, setFundingMessage] = useState("");
+  const [fundingTone, setFundingTone] = useState<"success" | "warning" | "error" | "info">("info");
+  const [showFundingForm, setShowFundingForm] = useState(false);
+  const [historyReload, setHistoryReload] = useState(0);
 
   useEffect(() => {
     const syncTheme = () => {
@@ -160,7 +167,7 @@ export default function WalletPage() {
     }
     loadHistory();
     return () => { cancelled = true; };
-  }, [user, walletAvailable, selectedWallet, selectedCurrency]);
+  }, [user, walletAvailable, selectedWallet, selectedCurrency, historyReload]);
 
   const spendWallet = wallets.find((wallet) => wallet.walletType === "spend" && wallet.currency === "NGN");
   const savingsWallets = useMemo(
@@ -172,6 +179,97 @@ export default function WalletPage() {
   const activeWallet = wallets.find((wallet) =>
     wallet.walletType === selectedWallet && wallet.currency === selectedCurrency
   );
+
+  async function initializeFunding() {
+    if (!user || fundingBusy) return;
+    const parsedAmount = Number(fundingAmount);
+    if (!Number.isFinite(parsedAmount) || parsedAmount < 100 || !/^\\d+(?:\\.\\d{1,2})?$/.test(fundingAmount.trim())) {
+      setFundingTone("error");
+      setFundingMessage("Enter a valid amount of at least ₦100.00.");
+      return;
+    }
+
+    // Open the checkout tab directly from the click gesture to avoid popup blocking.
+    const checkoutWindow = window.open("about:blank", "_blank");
+    if (!checkoutWindow) {
+      setFundingTone("error");
+      setFundingMessage("Your browser blocked the checkout tab. Allow pop-ups for localhost and try again.");
+      return;
+    }
+
+    setFundingBusy(true);
+    setFundingMessage("Creating a secure Paystack Test Mode checkout...");
+    setFundingTone("info");
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(`${apiBase}/api/wallet-funding/initialize`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ amount: fundingAmount.trim() }),
+        cache: "no-store",
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Unable to start wallet funding.");
+      if (typeof data.authorizationUrl !== "string" || !data.authorizationUrl.startsWith("https://checkout.paystack.com/")) {
+        throw new Error("Paystack did not return a valid secure checkout link.");
+      }
+      setFundingReference(data.reference);
+      window.sessionStorage.setItem("kizzpay_pending_funding_reference", data.reference);
+      checkoutWindow.location.href = data.authorizationUrl;
+      setFundingTone("info");
+      setFundingMessage("Checkout opened in a new tab. Complete the Test Mode payment, then return here and check its status.");
+    } catch (err) {
+      checkoutWindow.close();
+      setFundingTone("error");
+      setFundingMessage(err instanceof Error ? err.message : "Unable to start wallet funding.");
+    } finally {
+      setFundingBusy(false);
+    }
+  }
+
+  async function verifyFunding() {
+    if (!user || !fundingReference || fundingBusy) return;
+    setFundingBusy(true);
+    setFundingMessage("Checking payment directly with Paystack...");
+    setFundingTone("info");
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(`${apiBase}/api/wallet-funding/verify`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ reference: fundingReference }),
+        cache: "no-store",
+      });
+      const data = await response.json();
+      if (!response.ok && response.status !== 202) {
+        throw new Error(data.error || "Unable to verify this payment.");
+      }
+      if (data.status === "credited") {
+        setFundingTone("success");
+        setFundingMessage(data.alreadyCredited
+          ? "This payment was already credited. Your wallet balance has been refreshed."
+          : "Payment verified and wallet credited successfully.");
+        window.sessionStorage.removeItem("kizzpay_pending_funding_reference");
+        setFundingReference("");
+        await loadWallets();
+        setHistoryReload((value) => value + 1);
+      } else {
+        setFundingTone("warning");
+        setFundingMessage("Paystack has not confirmed a successful payment yet. Your wallet has not been credited. You can check again shortly.");
+      }
+    } catch (err) {
+      setFundingTone("error");
+      setFundingMessage(err instanceof Error ? err.message : "Unable to verify this payment.");
+    } finally {
+      setFundingBusy(false);
+    }
+  }
 
   function scrollToHistory() {
     historySectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -240,13 +338,61 @@ export default function WalletPage() {
               <h1>My Wallet</h1>
               <p>Manage your KizzPay spend balance and separate savings balances.</p>
             </div>
-            <button type="button" className="kp-wallet-refresh" onClick={loadWallets} disabled={walletsLoading}>
-              <RefreshCw size={16} className={walletsLoading ? "kp-wallet-spinning" : ""} />
-              Refresh
-            </button>
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+              <button type="button" className="kp-wallet-refresh" onClick={() => setShowFundingForm((open) => !open)}>
+                {showFundingForm ? "Close funding" : "Fund Wallet"}
+              </button>
+              <button type="button" className="kp-wallet-refresh" onClick={loadWallets} disabled={walletsLoading}>
+                <RefreshCw size={16} className={walletsLoading ? "kp-wallet-spinning" : ""} />
+                Refresh
+              </button>
+            </div>
           </div>
 
           {error && <div className="kp-wallet-alert" role="alert">{error}</div>}
+
+          {showFundingForm && (
+            <section style={{ marginBottom: 22, padding: 22, borderRadius: 18, border: "1px solid var(--line, #e5eaf3)", background: "var(--admin-card, #fff)" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                <div>
+                  <span className="kp-wallet-eyebrow">SECURE WALLET FUNDING</span>
+                  <h2 style={{ margin: "7px 0 4px" }}>Add money to your NGN spend wallet</h2>
+                  <p style={{ margin: 0, color: "var(--muted, #69718a)" }}>Payments open in Paystack Test Mode. Minimum funding is ₦100.00.</p>
+                </div>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "#075bff", fontWeight: 700, fontSize: 12 }}><ShieldCheck size={16} /> Server-verified</span>
+              </div>
+              <div style={{ display: "flex", gap: 10, alignItems: "end", flexWrap: "wrap", marginTop: 18 }}>
+                <label style={{ display: "grid", gap: 7, flex: "1 1 220px", fontWeight: 650, fontSize: 13 }}>
+                  Amount (NGN)
+                  <input
+                    inputMode="decimal"
+                    autoComplete="off"
+                    value={fundingAmount}
+                    onChange={(event) => setFundingAmount(event.target.value)}
+                    placeholder="e.g. 1000"
+                    disabled={fundingBusy}
+                    style={{ width: "100%", minHeight: 44, borderRadius: 10, border: "1px solid var(--line, #dce3ef)", padding: "0 13px", background: "transparent", color: "inherit", font: "inherit" }}
+                  />
+                </label>
+                <button type="button" onClick={initializeFunding} disabled={fundingBusy} style={{ minHeight: 44, border: 0, borderRadius: 10, padding: "0 20px", background: "#075bff", color: "#fff", fontWeight: 750, cursor: fundingBusy ? "wait" : "pointer", opacity: fundingBusy ? .7 : 1 }}>
+                  {fundingBusy ? "Please wait..." : "Continue to Paystack"}
+                </button>
+              </div>
+              {fundingReference && (
+                <div style={{ marginTop: 14, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                  <button type="button" onClick={verifyFunding} disabled={fundingBusy} style={{ minHeight: 40, borderRadius: 10, border: "1px solid #075bff", padding: "0 15px", background: "transparent", color: "#075bff", fontWeight: 750, cursor: fundingBusy ? "wait" : "pointer" }}>
+                    {fundingBusy ? "Checking..." : "I've completed payment — check status"}
+                  </button>
+                  <span style={{ color: "var(--muted, #69718a)", fontSize: 12 }}>Reference: {fundingReference.slice(0, 17)}…</span>
+                </div>
+              )}
+              {fundingMessage && (
+                <p role="status" style={{ margin: "14px 0 0", fontSize: 13, lineHeight: 1.55, color: fundingTone === "error" ? "#c62828" : fundingTone === "success" ? "#137547" : fundingTone === "warning" ? "#946200" : "var(--muted, #69718a)" }}>
+                  {fundingMessage}
+                </p>
+              )}
+            </section>
+          )}
 
           <section className="kp-wallet-overview">
             <button type="button" className={`kp-wallet-account-card kp-wallet-spend ${selectedWallet === "spend" ? "selected" : ""}`} onClick={selectSpend}>
@@ -318,7 +464,7 @@ export default function WalletPage() {
             )}
           </section>
 
-          <div className="kp-wallet-notice"><LockKeyhole size={17} /><p><strong>Wallet setup is in progress.</strong> These balances are currently read-only. Deposits, withdrawals, transfers and currency conversions are not available yet.</p></div>
+          <div className="kp-wallet-notice"><LockKeyhole size={17} /><p><strong>Protected wallet ledger.</strong> Funding is credited only after the backend independently verifies the payment with Paystack. Customer devices cannot set wallet balances.</p></div>
           <div className="kp-wallet-footer-link"><Link href="/dashboard/services">Explore available KizzPay services <ArrowRight size={15} /></Link></div>
         </div>
       </section>
