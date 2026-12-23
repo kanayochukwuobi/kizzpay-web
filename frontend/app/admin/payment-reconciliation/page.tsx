@@ -1,0 +1,159 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { ArrowLeft, RefreshCw, ShieldCheck } from "lucide-react";
+import { useAuth } from "@/components/AuthProvider";
+
+type ReconciliationRecord = {
+  id: string;
+  reference: string;
+  ownerUid: string;
+  amountMinor: number | null;
+  currency: string;
+  paymentStatus: string;
+  ledgerStatus: string;
+  ledgerId: string | null;
+  classification: string;
+  createdAt: string | null;
+  updatedAt: string | null;
+};
+
+function formatAmount(amountMinor: number | null, currency: string) {
+  if (amountMinor === null || currency !== "NGN") return "Amount unavailable";
+  return new Intl.NumberFormat("en-NG", {
+    style: "currency",
+    currency: "NGN",
+    minimumFractionDigits: 2,
+  }).format(amountMinor / 100);
+}
+
+function label(value: string) {
+  return value.replaceAll("_", " ");
+}
+
+export default function AdminPaymentReconciliationPage() {
+  const { user, loading } = useAuth();
+  const router = useRouter();
+  const [records, setRecords] = useState<ReconciliationRecord[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [checking, setChecking] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [notice, setNotice] = useState("");
+
+  const requestPage = useCallback(async (cursor?: string) => {
+    if (!user) throw new Error("Your administrator session has expired. Sign in again.");
+    const token = await user.getIdToken();
+    const base = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+    const query = cursor ? "?cursor=" + encodeURIComponent(cursor) : "";
+    const response = await fetch(base + "/api/admin/payment-reconciliation/page" + query, {
+      headers: { Authorization: "Bearer " + token },
+      cache: "no-store",
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      if (response.status === 403) throw new Error("This reconciliation view is restricted to the configured owner account.");
+      throw new Error(result.error || "Payment reconciliation could not be loaded.");
+    }
+    return result;
+  }, [user]);
+
+  const loadFirstPage = useCallback(async () => {
+    const result = await requestPage();
+    setRecords(Array.isArray(result.records) ? result.records as ReconciliationRecord[] : []);
+    setNextCursor(typeof result.nextCursor === "string" ? result.nextCursor : null);
+    setHasMore(result.hasMore === true);
+  }, [requestPage]);
+
+  const loadMore = useCallback(async () => {
+    if (!nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const result = await requestPage(nextCursor);
+      setRecords((current) => {
+        const known = new Set(current.map((record) => record.id));
+        const incoming = Array.isArray(result.records) ? result.records as ReconciliationRecord[] : [];
+        return [...current, ...incoming.filter((record) => !known.has(record.id))];
+      });
+      setNextCursor(typeof result.nextCursor === "string" ? result.nextCursor : null);
+      setHasMore(result.hasMore === true);
+      setNotice("");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not load more payments.");
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [nextCursor, loadingMore, requestPage]);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      if (loading) return;
+      if (!user) { router.replace("/admin/login"); return; }
+      try {
+        await loadFirstPage();
+      } catch (error) {
+        if (!cancelled) setNotice(error instanceof Error ? error.message : "Payment reconciliation could not be loaded.");
+      } finally {
+        if (!cancelled) setChecking(false);
+      }
+    }
+    load();
+    return () => { cancelled = true; };
+  }, [user, loading, router, loadFirstPage]);
+
+  if (loading || checking) return <main className="kp-portal-loading">Verifying owner access...</main>;
+
+  return (
+    <main className="kp-portal-subpage">
+      <header className="kp-portal-sub-topbar">
+        <Link href="/admin/security"><ArrowLeft size={18} /> Security activity</Link>
+        <span><ShieldCheck size={17} /> Owner-only</span>
+      </header>
+      <div className="kp-portal-sub-content">
+        <div className="kp-portal-sub-heading">
+          <div>
+            <span className="kp-portal-kicker">PAYMENTS AND LEDGER</span>
+            <h1>Payment reconciliation</h1>
+            <p>Read-only comparison of wallet funding records against their matching ledger entries.</p>
+          </div>
+          <button type="button" className="kp-portal-secondary" onClick={() => loadFirstPage().catch((error) => setNotice(error instanceof Error ? error.message : "Refresh failed."))}>
+            <RefreshCw size={16} /> Refresh
+          </button>
+        </div>
+        {notice && <p className="kp-portal-feedback" role="status">{notice}</p>}
+        <section className="kp-portal-notice">
+          <span><ShieldCheck size={19} /></span>
+          <div><b>Read-only safety</b><p>This page does not contact Paystack, change payment records, post ledger entries, or adjust wallet balances. A flagged record requires separate investigation.</p></div>
+        </section>
+        <section className="kp-portal-panel">
+          <div className="kp-portal-panel-heading">
+            <div><h2>Wallet funding records</h2><p>Customer identifiers and payment references are masked.</p></div>
+          </div>
+          {records.length === 0 ? (
+            <p className="kp-portal-empty">No wallet funding records were found, or owner access is not configured.</p>
+          ) : records.map((record) => (
+            <article className="kp-portal-promo-row" key={record.id}>
+              <div className="kp-portal-promo-placeholder"><ShieldCheck size={20} /></div>
+              <div className="kp-portal-promo-copy">
+                <b>{formatAmount(record.amountMinor, record.currency)} · {label(record.classification)}</b>
+                <span>Payment: {label(record.paymentStatus)} · Ledger: {label(record.ledgerStatus)}</span>
+                <span>Reference: {record.reference} · Customer: {record.ownerUid}</span>
+                <span>{record.createdAt ? "Created " + new Date(record.createdAt).toLocaleString() : "Creation time unavailable"}</span>
+                {record.ledgerId && <span>Ledger ID: {record.ledgerId}</span>}
+              </div>
+              <span className="kp-portal-status">{record.classification === "reconciled" ? "matched" : "review"}</span>
+            </article>
+          ))}
+          {hasMore && <div style={{ display: "flex", justifyContent: "center", paddingTop: 16 }}>
+            <button type="button" className="kp-portal-secondary" onClick={loadMore} disabled={loadingMore}>
+              {loadingMore ? "Loading..." : "Load older payments"}
+            </button>
+          </div>}
+        </section>
+      </div>
+    </main>
+  );
+}
