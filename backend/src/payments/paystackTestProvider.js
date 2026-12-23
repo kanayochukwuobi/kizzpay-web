@@ -8,9 +8,9 @@
 
 const PAYSTACK_API = "https://api.paystack.co";
 
-function providerError() {
+function providerError(code = "PAYMENT_PROVIDER_UNAVAILABLE") {
   const error = new Error("The payment provider is temporarily unavailable.");
-  error.code = "PAYMENT_PROVIDER_UNAVAILABLE";
+  error.code = code;
   return error;
 }
 
@@ -34,7 +34,12 @@ async function readPaystackResponse(response) {
     throw providerError();
   }
   if (!response.ok || payload?.status !== true || !payload?.data) {
-    throw providerError();
+    const code = response.status === 401 || response.status === 403
+      ? "PAYMENT_PROVIDER_AUTHORIZATION_FAILED"
+      : response.status === 429
+        ? "PAYMENT_PROVIDER_RATE_LIMITED"
+        : "PAYMENT_PROVIDER_UNAVAILABLE";
+    throw providerError(code);
   }
   return payload.data;
 }
@@ -124,16 +129,18 @@ export function createPaystackTestProvider({ secretKey, fetchImpl = globalThis.f
 
       const data = await request(`/transaction/verify/${encodeURIComponent(reference)}`);
       const metadata = data.metadata && typeof data.metadata === "object" ? data.metadata : {};
-      const matches = data.reference === reference
-        && data.amount === expectedAmountMinor
-        && data.currency === expectedCurrency
-        && expectedCurrency === "NGN"
-        && metadata.customer_uid === expectedCustomerUid
-        && metadata.kizzpay_reference === reference;
+      let reason = null;
+      if (data.reference !== reference) reason = "reference_mismatch";
+      else if (data.amount !== expectedAmountMinor) reason = "amount_mismatch";
+      else if (data.currency !== expectedCurrency || expectedCurrency !== "NGN") reason = "currency_mismatch";
+      else if (metadata.customer_uid !== expectedCustomerUid) reason = "owner_metadata_mismatch";
+      else if (metadata.kizzpay_reference !== reference) reason = "kizzpay_reference_mismatch";
+      else if (data.status !== "success") reason = "transaction_not_successful";
 
       return Object.freeze({
-        verified: matches && data.status === "success",
-        status: matches ? data.status : "mismatch",
+        verified: reason === null,
+        status: typeof data.status === "string" ? data.status : "unknown",
+        reason,
         reference: typeof data.reference === "string" ? data.reference : null,
         amountMinor: Number.isSafeInteger(data.amount) ? data.amount : null,
         currency: typeof data.currency === "string" ? data.currency : null,
