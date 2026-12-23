@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { addDoc, collection, deleteDoc, doc, getDoc, serverTimestamp, updateDoc } from "firebase/firestore";
+import { doc, getDoc } from "firebase/firestore";
 import { signOut } from "firebase/auth";
 import { ArrowLeft, Megaphone, Save, ShieldCheck, X, RefreshCw, Trash2, ChevronDown, Check } from "lucide-react";
 import { auth, db } from "@/lib/firebase";
@@ -50,6 +50,19 @@ export default function AdminPromotionsPage() {
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error || "Promotion records could not be loaded.");
+    return result;
+  }, [user]);
+
+  const adminMutate = useCallback(async (path: string, method: "POST" | "PUT" | "PATCH" | "DELETE", payload?: unknown) => {
+    if (!user) throw new Error("Your administrator session has expired. Sign in again.");
+    const token = await user.getIdToken();
+    const base = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+    const response = await fetch(base + "/api/admin/promotions" + path, {
+      method, headers: { Authorization: "Bearer " + token, ...(payload ? { "Content-Type": "application/json" } : {}) },
+      ...(payload ? { body: JSON.stringify(payload) } : {}), cache: "no-store",
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || "Promotion change could not be saved.");
     return result;
   }, [user]);
 
@@ -128,10 +141,10 @@ export default function AdminPromotionsPage() {
     event.preventDefault();
     setSaving(true);
     setNotice("");
-    const payload = { ...form, label: form.label.trim(), title: form.title.trim(), description: form.description.trim(), action: form.action.trim(), imageUrl: form.imageUrl.trim(), linkUrl: form.linkUrl.trim(), placement: form.placement, updatedAt: serverTimestamp() };
+    const payload = { ...form, label: form.label.trim(), title: form.title.trim(), description: form.description.trim(), action: form.action.trim(), imageUrl: form.imageUrl.trim(), linkUrl: form.linkUrl.trim(), placement: form.placement };
     try {
-      if (editingId) await updateDoc(doc(db, "promotions", editingId), payload);
-      else await addDoc(collection(db, "promotions"), { ...payload, createdAt: serverTimestamp() });
+      if (editingId) await adminMutate("/" + encodeURIComponent(editingId), "PUT", payload);
+      else await adminMutate("", "POST", payload);
       resetForm();
       await loadItems();
       setNotice("Promotion saved. The customer carousel will use active banners.");
@@ -149,7 +162,7 @@ export default function AdminPromotionsPage() {
 
   async function toggleActive(item: Promotion) {
     try {
-      await updateDoc(doc(db, "promotions", item.id), { active: !item.active, updatedAt: serverTimestamp() });
+      await adminMutate("/" + encodeURIComponent(item.id) + "/active", "PATCH", { active: !item.active });
       await loadItems();
       setNotice(item.active ? "Promotion deactivated." : "Promotion activated.");
     } catch (error) {
@@ -161,7 +174,7 @@ export default function AdminPromotionsPage() {
   async function deletePromotion(item: Promotion) {
     if (!window.confirm(`Permanently delete the promotion “${item.title}”?`)) return;
     try {
-      await deleteDoc(doc(db, "promotions", item.id));
+      await adminMutate("/" + encodeURIComponent(item.id), "DELETE");
       if (editingId === item.id) resetForm();
       await loadItems();
       setNotice("Promotion deleted.");
