@@ -20,6 +20,7 @@ type SecurityEvent = {
   ipHash: string | null;
   userAgent: string;
   occurredAt: string;
+  droppedPreviousWindow: number;
 };
 
 export default function AdminSecurityPage() {
@@ -124,6 +125,9 @@ export default function AdminSecurityPage() {
           </button>
         </div>
         {notice && <p className="kp-portal-feedback" role="status">{notice}</p>}
+        {events.some((event) => event.droppedPreviousWindow > 0) && <p className="kp-portal-feedback" role="status">
+          The security-log write cap was reached in a previous minute. Some additional unique events were counted but not individually stored.
+        </p>}
         <section className="kp-portal-panel">
           <div className="kp-portal-panel-heading">
             <div><h2><ShieldAlert size={18} /> Recent security events</h2><p>Access is restricted to the Firebase UID configured as SUPER_ADMIN_UID on the backend.</p></div>
