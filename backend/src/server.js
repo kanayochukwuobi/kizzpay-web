@@ -17,6 +17,7 @@ import { createGamePaginationRouter } from "./gamePaginationRoutes.js";
 import { createPromotionPaginationRouter } from "./promotionPaginationRoutes.js";
 import { createServiceCataloguePaginationRouter } from "./serviceCataloguePaginationRoutes.js";
 import { createAirtimeNetworkAdminPaginationRouter } from "./airtimeNetworkAdminPaginationRoutes.js";
+import { createAirtimeNetworkAdminRouter } from "./airtimeNetworkAdminRoutes.js";
 import { createAdminOverviewRouter } from "./adminOverviewRoutes.js";
 import { createAdminAuditRecorder } from "./adminAuditRecorder.js";
 import { createSecurityEventRecorder } from "./securityEventRecorder.js";
@@ -251,6 +252,12 @@ app.use("/api", createAirtimeNetworkAdminPaginationRouter({
   requireFirebaseAuth,
   requireAdmin,
   cursorSecret: process.env.CATALOGUE_CURSOR_SECRET,
+}));
+
+app.use("/api/admin/airtime-networks", createAirtimeNetworkAdminRouter({
+  getDb: () => getFirestore(getFirebaseAdminApp()),
+  requireFirebaseAuth,
+  requireAdmin,
 }));
 
 
