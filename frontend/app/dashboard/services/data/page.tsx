@@ -83,12 +83,12 @@ export default function MobileDataPage() {
         if (cancelled) return;
         setServiceStatus(service?.status || "disabled");
         setServiceReady(service?.status === "active");
-        if (networksRes.ok) {
-          const data = await networksRes.json();
-          const list: Network[] = Array.isArray(data.networks) ? data.networks : [];
-          setNetworks(list);
-          setNetworkId(list.find((item) => item.status === "active")?.id || "");
-        }
+        if (!networksRes.ok) throw new Error("Could not load the network catalogue.");
+        const networkData = await networksRes.json();
+        if (networkData.hasMore === true) throw new Error("The network catalogue exceeds its safe page limit. Contact an administrator.");
+        const list: Network[] = Array.isArray(networkData.networks) ? networkData.networks : [];
+        setNetworks(list);
+        setNetworkId(list.find((item) => item.status === "active")?.id || "");
       } catch (error) {
         console.error("Mobile Data setup could not be loaded:", error);
         if (!cancelled) setServiceReady(false);
