@@ -53,6 +53,7 @@ import {
 
 import { auth } from "@/lib/firebase";
 import { useAuth } from "@/components/AuthProvider";
+import { recordSessionAuditEvent } from "@/lib/sessionAudit";
 
 type QuickService = { id: string; name: string; icon: typeof Smartphone; href: string; status: "active" | "coming_soon" | "disabled" };
 type WalletAccountSummary = { walletType: "spend" | "savings"; currency: "NGN" | "USD" | "GBP"; balanceMinor: number; status: string };
@@ -395,6 +396,7 @@ useEffect(() => {
 
   async function logout() {
     try {
+      if (auth.currentUser) await recordSessionAuditEvent(auth.currentUser, "logout_initiated");
       await signOut(auth);
       router.replace("/login");
     } catch (error) {
