@@ -1,0 +1,71 @@
+import express from "express";
+import { createHmac } from "node:crypto";
+
+const ALLOWED_ACTIONS = new Set(["login_succeeded", "logout_initiated"]);
+const WINDOW_MS = 60_000;
+const MAX_EVENTS_PER_UID_WINDOW = 10;
+
+export function createSessionAuditRouter({
+  requireFirebaseAuth,
+  writeEvent,
+  hashSecret = "",
+  clock = Date.now,
+}) {
+  if (typeof requireFirebaseAuth !== "function" || typeof writeEvent !== "function") {
+    throw new TypeError("Session audit authentication and event writer are required.");
+  }
+
+  const router = express.Router();
+  const windows = new Map();
+
+  router.post("/auth/session-events", requireFirebaseAuth, async (req, res) => {
+    const action = req.body?.action;
+    if (!ALLOWED_ACTIONS.has(action)) {
+      return res.status(400).json({ error: "The session event is invalid." });
+    }
+
+    const now = clock();
+    const uid = req.firebaseUser.uid;
+    const window = Math.floor(now / WINDOW_MS);
+    const key = uid + ":" + window;
+    const current = windows.get(key) || 0;
+    if (current >= MAX_EVENTS_PER_UID_WINDOW) {
+      return res.status(429).json({ error: "Session audit events are temporarily limited." });
+    }
+    windows.set(key, current + 1);
+    if (windows.size > 10_000) {
+      for (const existingKey of windows.keys()) {
+        if (!existingKey.endsWith(":" + window)) windows.delete(existingKey);
+        if (windows.size <= 5_000) break;
+      }
+    }
+
+    const ip = String(req.ip || req.socket?.remoteAddress || "unknown").slice(0, 128);
+    const ipHash = typeof hashSecret === "string" && Buffer.byteLength(hashSecret, "utf8") >= 32
+      ? createHmac("sha256", hashSecret).update(ip).digest("hex")
+      : null;
+    const event = {
+      category: "account_activity",
+      action,
+      severity: "info",
+      statusCode: 200,
+      method: "POST",
+      path: "/api/auth/session-events",
+      actorUid: uid,
+      ipHash,
+      userAgent: String(req.headers?.["user-agent"] || "").slice(0, 180),
+      occurredAt: new Date(now).toISOString(),
+      expiresAt: new Date(now + 90 * 24 * 60 * 60 * 1000),
+    };
+
+    try {
+      await writeEvent(event);
+      return res.status(204).end();
+    } catch (error) {
+      console.error("Session audit event could not be persisted:", error?.code || "write_failed");
+      return res.status(503).json({ error: "Session activity could not be recorded." });
+    }
+  });
+
+  return router;
+}
