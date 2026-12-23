@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createConfiguredPaymentProvider } from "../src/payments/paymentProviderConfig.js";
 
 const validTestKey = "sk_test_abcdefghijklmnopqrstuvwxyz123456";
+const validRestrictedTestKey = "rk_test_abcdefghijklmnopqrstuvwxyz123456";
 
 test("payment provider defaults to disabled when no setting is supplied", () => {
   assert.equal(createConfiguredPaymentProvider({ env: {} }), null);
@@ -31,12 +32,25 @@ test("paystack_test creates the Test Mode adapter with a test key", () => {
   assert.equal(typeof provider.verify, "function");
 });
 
-test("paystack_test rejects a missing secret key", () => {
+test("paystack_test accepts a restricted Test Mode API key", () => {
+  const provider = createConfiguredPaymentProvider({
+    env: {
+      PAYMENT_PROVIDER: "paystack_test",
+      PAYSTACK_SECRET_KEY: validRestrictedTestKey,
+    },
+    fetchImpl: async () => {
+      throw new Error("This test must not make a network request.");
+    },
+  });
+  assert.equal(provider.name, "paystack_test");
+});
+
+test("paystack_test rejects a missing API key", () => {
   assert.throws(
     () => createConfiguredPaymentProvider({
       env: { PAYMENT_PROVIDER: "paystack_test" },
     }),
-    /valid sk_test_/,
+    /valid Paystack Test Mode API key/,
   );
 });
 
