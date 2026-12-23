@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { addDoc, collection, deleteDoc, doc, getDoc, serverTimestamp, updateDoc } from "firebase/firestore";
+import { doc, getDoc } from "firebase/firestore";
 import { signOut } from "firebase/auth";
 import { ArrowLeft, Gamepad2, Plus, Save, ShieldCheck, Trash2, X } from "lucide-react";
 import { auth, db } from "@/lib/firebase";
@@ -29,6 +29,14 @@ export default function AdminGamesPage() {
     const response=await fetch(base+path+query,{headers:{Authorization:"Bearer "+token},cache:"no-store"});
     const result=await response.json().catch(()=>({}));
     if(!response.ok)throw new Error(result.error||"Game catalogue could not be loaded.");
+    return result;
+  },[user]);
+  const adminMutate=useCallback(async(path:string,method:"POST"|"PUT"|"DELETE",payload?:unknown)=>{
+    if(!user)throw new Error("Your administrator session has expired. Sign in again.");
+    const token=await user.getIdToken();const base=process.env.NEXT_PUBLIC_API_URL||"http://localhost:5000";
+    const response=await fetch(base+"/api/admin"+path,{method,headers:{Authorization:"Bearer "+token,...(payload?{"Content-Type":"application/json"}:{})},...(payload?{body:JSON.stringify(payload)}:{}),cache:"no-store"});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(result.error||"The catalogue change could not be saved.");
     return result;
   },[user]);
   const load=useCallback(async()=>{
@@ -58,9 +66,9 @@ export default function AdminGamesPage() {
   },[adminRequest,packsCursor,loadingMorePacks]);
   useEffect(()=>{let live=true;async function verify(){if(loading)return;if(!user){router.replace("/admin/login");return;}try{const profile=await getDoc(doc(db,"users",user.uid));if(!profile.exists()||profile.data().role!=="admin"){await signOut(auth);router.replace("/admin/login");return;}if(live){setAuthorized(true);await load();}}catch(e){console.error(e);if(live)setNotice("Could not load game management data. Check Firestore permissions.");}finally{if(live)setChecking(false);}}verify();return()=>{live=false;};},[user,loading,router,load]);
 
-  async function saveGame(e:FormEvent){e.preventDefault();setSaving(true);try{const payload={...gameForm,name:gameForm.name.trim(),updatedAt:serverTimestamp()};if(gameEdit)await updateDoc(doc(db,"games",gameEdit),payload);else await addDoc(collection(db,"games"),{...payload,createdAt:serverTimestamp()});setGameForm(emptyGame);setGameEdit(null);await load();setNotice("Game saved. The customer Games page will use this catalogue.");}catch(e){console.error(e);setNotice("Could not save game. Check administrator write permissions.");}finally{setSaving(false);}}
-  async function savePack(e:FormEvent){e.preventDefault();setSaving(true);try{const payload={...packForm,name:packForm.name.trim(),updatedAt:serverTimestamp()};if(packEdit)await updateDoc(doc(db,"gamePacks",packEdit),payload);else await addDoc(collection(db,"gamePacks"),{...payload,createdAt:serverTimestamp()});setPackForm({...emptyPack,gameId:packForm.gameId});setPackEdit(null);await load();setNotice("Game pack saved and linked to its game.");}catch(e){console.error(e);setNotice("Could not save pack. Check administrator write permissions.");}finally{setSaving(false);}}
-  async function remove(collectionName:"games"|"gamePacks",id:string){if(!window.confirm("Delete this record?"))return;try{await deleteDoc(doc(db,collectionName,id));await load();setNotice("Record deleted.");}catch(e){console.error(e);setNotice("Could not delete record.");}}
+  async function saveGame(e:FormEvent){e.preventDefault();setSaving(true);try{const payload={...gameForm,name:gameForm.name.trim()};if(gameEdit)await adminMutate("/games/"+encodeURIComponent(gameEdit),"PUT",payload);else await adminMutate("/games","POST",payload);setGameForm(emptyGame);setGameEdit(null);await load();setNotice("Game saved. The customer Games page will use this catalogue.");}catch(e){console.error(e);setNotice(e instanceof Error?e.message:"Could not save game.");}finally{setSaving(false);}}
+  async function savePack(e:FormEvent){e.preventDefault();setSaving(true);try{const payload={...packForm,name:packForm.name.trim()};if(packEdit)await adminMutate("/game-packs/"+encodeURIComponent(packEdit),"PUT",payload);else await adminMutate("/game-packs","POST",payload);setPackForm({...emptyPack,gameId:packForm.gameId});setPackEdit(null);await load();setNotice("Game pack saved and linked to its game.");}catch(e){console.error(e);setNotice(e instanceof Error?e.message:"Could not save pack.");}finally{setSaving(false);}}
+  async function remove(collectionName:"games"|"gamePacks",id:string){if(!window.confirm("Delete this record?"))return;try{await adminMutate("/"+(collectionName==="games"?"games":"game-packs")+"/"+encodeURIComponent(id),"DELETE");await load();setNotice("Record deleted.");}catch(e){console.error(e);setNotice(e instanceof Error?e.message:"Could not delete record.");}}
   if(loading||checking)return <main className="kp-portal-loading">Verifying secure admin access...</main>;
   if(!authorized)return <main className="kp-portal-loading">{notice||"Unable to verify administrator access."}</main>;
 
