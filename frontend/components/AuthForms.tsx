@@ -31,6 +31,7 @@ import {
 } from "lucide-react";
 
 import { auth, db } from "@/lib/firebase";
+import { recordSessionAuditEvent } from "@/lib/sessionAudit";
 
 // ------------------------------------------
 // ERROR HANDLING
@@ -408,6 +409,7 @@ export function LoginForm() {
       } else {
         // Refresh the ID token so its email_verified claim is current.
         await credential.user.getIdToken(true);
+        await recordSessionAuditEvent(credential.user, "login_succeeded");
 
         router.replace("/dashboard");
       }
