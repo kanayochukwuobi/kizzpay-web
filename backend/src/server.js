@@ -2,7 +2,7 @@ import "dotenv/config";
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
-import { requireAdmin, requireFirebaseAuth } from "./authMiddleware.js";
+import { requireAdmin, requireFirebaseAuth, requireSuperAdmin } from "./authMiddleware.js";
 import { getFirestore } from "firebase-admin/firestore";
 import { getFirebaseAdminApp } from "./firebaseAdmin.js";
 import { readFirestoreCollection, readFirestoreCollectionPage, readFirestoreDocument } from "./firestoreCollectionReader.js";
@@ -16,6 +16,8 @@ import { createPromotionPaginationRouter } from "./promotionPaginationRoutes.js"
 import { createServiceCataloguePaginationRouter } from "./serviceCataloguePaginationRoutes.js";
 import { createAirtimeNetworkAdminPaginationRouter } from "./airtimeNetworkAdminPaginationRoutes.js";
 import { createAdminOverviewRouter } from "./adminOverviewRoutes.js";
+import { createSecurityEventRecorder } from "./securityEventRecorder.js";
+import { createSecurityEventRouter } from "./securityEventRoutes.js";
 import { createFirestoreWalletReadStore } from "./wallet/firestoreWalletReadStore.js";
 import { createWalletRouter } from "./wallet/walletRoutes.js";
 import { createConfiguredPaymentProvider } from "./payments/paymentProviderConfig.js";
@@ -35,6 +37,22 @@ const FIREBASE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID;
 app.use(helmet());
 app.use(cors({ origin: process.env.FRONTEND_URL || "http://localhost:3000" }));
 app.disable("x-powered-by");
+
+// Persist one security event per source/category/window for authentication,
+// authorization, rate-limit and server-error responses. Raw IPs and credentials
+// are never stored. Configure SECURITY_LOG_HMAC_SECRET to enable pseudonymous
+// network correlation in the protected super-admin log.
+const recordSecurityEvent = createSecurityEventRecorder({
+  hashSecret: process.env.SECURITY_LOG_HMAC_SECRET || "",
+  writeEvent: async (event) => {
+    const db = getFirestore(getFirebaseAdminApp());
+    await db.collection("securityEvents").add(event);
+  },
+});
+app.use("/api", (req, res, next) => {
+  res.once("finish", () => recordSecurityEvent(req, res));
+  next();
+});
 
 // Per-IP API throttling for this single backend instance.
 // Use a shared store such as Redis when running multiple instances.
@@ -212,6 +230,13 @@ app.use("/api", createAdminOverviewRouter({
   countDocuments: countCatalogueDocuments,
   requireFirebaseAuth,
   requireAdmin,
+}));
+
+app.use("/api", createSecurityEventRouter({
+  readCollectionPage: readCatalogueCollectionPage,
+  requireFirebaseAuth,
+  requireSuperAdmin,
+  cursorSecret: process.env.CATALOGUE_CURSOR_SECRET,
 }));
 
 app.use("/api", createAirtimeNetworkAdminPaginationRouter({
