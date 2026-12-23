@@ -62,7 +62,7 @@ test("paystack_test rejects a key that is not a Test Mode key", () => {
         PAYSTACK_SECRET_KEY: "not-a-test-key",
       },
     }),
-    /valid sk_test_/,
+    /valid Paystack Test Mode API key/,
   );
 });
 
