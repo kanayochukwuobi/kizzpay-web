@@ -131,7 +131,7 @@ export default function AdminSecurityPage() {
         </p>}
         <section className="kp-portal-panel">
           <div className="kp-portal-panel-heading">
-            <div><h2><ShieldAlert size={18} /> Recent security events</h2><p>Access is restricted to the Firebase UID configured as SUPER_ADMIN_UID on the backend.</p></div>
+            <div><h2><ShieldAlert size={18} /> Recent security events</h2><p>Access requires the owner Firebase UID and verified email configured on the backend.</p></div>
           </div>
           {events.length === 0 ? (
             <p className="kp-portal-empty">No security events have been recorded yet, or this super-admin account has not been configured.</p>
