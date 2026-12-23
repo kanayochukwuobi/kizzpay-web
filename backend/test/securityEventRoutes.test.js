@@ -33,6 +33,7 @@ test("security events are returned in bounded pages with only safe fields", asyn
           method: "GET", path: "/api/wallets", actorUid: null,
           ipHash: "hashed-value", userAgent: "browser", occurredAt: "2026-12-23T00:00:00.000Z",
           expiresAt: "private-expiry",
+          droppedPreviousWindow: 7,
         } }],
         hasMore: true,
         nextCursor: ["2026-12-23T00:00:00.000Z", "event-1"],
@@ -45,6 +46,7 @@ test("security events are returned in bounded pages with only safe fields", asyn
     const body = await response.json();
     assert.equal(body.events[0].category, "rate_limit");
     assert.equal(body.events[0].ipHash, "hashed-value");
+    assert.equal(body.events[0].droppedPreviousWindow, 7);
     assert.equal("expiresAt" in body.events[0], false);
     assert.equal(body.hasMore, true);
     assert.equal(typeof body.nextCursor, "string");
