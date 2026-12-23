@@ -184,15 +184,13 @@ service cloud.firestore {
     // Service catalogue shown to customers.
     match /serviceCatalog/{serviceId} {
       allow read: if isVerifiedAdmin();
-      allow create, update: if isVerifiedAdmin() && validServiceCatalog(request.resource.data);
-      allow delete: if isVerifiedAdmin();
+      allow create, update, delete: if false;
     }
 
     // Airtime network catalogue.
     match /airtimeNetworks/{networkId} {
       allow read: if isVerifiedAdmin();
-      allow create, update: if isVerifiedAdmin() && validAirtimeNetwork(request.resource.data);
-      allow delete: if isVerifiedAdmin();
+      allow create, update, delete: if false;
     }
 
     // Mobile data plans are read by administrators in the admin console.
@@ -216,34 +214,31 @@ service cloud.firestore {
     // Public product details only. Do not store provider secrets here.
     match /serviceProducts/{productId} {
       allow read: if isVerifiedAdmin();
-      allow create, update: if isVerifiedAdmin() && validServiceProduct(request.resource.data);
-      allow delete: if isVerifiedAdmin();
+      allow create, update, delete: if false;
     }
 
     // Private provider configuration and internal notes.
     match /privateServiceProductConfig/{productId} {
-      allow read, create, update, delete: if isVerifiedAdmin();
+      allow read: if isVerifiedAdmin();
+      allow create, update, delete: if false;
     }
 
     // Games catalogue.
     match /games/{gameId} {
       allow read: if isVerifiedAdmin();
-      allow create, update: if isVerifiedAdmin() && validGame(request.resource.data);
-      allow delete: if isVerifiedAdmin();
+      allow create, update, delete: if false;
     }
 
     // Game packages.
     match /gamePacks/{packId} {
       allow read: if isVerifiedAdmin();
-      allow create, update: if isVerifiedAdmin() && validGamePack(request.resource.data);
-      allow delete: if isVerifiedAdmin();
+      allow create, update, delete: if false;
     }
 
     // Promotion banners.
     match /promotions/{promotionId} {
       allow read: if isVerifiedAdmin();
-      allow create, update: if isVerifiedAdmin() && validPromotion(request.resource.data);
-      allow delete: if isVerifiedAdmin();
+      allow create, update, delete: if false;
     }
     
     // Security events are backend-owned and may only be accessed through the
