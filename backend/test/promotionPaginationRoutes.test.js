@@ -90,3 +90,40 @@ test("promotion pagination validates placement and fails closed without cursor s
     assert.equal((await fetch(base + "/api/promotions/page?placement=unknown")).status, 400);
   });
 });
+
+test("promotion URLs reject executable and non-HTTPS schemes", async () => {
+  await withApi({ readCollectionPage: async () => ({
+    documents: [{
+      id: "unsafe",
+      data: {
+        title: "Offer",
+        active: true,
+        placement: "dashboard",
+        order: 1,
+        linkUrl: "javascript:alert(1)",
+        imageUrl: "data:text/html,<script>alert(1)</script>",
+      },
+    }, {
+      id: "safe",
+      data: {
+        title: "Safe offer",
+        active: true,
+        placement: "dashboard",
+        order: 2,
+        linkUrl: "https://example.com/offer",
+        imageUrl: "/images/promo.webp",
+      },
+    }],
+    hasMore: false,
+    nextCursor: null,
+  }) }, async (base) => {
+    const response = await fetch(base + "/api/promotions/page?placement=dashboard");
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.promotions[0].linkUrl, "");
+    assert.equal(body.promotions[0].imageUrl, "");
+    assert.equal(body.promotions[1].linkUrl, "https://example.com/offer");
+    assert.equal(body.promotions[1].imageUrl, "/images/promo.webp");
+  });
+});
+
