@@ -18,8 +18,8 @@ function validatePromotion(input) {
   const linkUrl = String(input?.linkUrl || "").trim();
   const placement = String(input?.placement || "dashboard").trim();
   const order = Number(input?.order ?? 0);
-  if (!title || title.length > 100 || label.length > 60 || description.length > 500
-    || action.length > 60 || !PLACEMENTS.has(placement)
+  if (!title || title.length > 75 || label.length > 35 || description.length > 180
+    || action.length > 28 || !PLACEMENTS.has(placement)
     || !Number.isInteger(order) || order < 0 || order > 100000
     || typeof input?.active !== "boolean"
     || (imageUrl && !safePublicUrl(imageUrl)) || (linkUrl && !safePublicUrl(linkUrl))) {
