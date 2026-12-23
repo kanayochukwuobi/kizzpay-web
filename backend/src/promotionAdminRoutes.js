@@ -40,6 +40,7 @@ export function createPromotionAdminRouter({ getDb, requireFirebaseAuth, require
       const promotion = validatePromotion(req.body);
       const timestamp = new Date().toISOString();
       const ref = await getDb().collection("promotions").add({ ...promotion, createdAt: timestamp, updatedAt: timestamp });
+      req.adminAuditResourceId = ref.id;
       return res.set("Cache-Control", "no-store").status(201).json({ id: ref.id, promotion });
     } catch (error) {
       const status = Number.isInteger(error?.status) ? error.status : 500;
