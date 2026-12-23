@@ -50,7 +50,8 @@ function safeUnifiedTransaction(record) {
     direction: walletEntry.direction,
     amountMinor: walletEntry.amountMinor,
     createdAt: transaction.createdAt,
-    status: "posted",
+    // A posted ledger entry is a successful customer-facing transaction.
+    status: "successful",
   };
 }
 
