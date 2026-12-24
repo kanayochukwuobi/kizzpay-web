@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import Script from "next/script";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, CheckCircle2, Clock3, LockKeyhole, ShieldCheck, Wallet, Zap } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
@@ -13,6 +14,7 @@ export default function FundWalletPage() {
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [reference, setReference] = useState("");
   const [busy, setBusy] = useState(false);
+  const [paystackReady, setPaystackReady] = useState(false);
   const [status, setStatus] = useState<"info" | "success" | "warning" | "error">("info");
   const [message, setMessage] = useState("");
   const [balance, setBalance] = useState<number | null>(null);
@@ -136,12 +138,15 @@ export default function FundWalletPage() {
 
   async function startCheckout() {
     if (!user || busy || initializeLock.current) return;
-    initializeLock.current = true;
     const clean = amount.replaceAll(",", "").trim();
     const numeric = Number(clean);
     if (!Number.isFinite(numeric) || numeric < 100 || !/^\d+(?:\.\d{1,2})?$/.test(clean)) {
       setStatus("error"); setMessage("Enter a valid amount of at least ₦100.00, with no more than two decimal places."); return;
     }
+    if (!paystackReady || typeof window === "undefined" || !("Paystack" in window)) {
+      setStatus("error"); setMessage("Secure checkout is still loading. Please try again in a moment."); return;
+    }
+    initializeLock.current = true;
     setBusy(true); setStatus("info"); setMessage("Preparing secure checkout...");
     try {
       const token = await user.getIdToken();
@@ -153,21 +158,24 @@ export default function FundWalletPage() {
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Unable to start funding.");
-      if (typeof result.authorizationUrl !== "string") throw new Error("Paystack did not return a checkout link.");
-      const url = new URL(result.authorizationUrl);
-      if (url.protocol !== "https:" || url.hostname !== "checkout.paystack.com" || url.username || url.password) throw new Error("The checkout link did not pass KizzPay's security check.");
+      if (typeof result.accessCode !== "string" || !result.accessCode.trim()) throw new Error("Paystack did not return a secure checkout session.");
       if (typeof result.reference !== "string" || !/^kizzpay_[a-f0-9]{32}$/.test(result.reference)) throw new Error("The server returned an invalid payment reference.");
       setReference(result.reference);
       try { sessionStorage.setItem("kizzpay_pending_funding_reference", result.reference); } catch {}
-      setMessage("Redirecting to secure checkout...");
-      window.location.assign(url.toString());
+      const PaystackConstructor = (window as Window & { Paystack?: new () => { resumeTransaction: (accessCode: string) => void } }).Paystack;
+      if (!PaystackConstructor) throw new Error("Secure checkout could not be opened. Please refresh and try again.");
+      const popup = new PaystackConstructor();
+      setMessage("KizzPay secure checkout is opening. Complete payment in the secure payment window.");
+      popup.resumeTransaction(result.accessCode.trim());
     } catch (error) {
       setStatus("error"); setMessage(error instanceof Error ? error.message : "Unable to start funding.");
     } finally { initializeLock.current = false; setBusy(false); }
   }
 
   if (loading || !user) return <main className="kp-loading"><div className="kp-loading-mark">K</div><span>Loading your KizzPay account...</span></main>;
-  return <main className="kp-dashboard kp-wallet-flow-page kp-fund-page" data-theme={theme}>
+  return <>
+    <Script src="https://js.paystack.co/v2/inline.js" strategy="afterInteractive" onReady={() => setPaystackReady(true)} />
+    <main className="kp-dashboard kp-wallet-flow-page kp-fund-page" data-theme={theme}>
     <div className="kp-wallet-flow-inner">
       <header className="kp-wallet-page-header kp-fund-page-header">
         <Link href="/dashboard" className="kp-wallet-flow-back" aria-label="Back to dashboard"><ArrowLeft size={23} /></Link>
@@ -217,7 +225,7 @@ export default function FundWalletPage() {
                 {suggestedAmounts.map(value => <button type="button" key={value} className={amount === value ? "active" : ""} onClick={() => { setAmount(Number(value).toLocaleString("en-NG")); setMessage(""); }} disabled={busy}>₦{Number(value).toLocaleString("en-NG")}</button>)}
               </div>
               <div className="kp-fund-checkout-summary"><span>You'll be adding</span><b>₦{Number(amount.replaceAll(",", "") || 0).toLocaleString("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b></div>
-              <button type="button" onClick={startCheckout} disabled={busy} className="kp-fund-submit">{busy ? "Preparing secure checkout..." : "Continue to payment"} <ArrowRight size={17}/></button>
+              <button type="button" onClick={startCheckout} disabled={busy || !paystackReady} className="kp-fund-submit">{busy ? "Preparing secure checkout..." : !paystackReady ? "Loading secure checkout..." : "Continue to payment"} <ArrowRight size={17}/></button>
             </> : <div className="kp-fund-result kp-fund-result-pending">
               <span className="kp-fund-result-icon"><Clock3 size={25}/></span>
               <h3>Payment awaiting confirmation</h3>
@@ -238,5 +246,6 @@ export default function FundWalletPage() {
         {promotion.linkUrl && <a href={promotion.linkUrl} target="_blank" rel="noopener noreferrer">{promotion.action || "Explore"} <ArrowRight size={13}/></a>}
       </section>}
     </div>
-  </main>;
+    </main>
+  </>;
 }
