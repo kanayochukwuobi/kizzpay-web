@@ -28,5 +28,17 @@ export function createConfiguredPaymentProvider({
     throw new Error("Paystack Test Mode requires a valid sk_test_ or rk_test_ API key.");
   }
 
-  return createPaystackTestProvider({ secretKey, fetchImpl });
+  let callbackUrl;
+  try {
+    const frontend = new URL(String(env.FRONTEND_URL || ""));
+    // Paystack must be able to reach a public HTTPS callback. Localhost is
+    // deliberately omitted during local development.
+    if (frontend.protocol === "https:" && frontend.hostname !== "localhost") {
+      callbackUrl = new URL("/dashboard/fund-wallet", frontend.origin).toString();
+    }
+  } catch {
+    callbackUrl = undefined;
+  }
+
+  return createPaystackTestProvider({ secretKey, callbackUrl, fetchImpl });
 }
