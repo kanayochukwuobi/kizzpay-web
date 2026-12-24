@@ -244,3 +244,22 @@
  .kp-transaction-detail-rows>div{gap:12px;padding:13px 0}
  .kp-transaction-detail-rows>div>span,.kp-transaction-detail-rows>div>b{font-size:11px}
 }
+
+
+/* Calm transaction-detail loading state; preserves the final page structure. */
+.kp-transaction-loading-page .kp-general-history-header{margin-bottom:28px}
+.kp-transaction-skeleton{min-height:430px;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;padding-top:38px}
+.kp-skeleton-circle,.kp-skeleton-line,.kp-skeleton-pill,.kp-skeleton-rows span{display:block;position:relative;overflow:hidden;background:color-mix(in srgb,var(--history-muted) 15%,var(--history-panel-raised))}
+.kp-skeleton-circle::after,.kp-skeleton-line::after,.kp-skeleton-pill::after,.kp-skeleton-rows span::after{content:"";position:absolute;inset:0;transform:translateX(-100%);background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--history-text) 8%,transparent),transparent);animation:kp-transaction-shimmer 1.45s ease-in-out infinite}
+.kp-skeleton-circle{width:58px;height:58px;border-radius:18px;margin:0 auto 22px}
+.kp-skeleton-line{height:13px;border-radius:20px}
+.kp-skeleton-line.title{width:min(210px,65%);margin-bottom:19px}
+.kp-skeleton-line.amount{width:min(245px,72%);height:31px;margin-bottom:17px}
+.kp-skeleton-pill{width:104px;height:28px;border-radius:30px;margin-bottom:31px}
+.kp-skeleton-rows{width:100%;display:grid;gap:0;border-top:1px solid var(--history-line)}
+.kp-skeleton-rows span{height:13px;margin:17px 0;border-radius:8px}
+.kp-skeleton-rows span:nth-child(odd){width:100%}
+.kp-skeleton-rows span:nth-child(even){width:74%;justify-self:end}
+@keyframes kp-transaction-shimmer{100%{transform:translateX(100%)}}
+@media(prefers-reduced-motion:reduce){.kp-skeleton-circle::after,.kp-skeleton-line::after,.kp-skeleton-pill::after,.kp-skeleton-rows span::after{animation:none}}
+@media(max-width:600px){.kp-transaction-loading-page .kp-general-history-header{margin-bottom:19px}.kp-transaction-skeleton{min-height:390px;padding:29px 19px}}
