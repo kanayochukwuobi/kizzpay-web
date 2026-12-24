@@ -44,7 +44,7 @@ const monthName = (key: string) => {
   const year = Number(match[1]);
   const month = Number(match[2]);
   if (!Number.isInteger(year) || month < 1 || month > 12) return "Date unavailable";
-  return new Intl.DateTimeFormat("en-NG", { month: "short", year: "numeric" }).format(new Date(year, month - 1, 1));
+  return new Intl.DateTimeFormat("en-NG", { month: "long", year: "numeric" }).format(new Date(year, month - 1, 1));
 };
 const dateLabel = (value: string) => {
   const date = parseTransactionDate(value);
@@ -65,7 +65,7 @@ function HistoryDropdown({ label, value, options, onChange }: { label: string; v
         <button type="button" className="kp-history-dropdown-dismiss" aria-label={`Close ${label} options`} onClick={() => setOpen(false)} />
         <div className="kp-history-dropdown-menu" role="listbox" aria-label={label}>
           {options.map((option) => <button type="button" role="option" aria-selected={value === option.value} key={option.value} className={value === option.value ? "selected" : ""} onClick={() => { onChange(option.value); setOpen(false); }}>
-            <span>{option.label}</span>{value === option.value && <CheckCircle2 size={15} />}
+            <span>{option.label}</span>
           </button>)}
         </div>
       </>}
