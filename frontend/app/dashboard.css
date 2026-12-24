@@ -4127,3 +4127,26 @@
 /* Keep the original strip width and layout; center its contents vertically only. */
 .kp-latest-transaction,.kp-latest-transaction-mobile{align-items:center}
 .kp-latest-transaction-icon{align-self:center;margin-top:0}
+
+
+/* Separate the activity strip from the wallet card; preserve its full-width row layout. */
+.kp-latest-transaction-desktop{
+  margin-top:8px!important;
+  padding-top:9px!important;
+  padding-bottom:9px!important;
+  min-height:58px!important;
+  align-items:center!important;
+}
+@media(max-width:760px){
+  .kp-latest-transaction-mobile{
+    margin-top:8px!important;
+    padding-top:8px!important;
+    padding-bottom:8px!important;
+    min-height:52px!important;
+    align-items:center!important;
+  }
+  .kp-latest-transaction-mobile .kp-latest-transaction-icon{
+    align-self:center!important;
+    margin-top:0!important;
+  }
+}
