@@ -240,7 +240,7 @@ export default function TransactionHistoryPage() {
         <div className="kp-history-divider" />
         {busy ? <div className="kp-history-state"><ReceiptText size={27} /><p>Loading transactions...</p></div>
           : error ? <div className="kp-history-state"><p>{error}</p><button onClick={() => window.location.reload()}>Try again</button></div>
-          : filtered.length === 0 ? <div className="kp-history-state"><ReceiptText size={30} /><h2>No transactions found</h2><p>Transactions matching this month and filters will appear here.</p></div>
+          : filtered.length === 0 ? <div className="kp-history-state"><ReceiptText size={30} /><h2>No transactions found</h2></div>
           : <div className="kp-history-list">{filtered.map((item) => (
             <Link className="kp-history-item" href={`/dashboard/history/${encodeURIComponent(item.id)}`} key={item.id}>
               <span className={`kp-history-icon ${item.type.toLowerCase().includes("interest") || item.type.toLowerCase().includes("bonus") ? "special" : ""} ${item.direction}`}>{iconFor(item)}</span>
