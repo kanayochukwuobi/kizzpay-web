@@ -32,7 +32,7 @@ test("paystack_test creates the Test Mode adapter with a test key", () => {
   assert.equal(typeof provider.verify, "function");
 });
 
-test("public HTTPS frontend configures a wallet callback while localhost does not", async () => {
+test("public HTTPS and local loopback frontends configure wallet callbacks", async () => {
   let callback;
   const publicProvider = createConfiguredPaymentProvider({
     env: {
@@ -41,7 +41,11 @@ test("public HTTPS frontend configures a wallet callback while localhost does no
       FRONTEND_URL: "https://app.example.com",
     },
     fetchImpl: async (_url, options) => {
-      callback = JSON.parse(options.body).callback_url;
+      const payload = JSON.parse(options.body);
+      callback = payload.callback_url;
+      if (callback === "http://localhost:3000/dashboard/fund-wallet") {
+        assert.equal(payload.metadata.cancel_action, "http://localhost:3000/dashboard/fund-wallet?cancelled=1&reference=kizzpay_0123456789abcdef0123456789abcdef");
+      }
       return { ok: true, status: 200, async json() { return { status: true, data: { reference: "kizzpay_0123456789abcdef0123456789abcdef", authorization_url: "https://checkout.paystack.com/test" } }; } };
     },
   });
@@ -56,9 +60,19 @@ test("public HTTPS frontend configures a wallet callback while localhost does no
 
   const localProvider = createConfiguredPaymentProvider({
     env: { PAYMENT_PROVIDER: "paystack_test", PAYSTACK_SECRET_KEY: validTestKey, FRONTEND_URL: "http://localhost:3000" },
-    fetchImpl: async () => { throw new Error("Not called"); },
+    fetchImpl: async (_url, options) => {
+      callback = JSON.parse(options.body).callback_url;
+      return { ok: true, status: 200, async json() { return { status: true, data: { reference: "kizzpay_0123456789abcdef0123456789abcdef", authorization_url: "https://checkout.paystack.com/test" } }; } };
+    },
   });
-  assert.equal(typeof localProvider.initialize, "function");
+  await localProvider.initialize({
+    reference: "kizzpay_0123456789abcdef0123456789abcdef",
+    amountMinor: 10000,
+    currency: "NGN",
+    customerUid: "customer-a",
+    customerEmail: "customer@example.com",
+  });
+  assert.equal(callback, "http://localhost:3000/dashboard/fund-wallet");
 });
 
 test("paystack_test accepts a restricted Test Mode API key", () => {
