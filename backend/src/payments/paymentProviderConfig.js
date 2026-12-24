@@ -31,9 +31,11 @@ export function createConfiguredPaymentProvider({
   let callbackUrl;
   try {
     const frontend = new URL(String(env.FRONTEND_URL || ""));
-    // Paystack must be able to reach a public HTTPS callback. Localhost is
-    // deliberately omitted during local development.
-    if (frontend.protocol === "https:" && frontend.hostname !== "localhost") {
+    const isLoopback = ["localhost", "127.0.0.1", "[::1]"].includes(frontend.hostname);
+    // Paystack redirects the customer's browser, so a loopback callback is
+    // valid for local testing even though Paystack cannot call localhost as a webhook.
+    if ((frontend.protocol === "https:" && !isLoopback)
+      || (frontend.protocol === "http:" && isLoopback)) {
       callbackUrl = new URL("/dashboard/fund-wallet", frontend.origin).toString();
     }
   } catch {
