@@ -4047,3 +4047,13 @@
 .kp-fund-page .kp-fund-test-note{margin-top:12px}
 .kp-fund-page .kp-fund-amount-input-wrap input{font-variant-numeric:tabular-nums}
 @media(max-width:650px){.kp-fund-page .kp-fund-form-panel{min-height:0}.kp-fund-page .kp-fund-form-heading{margin-bottom:25px}.kp-fund-page .kp-fund-security-note{margin-top:28px}}
+
+
+/* Compact, admin-managed promotion on Fund Wallet. */
+.kp-fund-promotion{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;margin-top:23px;padding:14px 15px;border:1px solid color-mix(in srgb,var(--kp-accent) 20%,var(--kp-border));border-radius:12px;background:linear-gradient(105deg,color-mix(in srgb,var(--kp-accent) 8%,var(--kp-surface)),var(--kp-surface-2))}
+.kp-fund-promotion>span{padding:6px 8px;border-radius:6px;background:var(--kp-soft);color:var(--kp-accent);font-size:8px;font-weight:850;letter-spacing:.7px;white-space:nowrap}
+.kp-fund-promotion>div{min-width:0}
+.kp-fund-promotion b{display:block;color:var(--kp-text);font-size:11px;font-weight:850}
+.kp-fund-promotion p{margin:3px 0 0;color:var(--kp-muted);font-size:9px;line-height:1.4}
+.kp-fund-promotion a{display:inline-flex;align-items:center;gap:5px;color:var(--kp-accent);font-size:10px;font-weight:800;text-decoration:none;white-space:nowrap}
+@media(max-width:650px){.kp-fund-promotion{grid-template-columns:auto minmax(0,1fr);gap:9px;padding:12px}.kp-fund-promotion>span{grid-column:1/-1;justify-self:start}.kp-fund-promotion a{grid-column:2;justify-self:start}}
