@@ -47,6 +47,20 @@ test("customer promotion page filters placement and active status with bounded s
   });
 });
 
+test("customer promotion page accepts the Fund Wallet placement", async () => {
+  let query;
+  await withApi({ readCollectionPage: async (...args) => {
+    query = args;
+    return { documents: [{ id: "fund-banner", data: { title: "Offer", active: true, placement: "fund_wallet", order: 1 } }], hasMore: false, nextCursor: null };
+  } }, async (base) => {
+    const response = await fetch(base + "/api/promotions/page?placement=fund_wallet");
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.promotions[0].id, "fund-banner");
+    assert.deepEqual(query[1].filters, [["active", "==", true], ["placement", "in", ["fund_wallet"]]]);
+  });
+});
+
 test("customer promotion cursor is signed and placement-bound", async () => {
   await withApi({ readCollectionPage: async () => ({ documents: [], hasMore: true, nextCursor: [2, "Offer", "p1"] }) }, async (base) => {
     const first = await fetch(base + "/api/promotions/page?placement=games");
