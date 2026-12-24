@@ -21,6 +21,36 @@ function validateTransactionRecord(record) {
   }
 }
 
+function paymentConflict(message = "The payment has already been resolved.") {
+  const error = new Error(message);
+  error.code = "PAYMENT_STATE_CONFLICT";
+  return error;
+}
+
+function validateSettlement(record, options) {
+  if (options === undefined || options === null) return null;
+  const { paymentReference, paymentOwnerUid } = options;
+  if (typeof paymentReference !== "string" || !/^kizzpay_[a-f0-9]{32}$/.test(paymentReference)
+    || typeof paymentOwnerUid !== "string" || !paymentOwnerUid.trim()) {
+    throw new TypeError("Valid payment settlement ownership details are required.");
+  }
+  if (record.transactionType !== "wallet_funding"
+    || record.ownerUid !== paymentOwnerUid.trim()
+    || record.idempotencyKey !== `payment:${paymentReference}`
+    || record.currency !== "NGN") {
+    throw paymentConflict("The ledger transaction does not match its payment.");
+  }
+  const walletCredits = record.entries.filter((entry) =>
+    entry.accountKind === "wallet" && entry.direction === "credit");
+  const amountMinor = walletCredits.reduce((sum, entry) => sum + entry.amountMinor, 0);
+  if (walletCredits.length !== 1 || walletCredits[0].walletType !== "spend"
+    || walletCredits[0].currency !== "NGN" || walletCredits[0].ownerUid !== paymentOwnerUid.trim()
+    || walletCredits[0].accountId !== "spend_NGN" || !Number.isSafeInteger(amountMinor) || amountMinor <= 0) {
+    throw paymentConflict("The wallet credit does not match the payment.");
+  }
+  return { paymentReference, paymentOwnerUid: paymentOwnerUid.trim(), amountMinor };
+}
+
 export function buildLedgerDocumentId(ownerUid, idempotencyKey) {
   if (typeof ownerUid !== "string" || !ownerUid.trim()) {
     throw new TypeError("A valid ledger owner is required.");
@@ -32,11 +62,9 @@ export function buildLedgerDocumentId(ownerUid, idempotencyKey) {
 }
 
 /**
- * Creates a Firestore-backed append-only ledger writer.
- *
- * The caller must pass a transaction produced by createLedgerTransaction().
- * Firestore Admin SDK access bypasses client security rules; only trusted
- * backend code should receive this store.
+ * Trusted backend-only Firestore ledger writer.
+ * When settlement details are supplied, payment state, journal, and wallet
+ * balance are committed in one Firestore transaction.
  */
 export function createFirestoreLedgerStore({ db, serverTimestamp }) {
   if (!db || typeof db.runTransaction !== "function" || typeof db.collection !== "function") {
@@ -47,27 +75,25 @@ export function createFirestoreLedgerStore({ db, serverTimestamp }) {
   }
 
   return Object.freeze({
-    async post(transactionRecord) {
+    async post(transactionRecord, settlementOptions) {
       validateTransactionRecord(transactionRecord);
       const validatedRecord = createLedgerTransaction(transactionRecord);
-
-      const ledgerId = buildLedgerDocumentId(
-        validatedRecord.ownerUid,
-        validatedRecord.idempotencyKey,
-      );
+      const settlement = validateSettlement(validatedRecord, settlementOptions);
+      const ledgerId = buildLedgerDocumentId(validatedRecord.ownerUid, validatedRecord.idempotencyKey);
       const fingerprint = hash(JSON.stringify(validatedRecord));
       const ledgerRef = db.collection("walletLedger").doc(ledgerId);
       const ownerUid = validatedRecord.ownerUid;
       const migrationRef = db.collection("walletBalanceMigrations")
         .doc(buildWalletBalanceMigrationDocumentId(ownerUid));
+      const paymentRef = settlement
+        ? db.collection("walletPayments").doc(hash(settlement.paymentReference))
+        : null;
       const deltas = new Map();
       for (const entry of validatedRecord.entries) {
         if (entry.accountKind !== "wallet") continue;
-        const key = `${entry.walletType}: ${entry.currency}`;
+        const key = `${entry.walletType}:${entry.currency}`;
         const current = deltas.get(key) || {
-          walletType: entry.walletType,
-          currency: entry.currency,
-          deltaMinor: 0,
+          walletType: entry.walletType, currency: entry.currency, deltaMinor: 0,
         };
         current.deltaMinor += entry.direction === "credit" ? entry.amountMinor : -entry.amountMinor;
         if (!Number.isSafeInteger(current.deltaMinor)) {
@@ -83,14 +109,31 @@ export function createFirestoreLedgerStore({ db, serverTimestamp }) {
       }));
 
       return db.runTransaction(async (firestoreTransaction) => {
+        // Firestore requires every read to happen before the first write.
+        const paymentSnapshot = paymentRef ? await firestoreTransaction.get(paymentRef) : null;
         const existingSnapshot = await firestoreTransaction.get(ledgerRef);
         const migrationSnapshot = await firestoreTransaction.get(migrationRef);
         const balanceSnapshots = [];
         for (const item of balanceRefs) {
-          balanceSnapshots.push({
-            ...item,
-            snapshot: await firestoreTransaction.get(item.ref),
-          });
+          balanceSnapshots.push({ ...item, snapshot: await firestoreTransaction.get(item.ref) });
+        }
+
+        if (settlement) {
+          if (!paymentSnapshot?.exists) throw paymentConflict("The payment record was not found.");
+          const payment = paymentSnapshot.data();
+          if (payment.ownerUid !== settlement.paymentOwnerUid
+            || payment.amountMinor !== settlement.amountMinor || payment.currency !== "NGN"
+            || payment.reference !== settlement.paymentReference) {
+            throw paymentConflict("The payment record does not match this wallet credit.");
+          }
+          if (payment.status === "credited") {
+            if (payment.ledgerId !== ledgerId || !existingSnapshot.exists
+              || existingSnapshot.data().fingerprint !== fingerprint) {
+              throw paymentConflict("The payment is linked to a different ledger transaction.");
+            }
+          } else if (payment.status !== "pending") {
+            throw paymentConflict();
+          }
         }
 
         if (existingSnapshot.exists) {
@@ -100,11 +143,13 @@ export function createFirestoreLedgerStore({ db, serverTimestamp }) {
             error.code = "LEDGER_IDEMPOTENCY_CONFLICT";
             throw error;
           }
-
+          if (settlement && paymentSnapshot.data().status === "pending") {
+            firestoreTransaction.update(paymentRef, {
+              status: "credited", ledgerId, creditedAt: serverTimestamp(), updatedAt: serverTimestamp(),
+            });
+          }
           return Object.freeze({
-            status: "already_posted",
-            ledgerId,
-            transaction: existing.transaction,
+            status: "already_posted", ledgerId, transaction: existing.transaction,
           });
         }
 
@@ -142,26 +187,21 @@ export function createFirestoreLedgerStore({ db, serverTimestamp }) {
           ...validatedRecord,
           entries: validatedRecord.entries.map((entry) => ({ ...entry })),
         };
-
         firestoreTransaction.create(ledgerRef, {
-          ownerUid: validatedRecord.ownerUid,
-          idempotencyKey: validatedRecord.idempotencyKey,
-          fingerprint,
-          transaction: storedRecord,
-          postedAt: serverTimestamp(),
+          ownerUid, idempotencyKey: validatedRecord.idempotencyKey,
+          fingerprint, transaction: storedRecord, postedAt: serverTimestamp(),
         });
         for (const item of nextBalances) {
           firestoreTransaction.update(item.ref, {
-            balanceMinor: item.balanceMinor,
-            updatedAt: serverTimestamp(),
+            balanceMinor: item.balanceMinor, updatedAt: serverTimestamp(),
           });
         }
-
-        return Object.freeze({
-          status: "posted",
-          ledgerId,
-          transaction: storedRecord,
-        });
+        if (settlement) {
+          firestoreTransaction.update(paymentRef, {
+            status: "credited", ledgerId, creditedAt: serverTimestamp(), updatedAt: serverTimestamp(),
+          });
+        }
+        return Object.freeze({ status: "posted", ledgerId, transaction: storedRecord });
       });
     },
   });
