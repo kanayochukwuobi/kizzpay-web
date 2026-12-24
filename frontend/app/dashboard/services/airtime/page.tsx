@@ -189,7 +189,6 @@ export default function AirtimeRechargePage() {
           <div className="kp-airtime-hero-copy">
             <span className="kp-airtime-eyebrow">PAYMENTS &amp; CONNECTIVITY</span>
             <h1>Airtime recharge</h1>
-            <p>Top up a mobile line in a few simple steps.</p>
           </div>
           <div className="kp-airtime-hero-art" aria-hidden="true">
             <span className="kp-airtime-orbit" />
@@ -198,7 +197,7 @@ export default function AirtimeRechargePage() {
         </section>
 
         <div className="kp-airtime-page-intro">
-          <div><span>QUICK &amp; SIMPLE</span><h2>Recharge a phone</h2><p>Select a network, enter the recipient’s number and choose an amount.</p></div>
+          <div><h2>Recharge a phone</h2></div>
           <Link href="/dashboard/services">Browse services <ArrowRight size={15} /></Link>
         </div>
 
@@ -228,7 +227,7 @@ export default function AirtimeRechargePage() {
             <section className="kp-airtime-card kp-airtime-details-card">
               <div className="kp-airtime-section-heading">
                 <span className="kp-airtime-section-icon"><ReceiptText size={27} /></span>
-                <div><h2>Recharge Details</h2><p>Enter recipient and amount</p></div>
+                <div><h2>Recharge Details</h2></div>
               </div>
               <label className="kp-airtime-field">
                 <span className="kp-airtime-field-icon"><Smartphone size={25} /></span>
@@ -250,7 +249,7 @@ export default function AirtimeRechargePage() {
               <div className="kp-airtime-amounts" aria-label="Suggested amounts">
                 {quickAmounts.map((value) => <button type="button" key={value} className={Number(amount) === value ? "selected" : ""} onClick={() => setAmount(String(value))}>₦{value.toLocaleString("en-NG")}</button>)}
               </div>
-              {formattedAmount && <p className="kp-airtime-amount-preview">Selected amount: <strong>{formattedAmount}</strong></p>}
+              
             </section>
           </div>
 
