@@ -112,12 +112,24 @@ test("Paystack initialization rejects HTTPS URLs outside the official checkout h
       fetchImpl: async () => jsonResponse({
         reference: payment.reference,
         authorization_url: authorizationUrl,
+        access_code: "test-access-code",
       }),
     });
     await assert.rejects(provider.initialize(payment), {
       code: "PAYMENT_PROVIDER_UNAVAILABLE",
     });
   }
+});
+
+test("Paystack initialization rejects a missing popup access code", async () => {
+  const provider = createPaystackTestProvider({
+    secretKey: "sk_test_example123",
+    fetchImpl: async () => jsonResponse({
+      reference: payment.reference,
+      authorization_url: "https://checkout.paystack.com/test-access",
+    }),
+  });
+  await assert.rejects(provider.initialize(payment), { code: "PAYMENT_PROVIDER_UNAVAILABLE" });
 });
 
 test("Paystack Test Mode initialization rejects missing customer email", async () => {
