@@ -56,6 +56,8 @@ export default function FundWalletPage() {
       const callbackReference = params.get("reference") || params.get("trxref");
       const callbackCancelled = params.get("cancelled") === "1";
       const saved = sessionStorage.getItem("kizzpay_pending_funding_reference");
+      const savedAmount = sessionStorage.getItem("kizzpay_pending_funding_amount");
+      if (savedAmount && /^\\d+(?:\\.\\d{1,2})?$/.test(savedAmount)) setAmount(savedAmount);
       const candidate = callbackReference && /^kizzpay_[a-f0-9]{32}$/.test(callbackReference)
         ? callbackReference : saved;
       const savedClosedReference = sessionStorage.getItem("kizzpay_funding_checkout_closed_reference");
@@ -116,6 +118,22 @@ export default function FundWalletPage() {
         } catch {
           setMessage("Payment was verified and credited. The latest balance could not be loaded; return to your dashboard or refresh to see it.");
         }
+      } else if (["failed", "abandoned", "cancelled", "initialization_failed"].includes(result.status)) {
+        try {
+          sessionStorage.removeItem("kizzpay_pending_funding_reference");
+          sessionStorage.removeItem("kizzpay_pending_funding_amount");
+          sessionStorage.removeItem("kizzpay_funding_checkout_closed_reference");
+        } catch {}
+        setReference("");
+        setCheckoutClosed(false);
+        setStatus("warning");
+        const terminalMessages: Record<string, string> = {
+          failed: "Paystack reports that this payment was unsuccessful. Your wallet was not credited. You can try funding again.",
+          abandoned: "Paystack reports that this checkout was abandoned. Your wallet was not credited. You can try again.",
+          cancelled: "This payment was cancelled. Your wallet was not credited. You can start another payment.",
+          initialization_failed: "This payment could not be started. No money was credited. You can try again.",
+        };
+        setMessage(terminalMessages[result.status] || "This payment did not complete. You can try again.");
       } else {
         setStatus("warning");
         const reasons: Record<string, string> = {
@@ -238,7 +256,10 @@ export default function FundWalletPage() {
       if (typeof result.accessCode !== "string" || !result.accessCode.trim()) throw new Error("Paystack did not return a secure checkout session.");
       if (typeof result.reference !== "string" || !/^kizzpay_[a-f0-9]{32}$/.test(result.reference)) throw new Error("The server returned an invalid payment reference.");
       setReference(result.reference);
-      try { sessionStorage.setItem("kizzpay_pending_funding_reference", result.reference); } catch {}
+      try {
+        sessionStorage.setItem("kizzpay_pending_funding_reference", result.reference);
+        sessionStorage.setItem("kizzpay_pending_funding_amount", clean);
+      } catch {}
 
       // Paystack Popup can render too narrowly in phone-sized viewports.
       // Use Paystack's hosted checkout page on mobile so it gets the full screen.
@@ -351,6 +372,7 @@ export default function FundWalletPage() {
               {checkoutClosed && <button type="button" className="kp-fund-secondary-action" onClick={() => {
                 try {
                   sessionStorage.removeItem("kizzpay_pending_funding_reference");
+                  sessionStorage.removeItem("kizzpay_pending_funding_amount");
                   sessionStorage.removeItem("kizzpay_funding_checkout_closed_reference");
                 } catch {}
                 setReference("");
