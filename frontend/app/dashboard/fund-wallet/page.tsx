@@ -51,10 +51,12 @@ export default function FundWalletPage() {
     try {
       const params = new URLSearchParams(window.location.search);
       const callbackReference = params.get("reference") || params.get("trxref");
-      const wasCancelled = params.get("cancelled") === "1";
+      const callbackCancelled = params.get("cancelled") === "1";
       const saved = sessionStorage.getItem("kizzpay_pending_funding_reference");
       const candidate = callbackReference && /^kizzpay_[a-f0-9]{32}$/.test(callbackReference)
         ? callbackReference : saved;
+      const savedClosedReference = sessionStorage.getItem("kizzpay_funding_checkout_closed_reference");
+      const wasCancelled = callbackCancelled || (!!candidate && savedClosedReference === candidate);
       if (candidate && /^kizzpay_[a-f0-9]{32}$/.test(candidate)) {
         setReference(candidate);
         setCheckoutClosed(wasCancelled);
@@ -91,7 +93,10 @@ export default function FundWalletPage() {
       const result = await response.json();
       if (!response.ok && response.status !== 202) throw new Error(result.error || "Payment verification failed.");
       if (result.status === "credited") {
-        try { sessionStorage.removeItem("kizzpay_pending_funding_reference"); } catch {}
+        try {
+          sessionStorage.removeItem("kizzpay_pending_funding_reference");
+          sessionStorage.removeItem("kizzpay_funding_checkout_closed_reference");
+        } catch {}
         setReference("");
         setStatus("success");
         setMessage(result.alreadyCredited ? "This payment was already confirmed. Your KizzPay wallet is up to date." : "Payment successful. KizzPay verified it and credited your spend wallet.");
@@ -151,6 +156,15 @@ export default function FundWalletPage() {
     };
   }, [reference, checkoutClosed, checkoutActive, verifyPayment]);
 
+  useEffect(() => {
+    if (!checkoutActive || !reference) return;
+    const markCheckoutLeft = () => {
+      try { sessionStorage.setItem("kizzpay_funding_checkout_closed_reference", reference); } catch {}
+    };
+    window.addEventListener("pagehide", markCheckoutLeft);
+    return () => window.removeEventListener("pagehide", markCheckoutLeft);
+  }, [checkoutActive, reference]);
+
   async function startCheckout() {
     if (!user || busy || initializeLock.current) return;
     const clean = amount.replaceAll(",", "").trim();
@@ -186,6 +200,7 @@ export default function FundWalletPage() {
       setCheckoutActive(true);
       popup.resumeTransaction(result.accessCode.trim(), {
         onSuccess: () => {
+          try { sessionStorage.removeItem("kizzpay_funding_checkout_closed_reference"); } catch {}
           setCheckoutActive(false);
           setCheckoutClosed(false);
           setStatus("info");
@@ -193,6 +208,7 @@ export default function FundWalletPage() {
           void verifyPayment(false, result.reference);
         },
         onCancel: () => {
+          try { sessionStorage.setItem("kizzpay_funding_checkout_closed_reference", result.reference); } catch {}
           setCheckoutActive(false);
           setCheckoutClosed(true);
           setStatus("warning");
