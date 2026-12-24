@@ -172,7 +172,11 @@ export default function FundWalletPage() {
         void verifyPayment(true);
       }
     };
+    const onOnline = () => {
+      if (document.visibilityState === "visible") void verifyPayment(true);
+    };
     window.addEventListener("focus", onReturn);
+    window.addEventListener("online", onOnline);
     document.addEventListener("visibilitychange", onReturn);
     void verifyPayment(true);
     const poll = window.setInterval(() => {
@@ -186,6 +190,7 @@ export default function FundWalletPage() {
     return () => {
       window.clearInterval(poll);
       window.removeEventListener("focus", onReturn);
+      window.removeEventListener("online", onOnline);
       document.removeEventListener("visibilitychange", onReturn);
     };
   }, [reference, checkoutClosed, checkoutActive, verifyPayment]);
