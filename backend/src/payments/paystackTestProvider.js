@@ -149,9 +149,18 @@ export function createPaystackTestProvider({ secretKey, callbackUrl, fetchImpl =
       else if (metadata.kizzpay_reference !== reference) reason = "kizzpay_reference_mismatch";
       else if (data.status !== "success") reason = "transaction_not_successful";
 
+      const providerStatus = typeof data.status === "string" ? data.status.toLowerCase() : "unknown";
+      // Only terminal provider outcomes become terminal KizzPay states.
+      // Unknown/in-progress states remain pending until Paystack confirms.
+      const terminalStatus = providerStatus === "failed" ? "failed"
+        : providerStatus === "abandoned" ? "abandoned"
+          : providerStatus === "success" && reason === null ? "successful"
+            : "pending";
+
       return Object.freeze({
-        verified: reason === null,
-        status: typeof data.status === "string" ? data.status : "unknown",
+        verified: terminalStatus === "successful",
+        status: terminalStatus,
+        providerStatus,
         reason,
         reference: typeof data.reference === "string" ? data.reference : null,
         amountMinor: Number.isSafeInteger(data.amount) ? data.amount : null,
