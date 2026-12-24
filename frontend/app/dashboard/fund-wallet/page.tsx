@@ -218,7 +218,7 @@ export default function FundWalletPage() {
     if (!Number.isFinite(numeric) || numeric < 100 || !/^\d+(?:\.\d{1,2})?$/.test(clean)) {
       setStatus("error"); setMessage("Enter a valid amount of at least ₦100.00, with no more than two decimal places."); return;
     }
-    if (!paystackReady || typeof window === "undefined" || !("Paystack" in window)) {
+    if (!paystackReady || typeof window === "undefined" || !("PaystackPop" in window)) {
       setStatus("error"); setMessage("Secure checkout is still loading. Please try again in a moment."); return;
     }
     initializeLock.current = true;
@@ -239,7 +239,7 @@ export default function FundWalletPage() {
       if (typeof result.reference !== "string" || !/^kizzpay_[a-f0-9]{32}$/.test(result.reference)) throw new Error("The server returned an invalid payment reference.");
       setReference(result.reference);
       try { sessionStorage.setItem("kizzpay_pending_funding_reference", result.reference); } catch {}
-      const PaystackConstructor = (window as Window & { Paystack?: new () => { resumeTransaction: (accessCode: string, callbacks?: { onSuccess?: (transaction: { reference?: string }) => void; onCancel?: () => void; onError?: (error: { message?: string }) => void }) => void } }).Paystack;
+      const PaystackConstructor = (window as Window & { PaystackPop?: new () => { resumeTransaction: (accessCode: string, callbacks?: { onSuccess?: (transaction: { reference?: string }) => void; onCancel?: () => void; onError?: (error: { message?: string }) => void }) => void } }).PaystackPop;
       if (!PaystackConstructor) throw new Error("Secure checkout could not be opened. Please refresh and try again.");
       const popup = new PaystackConstructor();
       setMessage("KizzPay secure checkout is opening. Complete payment in the secure payment window.");
@@ -276,7 +276,7 @@ export default function FundWalletPage() {
 
   if (loading || !user) return <main className="kp-loading"><div className="kp-loading-mark">K</div><span>Loading your KizzPay account...</span></main>;
   return <>
-    <Script src="https://js.paystack.co/v2/inline.js" strategy="afterInteractive" onReady={() => setPaystackReady(true)} />
+    <Script src="https://js.paystack.co/v2/inline.js" strategy="afterInteractive" onReady={() => setPaystackReady(typeof window !== "undefined" && typeof (window as Window & { PaystackPop?: unknown }).PaystackPop === "function")} onError={() => { setPaystackReady(false); setStatus("error"); setMessage("Paystack checkout could not load. Check your connection and refresh this page."); }} />
     <main className="kp-dashboard kp-wallet-flow-page kp-fund-page" data-theme={theme}>
     <div className="kp-wallet-flow-inner">
       <header className="kp-wallet-page-header kp-fund-page-header">
