@@ -4123,3 +4123,23 @@
  .kp-wallet-flow-page:not(.kp-fund-page) .kp-wallet-flow-back svg{width:16px!important;height:16px!important}
  .kp-wallet-flow-page .kp-wallet-flow-card h1{font-size:23px!important;letter-spacing:-.45px!important}
 }
+
+
+/* Final balance-strip adjustment: less vertical height and centered transaction label. */
+.kp-latest-transaction{min-height:46px!important;padding:5px 13px!important;gap:10px!important;align-items:center!important}
+.kp-latest-transaction-icon{width:31px!important;height:31px!important;flex-basis:31px!important}
+.kp-latest-transaction-icon img{width:22px!important;height:22px!important}
+.kp-latest-transaction-copy{align-self:center!important;transform:translateY(1px)}
+.kp-latest-transaction-copy b{font-size:12px!important;line-height:1.2!important}
+.kp-latest-transaction>strong{font-size:12px!important}
+@media(max-width:650px){
+ .kp-latest-transaction-mobile{min-height:43px!important;padding:5px 9px!important;gap:8px!important}
+ .kp-latest-transaction-mobile .kp-latest-transaction-icon{width:30px!important;height:30px!important;flex-basis:30px!important}
+ .kp-latest-transaction-mobile .kp-latest-transaction-icon img{width:20px!important;height:20px!important}
+ .kp-latest-transaction-mobile .kp-latest-transaction-copy b{font-size:11px!important}
+ .kp-latest-transaction-mobile>strong{font-size:10px!important}
+ .kp-latest-transaction-mobile .kp-latest-transaction-link{font-size:9px!important}
+ .kp-fund-page .kp-fund-page-header h1{font-size:16px!important;letter-spacing:-.25px!important}
+ .kp-fund-page .kp-fund-page-header .kp-wallet-flow-back{width:32px!important;height:32px!important;min-height:32px!important}
+ .kp-fund-page .kp-fund-page-header .kp-wallet-flow-back svg{width:16px!important;height:16px!important}
+}
