@@ -46,7 +46,7 @@ function validateSettlement(record, options) {
   const clearingDebits = record.entries.filter((entry) =>
     entry.accountKind === "system" && entry.direction === "debit"
       && entry.systemAccount === "payment_clearing" && entry.currency === "NGN");
-  if (walletCredits.length !== 1 || walletCredits[0].walletType !== "spend"
+  if (record.entries.length !== 2 || walletCredits.length !== 1 || walletCredits[0].walletType !== "spend"
     || walletCredits[0].currency !== "NGN" || walletCredits[0].ownerUid !== paymentOwnerUid.trim()
     || walletCredits[0].accountId !== "spend_NGN" || !Number.isSafeInteger(amountMinor) || amountMinor <= 0
     || clearingDebits.length !== 1 || clearingDebits[0].amountMinor !== amountMinor) {
