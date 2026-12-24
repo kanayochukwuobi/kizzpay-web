@@ -87,6 +87,13 @@ export default function FundWalletPage() {
   const verifyPayment = useCallback(async (quiet = false, referenceOverride?: string) => {
     const targetReference = referenceOverride || reference;
     if (!user || !targetReference || lock.current) return;
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      if (!quiet) {
+        setStatus("warning");
+        setMessage("You're offline. Your funding request is saved. KizzPay will check it when your connection returns.");
+      }
+      return;
+    }
     lock.current = true;
     const controller = new AbortController();
     verifyController.current = controller;
@@ -184,35 +191,34 @@ export default function FundWalletPage() {
   useEffect(() => {
     if (!reference || checkoutClosed || checkoutActive) return;
     let followUpChecks = 0;
-    const onReturn = () => {
-      if (document.visibilityState === "visible" && followUpChecks < 3) {
-        followUpChecks += 1;
-        void verifyPayment(true);
+    let poll: number | undefined;
+    const runFollowUpCheck = () => {
+      // Offline time must not consume the limited verification attempts.
+      // Also avoid counting a check that the in-flight request lock will skip.
+      if (!navigator.onLine || document.visibilityState !== "visible"
+        || followUpChecks >= 3 || lock.current) {
+        if (followUpChecks >= 3 && poll !== undefined) window.clearInterval(poll);
+        return;
       }
+      followUpChecks += 1;
+      void verifyPayment(true);
+      if (followUpChecks >= 3 && poll !== undefined) window.clearInterval(poll);
     };
-    const onOnline = () => {
-      if (document.visibilityState === "visible" && followUpChecks < 3) {
-        followUpChecks += 1;
-        void verifyPayment(true);
-      }
-    };
-    window.addEventListener("focus", onReturn);
-    window.addEventListener("online", onOnline);
-    document.addEventListener("visibilitychange", onReturn);
-    void verifyPayment(true);
-    const poll = window.setInterval(() => {
-      if (document.visibilityState === "visible" && followUpChecks < 3) {
-        followUpChecks += 1;
-        void verifyPayment(true);
-      } else if (followUpChecks >= 3) {
-        window.clearInterval(poll);
-      }
-    }, 5_000);
+    window.addEventListener("focus", runFollowUpCheck);
+    window.addEventListener("online", runFollowUpCheck);
+    document.addEventListener("visibilitychange", runFollowUpCheck);
+    if (navigator.onLine) {
+      void verifyPayment(true);
+    } else {
+      setStatus("warning");
+      setMessage("You're offline. Your funding request is saved. KizzPay will check it when your connection returns.");
+    }
+    poll = window.setInterval(runFollowUpCheck, 5_000);
     return () => {
       window.clearInterval(poll);
-      window.removeEventListener("focus", onReturn);
-      window.removeEventListener("online", onOnline);
-      document.removeEventListener("visibilitychange", onReturn);
+      window.removeEventListener("focus", runFollowUpCheck);
+      window.removeEventListener("online", runFollowUpCheck);
+      document.removeEventListener("visibilitychange", runFollowUpCheck);
     };
   }, [reference, checkoutClosed, checkoutActive, verifyPayment]);
 
