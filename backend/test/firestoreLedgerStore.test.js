@@ -1,4 +1,5 @@
 import test from "node:test";
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { createFirestoreLedgerStore, buildLedgerDocumentId } from "../src/wallet/firestoreLedgerStore.js";
 import { createLedgerTransaction } from "../src/wallet/ledgerModel.js";
@@ -33,7 +34,7 @@ function makeTransaction(overrides = {}) {
   });
 }
 
-function makeFakeFirestore({ migrated = true, balanceMinor = 50000 } = {}) {
+function makeFakeFirestore({ migrated = true, balanceMinor = 50000, paymentRecord = null } = {}) {
   const documents = new Map();
   if (migrated) {
     documents.set(`walletBalanceMigrations/${buildWalletBalanceMigrationDocumentId("customer-1")}`, {
@@ -54,6 +55,10 @@ function makeFakeFirestore({ migrated = true, balanceMinor = 50000 } = {}) {
         balanceMinor: initialBalance,
       });
     }
+  }
+  if (paymentRecord) {
+    const paymentId = createHash("sha256").update(paymentRecord.reference).digest("hex");
+    documents.set(`walletPayments/${paymentId}`, { ...paymentRecord });
   }
   const db = {
     collection(name) {
@@ -271,4 +276,93 @@ test("rejects invalid Firestore dependencies and unvalidated records", async () 
 
   const store = createFirestoreLedgerStore({ db, serverTimestamp: () => "SERVER_TIMESTAMP" });
   await assert.rejects(() => store.post({}), /validated ledger transaction/);
+});
+
+function makeFundingTransaction(reference, amountMinor = 100000) {
+  return createLedgerTransaction({
+    ownerUid: "customer-1",
+    transactionType: "wallet_funding",
+    idempotencyKey: `payment:${reference}`,
+    currency: "NGN",
+    createdAt: "2026-12-24T10:00:00.000Z",
+    entries: [
+      {
+        accountKind: "wallet", accountId: "spend_NGN", ownerUid: "customer-1",
+        walletType: "spend", currency: "NGN", direction: "credit", amountMinor,
+      },
+      {
+        accountKind: "system", systemAccount: "payment_clearing",
+        currency: "NGN", direction: "debit", amountMinor,
+      },
+    ],
+  });
+}
+
+test("payment settlement commits the ledger, wallet balance, and payment status together", async () => {
+  const reference = `kizzpay_${"a".repeat(32)}`;
+  const { db, documents } = makeFakeFirestore({
+    balanceMinor: 5000,
+    paymentRecord: { reference, ownerUid: "customer-1", amountMinor: 100000, currency: "NGN", status: "pending" },
+  });
+  const store = createFirestoreLedgerStore({ db, serverTimestamp: () => "SERVER_TIMESTAMP" });
+  const result = await store.post(makeFundingTransaction(reference), {
+    paymentReference: reference, paymentOwnerUid: "customer-1",
+  });
+  const paymentId = createHash("sha256").update(reference).digest("hex");
+  const payment = documents.get(`walletPayments/${paymentId}`);
+  const balance = documents.get(`walletAccounts/${buildWalletBalanceDocumentId("customer-1", "spend", "NGN")}`);
+  assert.equal(result.status, "posted");
+  assert.equal(payment.status, "credited");
+  assert.equal(payment.ledgerId, result.ledgerId);
+  assert.equal(payment.creditedAt, "SERVER_TIMESTAMP");
+  assert.equal(balance.balanceMinor, 105000);
+  assert.equal(documents.get(`walletLedger/${result.ledgerId}`).fingerprint.length, 64);
+});
+
+test("a terminal payment cannot be credited and leaves ledger and balance unchanged", async () => {
+  const reference = `kizzpay_${"b".repeat(32)}`;
+  const { db, documents } = makeFakeFirestore({
+    balanceMinor: 5000,
+    paymentRecord: { reference, ownerUid: "customer-1", amountMinor: 100000, currency: "NGN", status: "failed" },
+  });
+  const store = createFirestoreLedgerStore({ db, serverTimestamp: () => "SERVER_TIMESTAMP" });
+  await assert.rejects(
+    () => store.post(makeFundingTransaction(reference), { paymentReference: reference, paymentOwnerUid: "customer-1" }),
+    (error) => error.code === "PAYMENT_STATE_CONFLICT",
+  );
+  assert.equal(documents.get(`walletAccounts/${buildWalletBalanceDocumentId("customer-1", "spend", "NGN")}`).balanceMinor, 5000);
+  assert.equal([...documents.keys()].some((key) => key.startsWith("walletLedger/")), false);
+});
+
+test("payment settlement rejects owner and amount mismatches without writing", async () => {
+  const reference = `kizzpay_${"c".repeat(32)}`;
+  const { db, documents } = makeFakeFirestore({
+    balanceMinor: 5000,
+    paymentRecord: { reference, ownerUid: "customer-1", amountMinor: 90000, currency: "NGN", status: "pending" },
+  });
+  const store = createFirestoreLedgerStore({ db, serverTimestamp: () => "SERVER_TIMESTAMP" });
+  await assert.rejects(
+    () => store.post(makeFundingTransaction(reference), { paymentReference: reference, paymentOwnerUid: "customer-1" }),
+    (error) => error.code === "PAYMENT_STATE_CONFLICT",
+  );
+  assert.equal(documents.get(`walletAccounts/${buildWalletBalanceDocumentId("customer-1", "spend", "NGN")}`).balanceMinor, 5000);
+  assert.equal([...documents.keys()].some((key) => key.startsWith("walletLedger/")), false);
+});
+
+test("retrying an already settled payment does not apply the wallet credit twice", async () => {
+  const reference = `kizzpay_${"d".repeat(32)}`;
+  const { db, documents } = makeFakeFirestore({
+    balanceMinor: 5000,
+    paymentRecord: { reference, ownerUid: "customer-1", amountMinor: 100000, currency: "NGN", status: "pending" },
+  });
+  const store = createFirestoreLedgerStore({ db, serverTimestamp: () => "SERVER_TIMESTAMP" });
+  const record = makeFundingTransaction(reference);
+  const options = { paymentReference: reference, paymentOwnerUid: "customer-1" };
+  const first = await store.post(record, options);
+  const retry = await store.post(record, options);
+  const balance = documents.get(`walletAccounts/${buildWalletBalanceDocumentId("customer-1", "spend", "NGN")}`);
+  assert.equal(first.status, "posted");
+  assert.equal(retry.status, "already_posted");
+  assert.equal(retry.ledgerId, first.ledgerId);
+  assert.equal(balance.balanceMinor, 105000);
 });

@@ -43,9 +43,13 @@ function validateSettlement(record, options) {
   const walletCredits = record.entries.filter((entry) =>
     entry.accountKind === "wallet" && entry.direction === "credit");
   const amountMinor = walletCredits.reduce((sum, entry) => sum + entry.amountMinor, 0);
+  const clearingDebits = record.entries.filter((entry) =>
+    entry.accountKind === "system" && entry.direction === "debit"
+      && entry.systemAccount === "payment_clearing" && entry.currency === "NGN");
   if (walletCredits.length !== 1 || walletCredits[0].walletType !== "spend"
     || walletCredits[0].currency !== "NGN" || walletCredits[0].ownerUid !== paymentOwnerUid.trim()
-    || walletCredits[0].accountId !== "spend_NGN" || !Number.isSafeInteger(amountMinor) || amountMinor <= 0) {
+    || walletCredits[0].accountId !== "spend_NGN" || !Number.isSafeInteger(amountMinor) || amountMinor <= 0
+    || clearingDebits.length !== 1 || clearingDebits[0].amountMinor !== amountMinor) {
     throw paymentConflict("The wallet credit does not match the payment.");
   }
   return { paymentReference, paymentOwnerUid: paymentOwnerUid.trim(), amountMinor };
