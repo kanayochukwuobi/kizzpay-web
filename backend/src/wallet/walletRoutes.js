@@ -31,6 +31,28 @@ function safeTransactionSummary(record, walletType, currency) {
 }
 
 
+function normalizeTransactionTimestamp(value) {
+  if (typeof value === "string" && Number.isFinite(Date.parse(value))) {
+    return new Date(value).toISOString();
+  }
+  if (value instanceof Date && Number.isFinite(value.getTime())) {
+    return value.toISOString();
+  }
+  if (value && typeof value === "object") {
+    if (typeof value.toDate === "function") {
+      const date = value.toDate();
+      if (date instanceof Date && Number.isFinite(date.getTime())) return date.toISOString();
+    }
+    const seconds = typeof value.seconds === "number" ? value.seconds
+      : typeof value._seconds === "number" ? value._seconds : null;
+    if (seconds !== null && Number.isFinite(seconds)) {
+      const date = new Date(seconds * 1000);
+      if (Number.isFinite(date.getTime())) return date.toISOString();
+    }
+  }
+  return null;
+}
+
 function safeUnifiedTransaction(record) {
   const transaction = record.transaction;
   if (!transaction || !Array.isArray(transaction.entries)) return null;
@@ -49,7 +71,7 @@ function safeUnifiedTransaction(record) {
     currency: walletEntry.currency,
     direction: walletEntry.direction,
     amountMinor: walletEntry.amountMinor,
-    createdAt: transaction.createdAt,
+    createdAt: normalizeTransactionTimestamp(transaction.createdAt) ?? normalizeTransactionTimestamp(record.postedAt),
     // A posted ledger entry is a successful customer-facing transaction.
     status: "successful",
   };
