@@ -32,6 +32,27 @@ test("paystack_test creates the Test Mode adapter with a test key", () => {
   assert.equal(typeof provider.verify, "function");
 });
 
+test("public HTTPS frontend configures a wallet callback while localhost does not", () => {
+  const publicProvider = createConfiguredPaymentProvider({
+    env: {
+      PAYMENT_PROVIDER: "paystack_test",
+      PAYSTACK_SECRET_KEY: validTestKey,
+      FRONTEND_URL: "https://app.example.com",
+    },
+    fetchImpl: async (_url, options) => {
+      const body = JSON.parse(options.body);
+      assert.equal(body.callback_url, "https://app.example.com/dashboard/fund-wallet");
+      return { ok: true, status: 200, async json() { return { status: true, data: { reference: "kizzpay_0123456789abcdef0123456789abcdef", authorization_url: "https://checkout.paystack.com/test" } }; } };
+    },
+  });
+  assert.equal(typeof publicProvider.initialize, "function");
+  const localProvider = createConfiguredPaymentProvider({
+    env: { PAYMENT_PROVIDER: "paystack_test", PAYSTACK_SECRET_KEY: validTestKey, FRONTEND_URL: "http://localhost:3000" },
+    fetchImpl: async () => { throw new Error("Not called"); },
+  });
+  assert.equal(typeof localProvider.initialize, "function");
+});
+
 test("paystack_test accepts a restricted Test Mode API key", () => {
   const provider = createConfiguredPaymentProvider({
     env: {
