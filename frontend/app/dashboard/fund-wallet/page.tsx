@@ -17,6 +17,7 @@ export default function FundWalletPage() {
   const [message, setMessage] = useState("");
   const [balance, setBalance] = useState<number | null>(null);
   const lock = useRef(false);
+  const [promotion, setPromotion] = useState<{ label: string; title: string; description: string; action: string; linkUrl: string } | null>(null);
 
   useEffect(() => { if (!loading && !user) router.replace("/login"); }, [loading, user, router]);
 
@@ -26,6 +27,19 @@ export default function FundWalletPage() {
     window.addEventListener("storage", syncTheme);
     window.addEventListener("kizzpay-theme-change", syncTheme);
     return () => { window.removeEventListener("storage", syncTheme); window.removeEventListener("kizzpay-theme-change", syncTheme); };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const api = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+    fetch(api + "/api/promotions/page?placement=fund_wallet", { cache: "no-store" })
+      .then(response => response.ok ? response.json() : null)
+      .then(data => {
+        const item = Array.isArray(data?.promotions) ? data.promotions[0] : null;
+        if (!cancelled && item?.title) setPromotion(item);
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
   }, []);
 
   useEffect(() => {
@@ -187,7 +201,7 @@ export default function FundWalletPage() {
               <div className="kp-fund-presets" aria-label="Suggested amounts">
                 {suggestedAmounts.map(value => <button type="button" key={value} className={amount === value ? "active" : ""} onClick={() => { setAmount(Number(value).toLocaleString("en-NG")); setMessage(""); }} disabled={busy}>₦{Number(value).toLocaleString("en-NG")}</button>)}
               </div>
-              <div className="kp-fund-checkout-summary"><span>You'll be adding</span><b>₦{Number(amount || 0).toLocaleString("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b></div>
+              <div className="kp-fund-checkout-summary"><span>You'll be adding</span><b>₦{Number(amount.replaceAll(",", "") || 0).toLocaleString("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b></div>
               <button type="button" onClick={startCheckout} disabled={busy} className="kp-fund-submit">{busy ? "Preparing secure checkout..." : "Continue to payment"} <ArrowRight size={17}/></button>
             </> : <div className="kp-fund-result kp-fund-result-pending">
               <span className="kp-fund-result-icon"><Clock3 size={25}/></span>
@@ -201,6 +215,11 @@ export default function FundWalletPage() {
 
           <div className="kp-fund-security-note"><ShieldCheck size={18}/><p><b>Secure payment verification</b></p></div>
           <div className="kp-fund-test-note"><span className="kp-fund-test-dot"/> Test Mode · Paystack</div>
+          {promotion && <div className="kp-fund-promotion">
+            <span>{promotion.label || "KIZZPAY OFFER"}</span>
+            <div><b>{promotion.title}</b>{promotion.description && <p>{promotion.description}</p>}</div>
+            {promotion.linkUrl && <a href={promotion.linkUrl} target="_blank" rel="noopener noreferrer">{promotion.action || "Explore"} <ArrowRight size={13}/></a>}
+          </div>}
         </section>
       </div>
     </div>
