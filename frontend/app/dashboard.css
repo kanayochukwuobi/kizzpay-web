@@ -4124,39 +4124,6 @@
  .kp-wallet-flow-page .kp-wallet-flow-card h1{font-size:23px!important;letter-spacing:-.45px!important}
 }
 
-
-/* Final balance-strip adjustment: less vertical height and centered transaction label. */
-.kp-latest-transaction{min-height:46px!important;padding:5px 13px!important;gap:10px!important;align-items:center!important}
-.kp-latest-transaction-icon{width:31px!important;height:31px!important;flex-basis:31px!important}
-.kp-latest-transaction-icon img{width:22px!important;height:22px!important}
-.kp-latest-transaction-copy{align-self:center!important;transform:translateY(1px)}
-.kp-latest-transaction-copy b{font-size:12px!important;line-height:1.2!important}
-.kp-latest-transaction>strong{font-size:12px!important}
-@media(max-width:650px){
- .kp-latest-transaction-mobile{min-height:43px!important;padding:5px 9px!important;gap:8px!important}
- .kp-latest-transaction-mobile .kp-latest-transaction-icon{width:30px!important;height:30px!important;flex-basis:30px!important}
- .kp-latest-transaction-mobile .kp-latest-transaction-icon img{width:20px!important;height:20px!important}
- .kp-latest-transaction-mobile .kp-latest-transaction-copy b{font-size:11px!important}
- .kp-latest-transaction-mobile>strong{font-size:10px!important}
- .kp-latest-transaction-mobile .kp-latest-transaction-link{font-size:9px!important}
- .kp-fund-page .kp-fund-page-header h1{font-size:16px!important;letter-spacing:-.25px!important}
- .kp-fund-page .kp-fund-page-header .kp-wallet-flow-back{width:32px!important;height:32px!important;min-height:32px!important}
- .kp-fund-page .kp-fund-page-header .kp-wallet-flow-back svg{width:16px!important;height:16px!important}
-}
-
-
-/* Restore the latest-transaction card's original height and center its contents. */
-.kp-latest-transaction{min-height:62px!important;padding:11px 15px!important;justify-content:center!important;align-items:center!important;gap:12px!important}
-.kp-latest-transaction-icon{width:34px!important;height:34px!important;flex:0 0 34px!important}
-.kp-latest-transaction-copy{flex:0 0 auto!important;min-width:0!important;align-self:center!important;transform:none!important;text-align:center!important;justify-items:center!important}
-.kp-latest-transaction-copy b{text-align:center!important}
-.kp-latest-transaction>strong{flex:0 0 auto!important;text-align:center!important}
-.kp-latest-transaction-link{flex:0 0 auto!important;justify-content:center!important}
-@media(max-width:760px){
- .kp-latest-transaction-mobile{min-height:58px!important;padding:10px 11px!important;justify-content:center!important;align-items:center!important;gap:10px!important}
- .kp-latest-transaction-mobile .kp-latest-transaction-icon{width:34px!important;height:34px!important;flex:0 0 34px!important}
- .kp-latest-transaction-mobile .kp-latest-transaction-copy{flex:0 1 auto!important;min-width:0!important;text-align:center!important;justify-items:center!important}
- .kp-latest-transaction-mobile .kp-latest-transaction-copy b{font-size:11px!important;text-align:center!important}
- .kp-latest-transaction-mobile>strong{font-size:10px!important;text-align:center!important}
- .kp-latest-transaction-mobile .kp-latest-transaction-link{font-size:9px!important;justify-content:center!important}
-}
+/* Keep the original strip width and layout; center its contents vertically only. */
+.kp-latest-transaction,.kp-latest-transaction-mobile{align-items:center}
+.kp-latest-transaction-icon{align-self:center;margin-top:0}
