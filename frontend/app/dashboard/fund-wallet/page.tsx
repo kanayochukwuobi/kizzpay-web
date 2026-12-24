@@ -104,7 +104,7 @@ export default function FundWalletPage() {
         signal: controller.signal
       });
       const result = await response.json();
-      if (response.status === 404) {
+      if (response.status === 404 && result.code === "PAYMENT_NOT_FOUND") {
         // A missing local payment record is not proof that the provider payment failed.
         // Stop retrying this unusable reference and let the customer start a fresh attempt.
         try {
