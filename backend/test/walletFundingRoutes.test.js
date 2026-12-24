@@ -38,7 +38,15 @@ test("funding initialization uses the authenticated UID and returns no-store", a
   const service = {
     async initialize(input) {
       received = input;
-      return { reference: "kizzpay_test", status: "pending", authorizationUrl: null };
+      return {
+        reference: "kizzpay_test",
+        amountMinor: 25000,
+        currency: "NGN",
+        status: "pending",
+        authorizationUrl: null,
+        accessCode: "test-access-code",
+        message: "Continue to secure checkout.",
+      };
     },
     async verify() { throw new Error("not used"); },
   };
@@ -48,6 +56,15 @@ test("funding initialization uses the authenticated UID and returns no-store", a
   });
   assert.equal(response.status, 201);
   assert.deepEqual(received, { ownerUid: "customer-a", amount: "250.00", customerEmail: "customer@example.com" });
+  assert.deepEqual(await response.json(), {
+    reference: "kizzpay_test",
+    amountMinor: 25000,
+    currency: "NGN",
+    status: "pending",
+    authorizationUrl: null,
+    accessCode: "test-access-code",
+    message: "Continue to secure checkout.",
+  });
   assert.equal(response.headers.get("cache-control"), "no-store");
 });
 
