@@ -9,7 +9,7 @@ import { ArrowLeft, Megaphone, Save, ShieldCheck, X, RefreshCw, Trash2, ChevronD
 import { auth, db } from "@/lib/firebase";
 import { useAuth } from "@/components/AuthProvider";
 
-type PromotionPlacement = "dashboard" | "more_services" | "airtime" | "games" | "gift_cards" | "foreign_numbers" | "cable_tv" | "electricity" | "both";
+type PromotionPlacement = "dashboard" | "more_services" | "airtime" | "games" | "gift_cards" | "foreign_numbers" | "cable_tv" | "electricity" | "fund_wallet" | "both";
 type Promotion = { id: string; label: string; title: string; description: string; action: string; imageUrl: string; linkUrl: string; placement: PromotionPlacement; order: number; active: boolean };
 const blank = { label: "KIZZPAY OFFER", title: "", description: "", action: "Explore offer", imageUrl: "", linkUrl: "", placement: "dashboard" as PromotionPlacement, order: 0, active: false };
 const placementLabels: Record<PromotionPlacement, string> = {
@@ -21,6 +21,7 @@ const placementLabels: Record<PromotionPlacement, string> = {
   foreign_numbers: "Foreign Numbers",
   cable_tv: "Cable TV",
   electricity: "Electricity",
+  fund_wallet: "Fund Wallet",
   both: "Multiple pages",
 };
 
@@ -210,7 +211,7 @@ export default function AdminPromotionsPage() {
                   <ChevronDown size={17} />
                 </button>
                 {placementOpen && <div className="kp-promo-select-menu" role="listbox" aria-label="Promotion placement">
-                  {([{ value: "dashboard", label: "Customer dashboard", detail: "Main customer dashboard carousel" }, { value: "more_services", label: "More Services", detail: "Services catalogue carousel" }, { value: "airtime", label: "Airtime", detail: "Airtime page carousel" }, { value: "games", label: "Games", detail: "Games page carousel" }, { value: "gift_cards", label: "Gift Cards", detail: "Gift Cards page carousel" }, { value: "foreign_numbers", label: "Foreign Numbers", detail: "Foreign Numbers page carousel" }, { value: "cable_tv", label: "Cable TV", detail: "Cable TV page carousel" }, { value: "electricity", label: "Electricity", detail: "Electricity page carousel" }, { value: "both", label: "Legacy multiple pages", detail: "Dashboard, More Services and Airtime" }] as const).map((option) => (
+                  {([{ value: "dashboard", label: "Customer dashboard", detail: "Main customer dashboard carousel" }, { value: "more_services", label: "More Services", detail: "Services catalogue carousel" }, { value: "airtime", label: "Airtime", detail: "Airtime page carousel" }, { value: "games", label: "Games", detail: "Games page carousel" }, { value: "gift_cards", label: "Gift Cards", detail: "Gift Cards page carousel" }, { value: "foreign_numbers", label: "Foreign Numbers", detail: "Foreign Numbers page carousel" }, { value: "cable_tv", label: "Cable TV", detail: "Cable TV page carousel" }, { value: "electricity", label: "Electricity", detail: "Electricity page carousel" }, { value: "fund_wallet", label: "Fund Wallet", detail: "Fund Wallet page promotion" }, { value: "both", label: "Legacy multiple pages", detail: "Dashboard, More Services and Airtime" }] as const).map((option) => (
                     <button key={option.value} type="button" role="option" aria-selected={form.placement === option.value} className={form.placement === option.value ? "selected" : ""} onClick={() => { setForm({ ...form, placement: option.value }); setPlacementOpen(false); }}>
                       <span><b>{option.label}</b><small>{option.detail}</small></span>
                       {form.placement === option.value && <Check size={16} />}
