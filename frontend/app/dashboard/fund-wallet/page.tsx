@@ -104,6 +104,7 @@ export default function FundWalletPage() {
       if (result.status === "credited") {
         try {
           sessionStorage.removeItem("kizzpay_pending_funding_reference");
+          sessionStorage.removeItem("kizzpay_pending_funding_amount");
           sessionStorage.removeItem("kizzpay_funding_checkout_closed_reference");
         } catch {}
         setReference("");
