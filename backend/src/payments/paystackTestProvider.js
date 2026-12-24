@@ -116,6 +116,7 @@ export function createPaystackTestProvider({ secretKey, callbackUrl, fetchImpl =
         throw providerError();
       }
       if (data.reference !== reference
+        || typeof data.access_code !== "string" || !data.access_code.trim()
         || checkoutUrl.protocol !== "https:"
         || checkoutUrl.hostname !== "checkout.paystack.com"
         || (checkoutUrl.port && checkoutUrl.port !== "443")
