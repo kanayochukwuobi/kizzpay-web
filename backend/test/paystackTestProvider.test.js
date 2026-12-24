@@ -40,6 +40,7 @@ test("Paystack adapter accepts a restricted Test Mode API key", async () => {
       return jsonResponse({
         reference: payment.reference,
         authorization_url: "https://checkout.paystack.com/test-access",
+        access_code: "test-access-code",
       });
     },
   });
@@ -57,6 +58,7 @@ test("Paystack initialization includes the configured callback URL", async () =>
       return jsonResponse({
         reference: payment.reference,
         authorization_url: "https://checkout.paystack.com/test-access",
+        access_code: "test-access-code",
       });
     },
   });
@@ -73,6 +75,7 @@ test("Paystack Test Mode initialization sends NGN minor units and owner metadata
       return jsonResponse({
         reference: payment.reference,
         authorization_url: "https://checkout.paystack.com/test-access",
+        access_code: "test-access-code",
       });
     },
   });
@@ -93,6 +96,7 @@ test("Paystack Test Mode initialization sends NGN minor units and owner metadata
   });
   assert.equal(result.status, "pending");
   assert.equal(result.authorizationUrl, "https://checkout.paystack.com/test-access");
+  assert.equal(result.accessCode, "test-access-code");
 });
 
 
