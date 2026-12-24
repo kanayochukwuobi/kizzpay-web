@@ -62,6 +62,22 @@ export function createFirestorePaymentStore({ db, serverTimestamp }) {
       return Object.freeze({ ...snapshot.data() });
     },
 
+    async listForOwner(ownerUid, limit = 50) {
+      if (typeof ownerUid !== "string" || !ownerUid.trim()) {
+        throw new TypeError("A payment owner is required.");
+      }
+      if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+        throw new TypeError("Payment history limit must be between 1 and 100.");
+      }
+      const snapshot = await collection
+        .where("ownerUid", "==", ownerUid.trim())
+        .limit(limit)
+        .get();
+      return Object.freeze(snapshot.docs
+        .map((document) => Object.freeze({ ...document.data() }))
+        .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)));
+    },
+
     async markInitializationFailed(reference, ownerUid) {
       if (typeof ownerUid !== "string" || !ownerUid.trim()) {
         throw new TypeError("A payment owner is required.");
