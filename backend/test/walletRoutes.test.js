@@ -144,6 +144,15 @@ test("unified history returns all wallet activity newest first for the authentic
   assert.equal(response.headers.get("cache-control"), "no-store");
 });
 
+test("unified history uses the Firestore posted timestamp when a legacy transaction timestamp is missing", async () => {
+  const record = makeRecord("timestamp-fallback", "customer-a", "spend", "NGN", "credit", 50000, null);
+  record.postedAt = { seconds: 1797760800, nanoseconds: 0 };
+  const response = await request(makeApp({ records: [record] }), "/api/wallets/history");
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.transactions[0].createdAt, new Date(1797760800 * 1000).toISOString());
+});
+
 test("unified history enforces page size and returns a continuation cursor", async () => {
   const records = [
     makeRecord("newest", "customer-a", "spend", "NGN", "credit", 50000, "2026-12-20T10:00:00.000Z"),
