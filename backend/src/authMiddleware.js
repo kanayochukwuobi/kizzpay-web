@@ -77,10 +77,13 @@ export function createAuthMiddleware({ initializeAdmin, verifyIdToken, getUserPr
   return { requireFirebaseAuth, requireAdmin, requireSuperAdmin };
 }
 
+// Always bind Auth and Firestore to the exact Admin app used by the
+// payment and wallet services. This avoids accidental use of the SDK's
+// implicit default app if another named Admin app is initialized in-process.
 const middleware = createAuthMiddleware({
   initializeAdmin: () => getFirebaseAdminApp(),
-  verifyIdToken: (token) => getAuth().verifyIdToken(token, true),
-  getUserProfile: (uid) => getFirestore().collection("users").doc(uid).get(),
+  verifyIdToken: (token) => getAuth(getFirebaseAdminApp()).verifyIdToken(token, true),
+  getUserProfile: (uid) => getFirestore(getFirebaseAdminApp()).collection("users").doc(uid).get(),
 });
 
 export const requireFirebaseAuth = middleware.requireFirebaseAuth;
