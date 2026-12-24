@@ -2,13 +2,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Script from "next/script";
-import { useRouter } from "next/navigation";
+import { useRouter, usePathname } from "next/navigation";
 import { ArrowLeft, ArrowRight, CheckCircle2, Clock3, LockKeyhole, ShieldCheck, Wallet, Zap } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 
 export default function FundWalletPage() {
   const { user, loading } = useAuth();
   const router = useRouter();
+  const pathname = usePathname();
   const [amount, setAmount] = useState("100");
   const suggestedAmounts = ["500", "1000", "2000", "5000"];
   const [theme, setTheme] = useState<"light" | "dark">("light");
@@ -22,6 +23,8 @@ export default function FundWalletPage() {
   const [balance, setBalance] = useState<number | null>(null);
   const lock = useRef(false);
   const initializeLock = useRef(false);
+  const checkoutActiveRef = useRef(false);
+  const verifyController = useRef<AbortController | null>(null);
   const [promotion, setPromotion] = useState<{ label: string; title: string; description: string; action: string; linkUrl: string } | null>(null);
 
   useEffect(() => { if (!loading && !user) router.replace("/login"); }, [loading, user, router]);
@@ -157,25 +160,40 @@ export default function FundWalletPage() {
   }, [reference, checkoutClosed, checkoutActive, verifyPayment]);
 
   useEffect(() => {
+    checkoutActiveRef.current = checkoutActive;
+  }, [checkoutActive]);
+
+  useEffect(() => {
     if (!checkoutActive || !reference) return;
     const markCheckoutLeft = () => {
-      try { sessionStorage.setItem("kizzpay_funding_checkout_closed_reference", reference); } catch {}
+      try {
+        sessionStorage.setItem("kizzpay_funding_checkout_closed_reference", reference);
+        sessionStorage.setItem("kizzpay_pending_funding_reference", reference);
+      } catch {}
+      checkoutActiveRef.current = false;
       setCheckoutActive(false);
       setCheckoutClosed(true);
+      setBusy(false);
       setStatus("warning");
-      setMessage("Payment checkout was closed. No wallet credit was made. If you completed payment just before leaving, use Check payment status.");
+      setMessage("Checkout was left before completion. No wallet credit has been confirmed. You can start another payment.");
     };
     const handleBackNavigation = () => {
-      if (!checkoutActive) return;
       markCheckoutLeft();
-      window.history.pushState({ kizzpayFundingCheckout: true }, "", window.location.href);
+      // Let browser Back navigate normally; do not push another history entry.
     };
-    window.history.pushState({ kizzpayFundingCheckout: true }, "", window.location.href);
     window.addEventListener("pagehide", markCheckoutLeft);
+    window.addEventListener("beforeunload", markCheckoutLeft);
     window.addEventListener("popstate", handleBackNavigation);
     return () => {
       window.removeEventListener("pagehide", markCheckoutLeft);
+      window.removeEventListener("beforeunload", markCheckoutLeft);
       window.removeEventListener("popstate", handleBackNavigation);
+      if (checkoutActiveRef.current) {
+        try {
+          sessionStorage.setItem("kizzpay_funding_checkout_closed_reference", reference);
+          sessionStorage.setItem("kizzpay_pending_funding_reference", reference);
+        } catch {}
+      }
     };
   }, [checkoutActive, reference]);
 
@@ -301,6 +319,18 @@ export default function FundWalletPage() {
               <h3>{checkoutClosed ? "Checkout closed" : "Payment awaiting confirmation"}</h3>
               <p>{checkoutClosed ? "No wallet credit has been made. If you completed the payment before closing checkout, check its status below." : "KizzPay is confirming the payment with Paystack. You can also check manually."}</p>
               <button type="button" onClick={() => void verifyPayment(false)} disabled={busy} className="kp-fund-submit">{busy ? "Checking payment..." : "Check payment status"} <ArrowRight size={17}/></button>
+              {checkoutClosed && <button type="button" className="kp-fund-secondary-action" onClick={() => {
+                try {
+                  sessionStorage.removeItem("kizzpay_pending_funding_reference");
+                  sessionStorage.removeItem("kizzpay_funding_checkout_closed_reference");
+                } catch {}
+                setReference("");
+                setCheckoutClosed(false);
+                setCheckoutActive(false);
+                setStatus("info");
+                setMessage("");
+                setBusy(false);
+              }}>Start a new payment</button>}
               <small className="kp-fund-reference">Reference: {reference.slice(0, 17)}…</small>
             </div>}
             {message && <p role="status" aria-live="polite" className={`kp-fund-status ${status}`}>{message}</p>}
