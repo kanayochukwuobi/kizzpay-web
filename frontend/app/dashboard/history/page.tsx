@@ -50,13 +50,7 @@ const dateLabel = (value: string) => {
   const date = parseTransactionDate(value);
   return !date ? "Date unavailable" : new Intl.DateTimeFormat("en-NG", { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true }).format(date);
 };
-const iconFor = (item: Transaction) => {
-  const value = `${item.type} ${item.description}`.toLowerCase();
-  if (value.includes("interest") || value.includes("bonus")) return <Percent size={21} />;
-  if (item.direction === "credit") return <ArrowDownLeft size={22} />;
-  if (item.direction === "debit") return <ArrowUpRight size={22} />;
-  return <FileText size={20} />;
-};
+const iconFor = (_item: Transaction) => <Image src="/images/kizzpay-logo.png" alt="KizzPay" width={25} height={25} className="kp-transaction-brand-icon" />;
 
 type HistoryOption = { value: string; label: string };
 function HistoryDropdown({ label, value, options, onChange }: { label: string; value: string; options: HistoryOption[]; onChange: (value: string) => void }) {
