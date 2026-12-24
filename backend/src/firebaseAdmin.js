@@ -1,9 +1,4 @@
-import {
-  applicationDefault,
-  DEFAULT_APP_NAME,
-  getApps,
-  initializeApp,
-} from "firebase-admin/app";
+import { applicationDefault, getApps, initializeApp } from "firebase-admin/app";
 
 let adminApp;
 
@@ -24,9 +19,7 @@ export function getFirebaseAdminApp() {
 
   // Ignore unrelated named apps. Reuse only the default app, and fail closed
   // if it was initialized without an explicit matching project ID.
-  const existingDefaultApp = getApps().find(
-    (app) => app.name === DEFAULT_APP_NAME,
-  );
+  const existingDefaultApp = getApps().find((app) => app.name === "[DEFAULT]");
 
   if (existingDefaultApp) {
     if (existingDefaultApp.options.projectId !== projectId) {
