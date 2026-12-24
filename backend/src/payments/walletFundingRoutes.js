@@ -65,7 +65,7 @@ function statusForFundingError(error) {
  * Customer funding routes. The owner UID is always taken from verified
  * Firebase middleware; request bodies never select an account owner.
  */
-export function createWalletFundingRouter({ requireFirebaseAuth, fundingService }) {
+export function createWalletFundingRouter({ requireFirebaseAuth, fundingService, paymentStore }) {
   if (typeof requireFirebaseAuth !== "function") {
     throw new TypeError("Wallet funding routes require Firebase authentication middleware.");
   }
@@ -76,6 +76,31 @@ export function createWalletFundingRouter({ requireFirebaseAuth, fundingService 
 
   const router = Router();
   router.use(requireFirebaseAuth);
+
+  router.get("/attempts", createUserRateLimiter({ windowMs: 60_000, maxRequests: 60, operation: "funding-attempts" }), async (req, res) => {
+    if (!paymentStore || typeof paymentStore.listForOwner !== "function") {
+      return res.status(503).set("Cache-Control", "no-store").json({ error: "Payment history is temporarily unavailable." });
+    }
+    const parsedLimit = Number(req.query.limit || 50);
+    const limit = Number.isInteger(parsedLimit) ? Math.min(100, Math.max(1, parsedLimit)) : 50;
+    try {
+      const records = await paymentStore.listForOwner(req.firebaseUser.uid, limit);
+      return res.set("Cache-Control", "no-store").json({
+        attempts: records.map((record) => ({
+          reference: record.reference,
+          amountMinor: record.amountMinor,
+          currency: record.currency,
+          status: record.status,
+          providerStatus: record.providerStatus || null,
+          createdAt: record.createdAt,
+          resolvedAt: record.resolvedAt || null,
+        })),
+      });
+    } catch (error) {
+      console.error("Wallet funding attempts read failed:", error?.code || "PAYMENT_HISTORY_READ_FAILED");
+      return res.status(503).set("Cache-Control", "no-store").json({ error: "Payment history is temporarily unavailable." });
+    }
+  });
 
   router.post("/initialize", createUserRateLimiter({ windowMs: 60_000, maxRequests: 10, operation: "funding-initialize" }), async (req, res) => {
     const amount = req.body?.amount;
