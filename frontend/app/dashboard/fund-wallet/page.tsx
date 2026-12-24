@@ -61,18 +61,19 @@ export default function FundWalletPage() {
       const candidate = callbackReference && /^kizzpay_[a-f0-9]{32}$/.test(callbackReference)
         ? callbackReference : saved;
       const savedClosedReference = sessionStorage.getItem("kizzpay_funding_checkout_closed_reference");
-      const wasCancelled = callbackCancelled || (!!candidate && savedClosedReference === candidate);
+      const checkoutWasLeft = !!candidate && savedClosedReference === candidate;
+      const returnedFromCheckout = callbackCancelled || checkoutWasLeft || !!callbackReference;
       if (candidate && /^kizzpay_[a-f0-9]{32}$/.test(candidate)) {
         setReference(candidate);
-        setCheckoutClosed(wasCancelled);
+        // A browser close/back action is not proof of provider cancellation.
+        // Always allow server-side reconciliation after a reload or return.
+        setCheckoutClosed(false);
         setCheckoutActive(false);
         sessionStorage.setItem("kizzpay_pending_funding_reference", candidate);
-        if (callbackReference || wasCancelled) {
+        if (returnedFromCheckout) {
           window.history.replaceState({}, "", window.location.pathname);
-          if (wasCancelled) {
-            setStatus("warning");
-            setMessage("Checkout was closed. Your wallet has not been credited. If you completed payment just before closing, check its status.");
-          }
+          setStatus("warning");
+          setMessage("Payment status is being confirmed. Your wallet will only be credited after Paystack verification.");
         } else {
           setMessage("Payment awaiting confirmation.");
         }
