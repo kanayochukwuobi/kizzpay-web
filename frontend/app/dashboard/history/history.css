@@ -345,3 +345,15 @@
 /* Align the successful-status tick consistently with its label. */
 .kp-history-status{min-height:18px;display:inline-flex;align-items:center;justify-content:center;gap:4px;line-height:1;white-space:nowrap}
 .kp-history-status svg{width:11px;height:11px;display:block;flex:0 0 11px;stroke-width:2.5;align-self:center;transform:translateY(-.25px)}
+
+
+/* Give month choices room for full names and remove the trailing selection glyph. */
+.kp-history-month-select .kp-history-dropdown{min-width:190px}
+.kp-history-month-select .kp-history-dropdown-trigger{min-width:190px;white-space:nowrap}
+.kp-history-month-select .kp-history-dropdown-menu{min-width:205px;width:max-content;right:auto}
+.kp-history-month-select .kp-history-dropdown-menu>button{justify-content:flex-start;min-height:44px;padding:9px 12px;font-size:12px}
+@media(max-width:600px){
+ .kp-history-month-select .kp-history-dropdown{min-width:190px}
+ .kp-history-month-select .kp-history-dropdown-trigger{min-width:190px;font-size:15px}
+ .kp-history-month-select .kp-history-dropdown-menu{min-width:205px}
+}
