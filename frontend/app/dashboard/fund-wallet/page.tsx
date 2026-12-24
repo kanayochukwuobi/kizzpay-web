@@ -57,7 +57,7 @@ export default function FundWalletPage() {
       const callbackCancelled = params.get("cancelled") === "1";
       const saved = sessionStorage.getItem("kizzpay_pending_funding_reference");
       const savedAmount = sessionStorage.getItem("kizzpay_pending_funding_amount");
-      if (savedAmount && /^\\d+(?:\\.\\d{1,2})?$/.test(savedAmount)) setAmount(savedAmount);
+      if (savedAmount && /^\d+(?:\.\d{1,2})?$/.test(savedAmount)) setAmount(savedAmount);
       const candidate = callbackReference && /^kizzpay_[a-f0-9]{32}$/.test(callbackReference)
         ? callbackReference : saved;
       const savedClosedReference = sessionStorage.getItem("kizzpay_funding_checkout_closed_reference");
