@@ -263,3 +263,42 @@
 @keyframes kp-transaction-shimmer{100%{transform:translateX(100%)}}
 @media(prefers-reduced-motion:reduce){.kp-skeleton-circle::after,.kp-skeleton-line::after,.kp-skeleton-pill::after,.kp-skeleton-rows span::after{animation:none}}
 @media(max-width:600px){.kp-transaction-loading-page .kp-general-history-header{margin-bottom:19px}.kp-transaction-skeleton{min-height:390px;padding:29px 19px}}
+
+
+/* Smaller, calmer transaction-detail presentation on phones. */
+.kp-general-history-header>a{width:40px;height:40px;border-radius:10px}
+.kp-general-history-header h1{font-size:20px}
+.kp-transaction-detail-icon{width:52px;height:52px;margin-bottom:15px;border-radius:15px}
+.kp-transaction-detail-icon img{width:37px;height:37px;object-fit:contain}
+.kp-transaction-detail h2{font-size:16px}
+.kp-transaction-detail>strong{font-size:29px}
+.kp-transaction-share{width:100%;min-height:44px;display:flex;align-items:center;justify-content:center;gap:8px;margin-top:23px;border:1px solid var(--history-blue);border-radius:10px;background:var(--history-blue);color:#fff;font-size:12px;font-weight:800;cursor:pointer}
+.kp-transaction-share:disabled{opacity:.65;cursor:wait}
+.kp-transaction-share-message{margin:10px 0 0;color:var(--history-muted);font-size:11px;line-height:1.5;text-align:center}
+.kp-transaction-loading-card{min-height:180px;max-width:620px;margin:0 auto;display:flex;align-items:center;justify-content:center;gap:11px;padding:28px;border:1px solid var(--history-line);border-radius:16px;background:var(--history-panel);color:var(--history-muted);font-size:12px}
+.kp-transaction-loading-card svg{color:var(--history-blue);animation:kp-detail-spin 1s linear infinite}
+@keyframes kp-detail-spin{to{transform:rotate(360deg)}}
+.kp-history-icon{background:color-mix(in srgb,var(--history-blue) 10%,var(--history-panel-raised))!important;color:var(--history-blue)!important}
+.kp-transaction-brand-icon{object-fit:contain}
+@media(max-width:600px){
+ .kp-general-history{padding:14px 12px 26px}
+ .kp-general-history-header{gap:9px;margin-bottom:15px}
+ .kp-general-history-header>a{width:35px;height:35px;border-radius:9px}
+ .kp-general-history-header>a svg{width:18px;height:18px}
+ .kp-general-history-header h1{font-size:17px;letter-spacing:-.25px}
+ .kp-transaction-detail{padding:21px 15px;border-radius:14px}
+ .kp-transaction-detail-icon{width:45px;height:45px;margin-bottom:12px;border-radius:12px}
+ .kp-transaction-detail-icon img{width:32px;height:32px}
+ .kp-transaction-detail h2{font-size:14px}
+ .kp-transaction-detail>strong{margin:9px 0;font-size:24px;letter-spacing:-.5px}
+ .kp-transaction-status{margin-bottom:19px;padding:6px 10px;font-size:10px}
+ .kp-transaction-detail-rows>div{padding:11px 0;gap:9px}
+ .kp-transaction-detail-rows>div>span,.kp-transaction-detail-rows>div>b{font-size:10px}
+ .kp-transaction-share{min-height:41px;margin-top:18px;font-size:11px}
+ .kp-transaction-loading-card{min-height:130px;padding:20px;font-size:11px}
+ .kp-history-topbar{gap:8px;margin-bottom:15px}
+ .kp-history-topbar>a{width:30px;height:32px}
+ .kp-history-topbar>a svg{width:18px;height:18px}
+ .kp-history-topbar h1{font-size:17px}
+ .kp-history-download{font-size:11px}
+}
