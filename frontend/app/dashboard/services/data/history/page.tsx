@@ -37,9 +37,9 @@ export default function MobileDataHistoryPage() {
           <span><Clock3 size={28} /></span>
           <h1>Data purchase history</h1>
           <h2>No data purchases yet</h2>
-          <p>Your completed data subscriptions will appear here, separately from Airtime and other KizzPay transactions.</p>
+          <p>Your data purchases will appear here.</p>
           <Link href="/dashboard/services/data"><Wifi size={16} /> Back to Mobile Data</Link>
-          <small>Purchase history will be recorded when secure payments and provider processing are enabled.</small>
+          <small>Data purchases are not available yet.</small>
         </section>
       </div>
     </main>
