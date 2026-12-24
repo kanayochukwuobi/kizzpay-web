@@ -134,25 +134,19 @@ export default function TransactionDetailPage() {
 
   if (loading || !user) return <main data-theme={theme} className="kp-general-history kp-transaction-loading-page">
     {pageHeader}
-    <section className="kp-transaction-detail kp-transaction-skeleton" aria-label="Loading transaction details" aria-busy="true">
-      <span className="kp-skeleton-circle" />
-      <span className="kp-skeleton-line title" />
-      <span className="kp-skeleton-line amount" />
-      <span className="kp-skeleton-pill" />
-      <div className="kp-skeleton-rows"><span /><span /><span /><span /><span /></div>
+    <section className="kp-transaction-loading" aria-label="Loading transaction details" aria-busy="true">
+      <span className="kp-transaction-loading-logo"><Image src="/images/kizzpay-logo.png" alt="" width={34} height={34} priority /></span>
+      <span className="kp-transaction-loading-label">Loading transaction</span>
     </section>
   </main>;
   return <main data-theme={theme} className="kp-general-history">
     {pageHeader}
     <section className="kp-transaction-detail">
       {error ? <div className="kp-general-history-state"><ReceiptText size={28} /><p>{error}</p></div>
-      : !transaction ? <div className="kp-transaction-skeleton" aria-label="Loading transaction details" aria-busy="true">
-        <span className="kp-skeleton-circle" />
-        <span className="kp-skeleton-line title" />
-        <span className="kp-skeleton-line amount" />
-        <span className="kp-skeleton-pill" />
-        <div className="kp-skeleton-rows"><span /><span /><span /><span /><span /></div>
-      </div>
+      : !transaction ? <div className="kp-transaction-loading" aria-label="Loading transaction details" aria-busy="true">
+      <span className="kp-transaction-loading-logo"><Image src="/images/kizzpay-logo.png" alt="" width={34} height={34} priority /></span>
+      <span className="kp-transaction-loading-label">Loading transaction</span>
+    </div>
       : <>
         <span className="kp-transaction-detail-icon"><Image src="/images/kizzpay-logo.png" alt="KizzPay" width={40} height={40} /></span>
         <h2>{label(transaction.description || transaction.type)}</h2>
