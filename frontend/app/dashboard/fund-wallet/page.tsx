@@ -82,6 +82,9 @@ export default function FundWalletPage() {
     const targetReference = referenceOverride || reference;
     if (!user || !targetReference || lock.current) return;
     lock.current = true;
+    const controller = new AbortController();
+    verifyController.current = controller;
+    const timeout = window.setTimeout(() => controller.abort(), 15000);
     setBusy(true);
     if (!quiet) { setStatus("info"); setMessage("Checking the payment with KizzPay and Paystack..."); }
     try {
@@ -91,7 +94,8 @@ export default function FundWalletPage() {
         method: "POST",
         headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
         body: JSON.stringify({ reference: targetReference }),
-        cache: "no-store"
+        cache: "no-store",
+        signal: controller.signal
       });
       const result = await response.json();
       if (!response.ok && response.status !== 202) throw new Error(result.error || "Payment verification failed.");
@@ -127,9 +131,16 @@ export default function FundWalletPage() {
         setMessage((reasons[reason] || "Payment is not confirmed yet.") + " Your wallet has not been credited. You can check again manually.");
       }
     } catch (error) {
-      setStatus("error");
-      setMessage(error instanceof Error ? error.message : "Unable to verify this payment. Please try again.");
-    } finally { lock.current = false; setBusy(false); }
+      if (!controller.signal.aborted) {
+        setStatus("error");
+        setMessage(error instanceof Error ? error.message : "Unable to verify this payment. Please try again.");
+      }
+    } finally {
+      window.clearTimeout(timeout);
+      if (verifyController.current === controller) verifyController.current = null;
+      lock.current = false;
+      setBusy(false);
+    }
   }, [user, reference]);
 
   useEffect(() => {
@@ -171,6 +182,7 @@ export default function FundWalletPage() {
         sessionStorage.setItem("kizzpay_pending_funding_reference", reference);
       } catch {}
       checkoutActiveRef.current = false;
+      verifyController.current?.abort();
       setCheckoutActive(false);
       setCheckoutClosed(true);
       setBusy(false);
