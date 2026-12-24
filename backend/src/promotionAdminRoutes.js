@@ -1,7 +1,7 @@
 import express from "express";
 import { safePublicUrl } from "./safePublicUrl.js";
 
-const PLACEMENTS = new Set(["dashboard", "more_services", "airtime", "games", "gift_cards", "foreign_numbers", "cable_tv", "electricity", "both"]);
+const PLACEMENTS = new Set(["dashboard", "more_services", "airtime", "games", "gift_cards", "foreign_numbers", "cable_tv", "electricity", "fund_wallet", "both"]);
 
 function badRequest(message) {
   const error = new Error(message);
