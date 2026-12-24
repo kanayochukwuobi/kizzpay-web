@@ -14,7 +14,7 @@ export default function FundWalletPage() {
   const [reference, setReference] = useState("");
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<"info" | "success" | "warning" | "error">("info");
-  const [message, setMessage] = useState("Enter an amount to begin. Minimum funding is ₦100.00.");
+  const [message, setMessage] = useState("");
   const [balance, setBalance] = useState<number | null>(null);
   const lock = useRef(false);
 
@@ -107,7 +107,7 @@ export default function FundWalletPage() {
 
   async function startCheckout() {
     if (!user || busy) return;
-    const clean = amount.trim();
+    const clean = amount.replaceAll(",", "").trim();
     const numeric = Number(clean);
     if (!Number.isFinite(numeric) || numeric < 100 || !/^\d+(?:\.\d{1,2})?$/.test(clean)) {
       setStatus("error"); setMessage("Enter a valid amount of at least ₦100.00, with no more than two decimal places."); return;
@@ -169,9 +169,8 @@ export default function FundWalletPage() {
 
         <section className="kp-fund-form-panel">
           <div className="kp-fund-form-heading">
-            <span className="kp-fund-step">WALLET TOP UP <i>01 / 01</i></span>
+            <span className="kp-fund-step">FUND WALLET</span>
             <h2>Fund your wallet</h2>
-            <p>Enter how much you'd like to add. Your wallet will be updated after successful verification.</p>
           </div>
 
           {status === "success" ? <div role="status" aria-live="polite" className="kp-fund-result kp-fund-result-success">
@@ -183,10 +182,10 @@ export default function FundWalletPage() {
           </div> : <>
             {!reference ? <>
               <label className="kp-fund-amount-label" htmlFor="fund-amount">Amount to add <span>NGN</span></label>
-              <div className="kp-fund-amount-input-wrap"><span>₦</span><input id="fund-amount" name="amount" type="text" value={amount} onChange={e => setAmount(e.target.value)} inputMode="decimal" autoComplete="off" disabled={busy} aria-describedby="fund-amount-hint"/></div>
+              <div className="kp-fund-amount-input-wrap"><span>₦</span><input id="fund-amount" name="amount" type="text" value={amount} onChange={e => { const raw = e.target.value.replace(/[^0-9.]/g, ""); const parts = raw.split("."); const normalized = parts.length > 1 ? parts[0] + "." + parts.slice(1).join("").slice(0, 2) : raw; const digits = normalized.split(".")[0]; const formatted = digits ? Number(digits).toLocaleString("en-NG") + (normalized.includes(".") ? "." + (normalized.split(".")[1] || "") : "") : ""; setAmount(formatted); }} inputMode="decimal" autoComplete="off" disabled={busy} aria-describedby="fund-amount-hint"/></div>
               <p className="kp-fund-field-hint" id="fund-amount-hint">Minimum amount ₦100.00</p>
               <div className="kp-fund-presets" aria-label="Suggested amounts">
-                {suggestedAmounts.map(value => <button type="button" key={value} className={amount === value ? "active" : ""} onClick={() => { setAmount(value); setStatus("info"); setMessage("Enter an amount to begin. Minimum funding is ₦100.00."); }} disabled={busy}>₦{Number(value).toLocaleString("en-NG")}</button>)}
+                {suggestedAmounts.map(value => <button type="button" key={value} className={amount === value ? "active" : ""} onClick={() => { setAmount(Number(value).toLocaleString("en-NG")); setMessage(""); }} disabled={busy}>₦{Number(value).toLocaleString("en-NG")}</button>)}
               </div>
               <div className="kp-fund-checkout-summary"><span>You'll be adding</span><b>₦{Number(amount || 0).toLocaleString("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b></div>
               <button type="button" onClick={startCheckout} disabled={busy} className="kp-fund-submit">{busy ? "Preparing secure checkout..." : "Continue to payment"} <ArrowRight size={17}/></button>
@@ -197,11 +196,11 @@ export default function FundWalletPage() {
               <button type="button" onClick={() => void verifyPayment(false)} disabled={busy} className="kp-fund-submit">{busy ? "Checking payment..." : "Check payment status"} <ArrowRight size={17}/></button>
               <small className="kp-fund-reference">Reference: {reference.slice(0, 17)}…</small>
             </div>}
-            <p role="status" aria-live="polite" className={`kp-fund-status ${status}`}>{message}</p>
+            {message && <p role="status" aria-live="polite" className={`kp-fund-status ${status}`}>{message}</p>}
           </>}
 
-          <div className="kp-fund-security-note"><ShieldCheck size={18}/><p><b>Your money stays protected</b><span>KizzPay verifies the payment with the provider before your spend wallet is credited. Checkout success alone does not change your balance.</span></p></div>
-          <div className="kp-fund-test-note"><span className="kp-fund-test-dot"/> Test Mode only · Secure checkout powered by Paystack</div>
+          <div className="kp-fund-security-note"><ShieldCheck size={18}/><p><b>Secure payment verification</b></p></div>
+          <div className="kp-fund-test-note"><span className="kp-fund-test-dot"/> Test Mode · Paystack</div>
         </section>
       </div>
     </div>
