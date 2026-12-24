@@ -84,7 +84,7 @@ export default function FundWalletPage() {
       const response = await fetch(api + "/api/wallet-funding/verify", {
         method: "POST",
         headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
-        body: JSON.stringify({ reference }),
+        body: JSON.stringify({ reference: targetReference }),
         cache: "no-store"
       });
       const result = await response.json();
@@ -189,7 +189,7 @@ export default function FundWalletPage() {
           setCheckoutClosed(false);
           setStatus("info");
           setMessage("Payment submitted. Confirming with Paystack...");
-          void verifyPayment(false);
+          void verifyPayment(false, result.reference);
         },
         onCancel: () => {
           setCheckoutActive(false);
