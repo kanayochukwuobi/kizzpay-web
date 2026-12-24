@@ -4105,3 +4105,13 @@
  .kp-latest-transaction-mobile .kp-latest-transaction-copy b{font-size:12px!important}
  .kp-latest-transaction-mobile>strong{font-size:11px!important}
 }
+
+
+/* Tighter mobile wallet-flow navigation scale. */
+@media(max-width:650px){
+ .kp-fund-page .kp-fund-page-header{gap:10px!important;margin-bottom:13px!important}
+ .kp-fund-page .kp-fund-page-header .kp-wallet-flow-back{width:36px!important;height:36px!important;min-height:36px!important;border-radius:9px!important}
+ .kp-fund-page .kp-fund-page-header .kp-wallet-flow-back svg{width:18px!important;height:18px!important}
+ .kp-fund-page .kp-fund-page-header h1{font-size:18px!important;letter-spacing:-.35px!important}
+ .kp-fund-page .kp-fund-form-heading h2{font-size:23px!important}
+}
