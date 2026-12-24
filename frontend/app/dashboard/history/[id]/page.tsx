@@ -47,9 +47,25 @@ export default function TransactionDetailPage() {
     load(); return () => { cancelled = true; };
   }, [user, id]);
 
-  if (loading || !user) return <main data-theme={theme} className="kp-general-history"><p>Loading transaction...</p></main>;
+  const pageHeader = <header className="kp-general-history-header">
+    <Link href="/dashboard/history" aria-label="Back to history"><ArrowLeft size={21} /></Link>
+    <div><h1>Transaction Details</h1></div>
+  </header>;
+
+  if (loading || !user) return <main data-theme={theme} className="kp-general-history kp-transaction-loading-page">
+    {pageHeader}
+    <section className="kp-transaction-detail kp-transaction-skeleton" aria-label="Loading transaction details" aria-busy="true">
+      <span className="kp-skeleton-circle" />
+      <span className="kp-skeleton-line title" />
+      <span className="kp-skeleton-line amount" />
+      <span className="kp-skeleton-pill" />
+      <div className="kp-skeleton-rows">
+        <span /><span /><span /><span />
+      </div>
+    </section>
+  </main>;
   return <main data-theme={theme} className="kp-general-history">
-    <header className="kp-general-history-header"><Link href="/dashboard/history" aria-label="Back to history"><ArrowLeft size={20} /></Link><div><span>KIZZPAY ACCOUNT</span><h1>Transaction Details</h1></div></header>
+    {pageHeader}
     <section className="kp-transaction-detail">
       {error ? <div className="kp-general-history-state"><ReceiptText size={28} /><p>{error}</p><Link href="/dashboard/history">Return to history</Link></div>
       : !transaction ? <div className="kp-general-history-state"><Clock3 size={25} /><p>Loading transaction details...</p></div>
