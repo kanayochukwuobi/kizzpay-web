@@ -97,6 +97,14 @@ export function createPaystackTestProvider({ secretKey, callbackUrl, fetchImpl =
           metadata: {
             customer_uid: customerUid.trim(),
             kizzpay_reference: reference,
+            ...(callbackUrl ? {
+              cancel_action: (() => {
+                const cancelUrl = new URL(callbackUrl);
+                cancelUrl.searchParams.set("cancelled", "1");
+                cancelUrl.searchParams.set("reference", reference);
+                return cancelUrl.toString();
+              })(),
+            } : {}),
           },
         }),
       });
