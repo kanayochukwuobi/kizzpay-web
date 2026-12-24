@@ -21,12 +21,23 @@ type Transaction = {
 
 const title = (value: string) => (value || "transaction").replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 const money = (amountMinor: number, currency: string) => new Intl.NumberFormat("en-NG", { style: "currency", currency, minimumFractionDigits: 2 }).format(amountMinor / 100);
+const parseTransactionDate = (value: unknown): Date | null => {
+  let candidate: unknown = value;
+  if (candidate && typeof candidate === "object") {
+    const timestamp = candidate as { toDate?: () => Date; seconds?: number; _seconds?: number };
+    if (typeof timestamp.toDate === "function") candidate = timestamp.toDate();
+    else if (typeof timestamp.seconds === "number") candidate = timestamp.seconds * 1000;
+    else if (typeof timestamp._seconds === "number") candidate = timestamp._seconds * 1000;
+  }
+  const date = candidate instanceof Date ? candidate : new Date(candidate as string | number);
+  return Number.isNaN(date.getTime()) ? null : date;
+};
 const monthKey = (value: string) => {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "unknown" : `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+  const date = parseTransactionDate(value);
+  return !date ? "unknown" : `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
 };
 const monthName = (key: string) => {
-  const match = /^(\\d{4})-(\\d{2})$/.exec(key);
+  const match = /^(\d{4})-(\d{2})$/.exec(key);
   if (!match) return "Date unavailable";
   const year = Number(match[1]);
   const month = Number(match[2]);
@@ -34,8 +45,8 @@ const monthName = (key: string) => {
   return new Intl.DateTimeFormat("en-NG", { month: "short", year: "numeric" }).format(new Date(year, month - 1, 1));
 };
 const dateLabel = (value: string) => {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "Date unavailable" : new Intl.DateTimeFormat("en-NG", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true }).format(date);
+  const date = parseTransactionDate(value);
+  return !date ? "Date unavailable" : new Intl.DateTimeFormat("en-NG", { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true }).format(date);
 };
 const iconFor = (item: Transaction) => {
   const value = `${item.type} ${item.description}`.toLowerCase();
@@ -45,6 +56,27 @@ const iconFor = (item: Transaction) => {
   return <FileText size={20} />;
 };
 
+type HistoryOption = { value: string; label: string };
+function HistoryDropdown({ label, value, options, onChange }: { label: string; value: string; options: HistoryOption[]; onChange: (value: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const selected = options.find((option) => option.value === value) || options[0];
+  return (
+    <div className="kp-history-dropdown">
+      <button type="button" className={open ? "kp-history-dropdown-trigger open" : "kp-history-dropdown-trigger"} aria-label={label} aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((current) => !current)}>
+        <span>{selected?.label || label}</span><ChevronDown size={15} />
+      </button>
+      {open && <>
+        <button type="button" className="kp-history-dropdown-dismiss" aria-label={`Close ${label} options`} onClick={() => setOpen(false)} />
+        <div className="kp-history-dropdown-menu" role="listbox" aria-label={label}>
+          {options.map((option) => <button type="button" role="option" aria-selected={value === option.value} key={option.value} className={value === option.value ? "selected" : ""} onClick={() => { onChange(option.value); setOpen(false); }}>
+            <span>{option.label}</span>{value === option.value && <CheckCircle2 size={15} />}
+          </button>)}
+        </div>
+      </>}
+    </div>
+  );
+}
+
 export default function TransactionHistoryPage() {
   const { user, loading } = useAuth();
   const router = useRouter();
@@ -53,7 +85,7 @@ export default function TransactionHistoryPage() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
-  const [theme, setTheme] = useState<"light" | "dark">("dark");
+  const [theme, setTheme] = useState<"light" | "dark">("light");
   const [typeFilter, setTypeFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [walletFilter, setWalletFilter] = useState("all");
@@ -70,7 +102,7 @@ export default function TransactionHistoryPage() {
   const [selectedMonth, setSelectedMonth] = useState(() => monthKey(new Date().toISOString()));
 
   useEffect(() => {
-    const sync = () => setTheme(localStorage.getItem("kizzpay-dashboard-theme") === "light" ? "light" : "dark");
+    const sync = () => setTheme(localStorage.getItem("kizzpay-dashboard-theme") === "dark" ? "dark" : "light");
     sync();
     window.addEventListener("storage", sync);
     window.addEventListener("kizzpay-theme-change", sync);
@@ -91,7 +123,7 @@ export default function TransactionHistoryPage() {
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "Unable to load history.");
         const records = Array.isArray(data.transactions) ? data.transactions as Transaction[] : [];
-        records.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+        records.sort((a, b) => (parseTransactionDate(b.createdAt)?.getTime() ?? 0) - (parseTransactionDate(a.createdAt)?.getTime() ?? 0));
         if (!cancelled) {
           setTransactions(records);
           setNextCursor(typeof data.nextCursor === "string" ? data.nextCursor : null);
@@ -136,13 +168,13 @@ export default function TransactionHistoryPage() {
   const wallets = useMemo(() => Array.from(new Set(transactions.map((item) => item.walletType).filter(Boolean))).sort(), [transactions]);
   const monthTransactions = useMemo(() => transactions.filter((item) => monthKey(item.createdAt) === selectedMonth), [transactions, selectedMonth]);
   const filtered = useMemo(() => monthTransactions.filter((item) => {
-    const date = new Date(item.createdAt);
+    const date = parseTransactionDate(item.createdAt);
     const amount = item.amountMinor / 100;
     return (typeFilter === "all" || item.type === typeFilter) &&
       (statusFilter === "all" || item.status.toLowerCase() === statusFilter) &&
       (walletFilter === "all" || item.walletType === walletFilter) &&
-      (!startDate || date >= new Date(startDate + "T00:00:00")) &&
-      (!endDate || date <= new Date(endDate + "T23:59:59")) &&
+      (!startDate || (date !== null && date >= new Date(startDate + "T00:00:00"))) &&
+      (!endDate || (date !== null && date <= new Date(endDate + "T23:59:59"))) &&
       (minAmount === "" || amount >= Number(minAmount)) &&
       (maxAmount === "" || amount <= Number(maxAmount));
   }), [monthTransactions, typeFilter, statusFilter, walletFilter, startDate, endDate, minAmount, maxAmount]);
@@ -172,8 +204,8 @@ export default function TransactionHistoryPage() {
       </header>
 
       <section className="kp-history-filters" aria-label="Transaction filters">
-        <label><span className="sr-only">Transaction type</span><select value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)}><option value="all">All Types</option>{types.map((type) => <option value={type} key={type}>{title(type)}</option>)}</select><ChevronDown size={15} /></label>
-        <label><span className="sr-only">Transaction status</span><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="all">All Status</option><option value="successful">Successful</option><option value="pending">Pending</option><option value="failed">Failed</option><option value="reversed">Reversed</option></select><ChevronDown size={15} /></label>
+        <HistoryDropdown label="Transaction type" value={typeFilter} onChange={setTypeFilter} options={[{ value: "all", label: "All Types" }, ...types.map((type) => ({ value: type, label: title(type) }))]} />
+        <HistoryDropdown label="Transaction status" value={statusFilter} onChange={setStatusFilter} options={[{ value: "all", label: "All Status" }, { value: "successful", label: "Successful" }, { value: "pending", label: "Pending" }, { value: "failed", label: "Failed" }, { value: "reversed", label: "Reversed" }]} />
         <button className={filterOpen ? "kp-history-filter-button active" : "kp-history-filter-button"} onClick={() => { setDraftType(typeFilter); setDraftStatus(statusFilter); setDraftWallet(walletFilter); setFilterOpen(true); }} aria-label="Open filters"><Filter size={21} /></button>
       </section>
 
@@ -199,7 +231,7 @@ export default function TransactionHistoryPage() {
 
       <section className="kp-history-month-card">
         <div className="kp-history-month-heading">
-          <label className="kp-history-month-select"><select aria-label="Select transaction month" value={selectedMonth} onChange={(event) => setSelectedMonth(event.target.value)}>{months.length === 0 && <option value={selectedMonth}>{monthName(selectedMonth)}</option>}{months.map((month) => <option key={month} value={month}>{monthName(month)}</option>)}</select><ChevronDown size={16} /></label>
+          <div className="kp-history-month-select"><HistoryDropdown label="Select transaction month" value={selectedMonth} onChange={setSelectedMonth} options={(months.length ? months : [selectedMonth]).map((month) => ({ value: month, label: monthName(month) }))} /></div>
           <button className="kp-history-analysis" onClick={() => setShowAnalysis((value) => !value)}><span><Percent size={15} /></span> Analysis</button>
         </div>
         <div className="kp-history-totals"><span>In: <b>{money(incoming, currency)}</b></span><span>Out: <b>{money(outgoing, currency)}</b></span></div>
