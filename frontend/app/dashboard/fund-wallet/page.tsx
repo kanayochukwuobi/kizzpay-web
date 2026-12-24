@@ -160,6 +160,10 @@ export default function FundWalletPage() {
     if (!checkoutActive || !reference) return;
     const markCheckoutLeft = () => {
       try { sessionStorage.setItem("kizzpay_funding_checkout_closed_reference", reference); } catch {}
+      setCheckoutActive(false);
+      setCheckoutClosed(true);
+      setStatus("warning");
+      setMessage("Checkout was closed. Your wallet has not been credited. If you completed payment just before leaving, check its status.");
     };
     window.addEventListener("pagehide", markCheckoutLeft);
     return () => window.removeEventListener("pagehide", markCheckoutLeft);
