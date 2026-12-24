@@ -32,6 +32,14 @@ function makeHarness({ provider: suppliedProvider, failMarkCreditedOnce = false,
       if (!record || record.ownerUid !== ownerUid) throw new Error("payment owner mismatch");
       payments.set(reference, { ...record, status: "initialization_failed" });
     },
+    async markProviderStatus(reference, ownerUid, status, providerStatus) {
+      const record = payments.get(reference);
+      if (!record || record.ownerUid !== ownerUid) throw new Error("payment owner mismatch");
+      if (record.status === status) return { status: "already_updated", paymentStatus: status };
+      if (record.status !== "pending") throw new Error("invalid payment transition");
+      payments.set(reference, { ...record, status, providerStatus });
+      return { status, paymentStatus: status };
+    },
   };
   const ledgerStore = {
     async post(record) {
@@ -200,4 +208,51 @@ test("concurrent verification attempts create one ledger journal with a stable f
 test("wallet funding rejects malformed references", async () => {
   const { service } = makeHarness();
   await assert.rejects(service.verify({ ownerUid: "customer-a", reference: "not-a-payment" }), /valid payment reference/);
+});
+
+
+test("wallet funding records a provider-confirmed failed payment as failed", async () => {
+  const provider = {
+    async initialize() { return { status: "pending" }; },
+    async verify({ reference }) {
+      return {
+        verified: false,
+        status: "failed",
+        providerStatus: "failed",
+        reference,
+        amountMinor: 100000,
+        currency: "NGN",
+        reason: "transaction_not_successful",
+      };
+    },
+  };
+  const { service, payments, ledgerCalls } = makeHarness({ provider });
+  const initialized = await service.initialize({ ownerUid: "customer-a", amount: "1000" });
+  const result = await service.verify({ ownerUid: "customer-a", reference: initialized.reference });
+  assert.equal(result.status, "failed");
+  assert.equal(result.credited, false);
+  assert.equal(payments.get(initialized.reference).status, "failed");
+  assert.equal(ledgerCalls.length, 0);
+});
+
+test("wallet funding keeps an abandoned provider session distinct from cancellation", async () => {
+  const provider = {
+    async initialize() { return { status: "pending" }; },
+    async verify({ reference }) {
+      return {
+        verified: false,
+        status: "abandoned",
+        providerStatus: "abandoned",
+        reference,
+        amountMinor: 100000,
+        currency: "NGN",
+        reason: "transaction_not_successful",
+      };
+    },
+  };
+  const { service, payments } = makeHarness({ provider });
+  const initialized = await service.initialize({ ownerUid: "customer-a", amount: "1000" });
+  const result = await service.verify({ ownerUid: "customer-a", reference: initialized.reference });
+  assert.equal(result.status, "abandoned");
+  assert.equal(payments.get(initialized.reference).status, "abandoned");
 });
