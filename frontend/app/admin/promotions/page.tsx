@@ -197,7 +197,7 @@ export default function AdminPromotionsPage() {
     <main className="kp-portal-subpage">
       <header className="kp-portal-sub-topbar"><Link href="/admin"><ArrowLeft size={18} /> Admin overview</Link><span><ShieldCheck size={17} /> KizzPay Admin</span></header>
       <div className="kp-portal-sub-content">
-        <div className="kp-portal-sub-heading"><div><span className="kp-portal-kicker">CONTENT MANAGEMENT</span><h1>Promotion banners</h1><p>Manage the promotional carousel shown on customer pages.</p></div><button type="button" className="kp-portal-secondary" onClick={refreshPromotions}><RefreshCw size={16} /> Refresh</button></div>
+        <div className="kp-portal-sub-heading"><div><span className="kp-portal-kicker">CONTENT MANAGEMENT</span><h1>Promotion banners</h1></div><button type="button" className="kp-portal-secondary" onClick={refreshPromotions}><RefreshCw size={16} /> Refresh</button></div>
         <section className="kp-portal-panel">
           <div className="kp-portal-panel-heading"><div><h2>{editingId ? "Edit promotion" : "Create a promotion"}</h2><p>Use a publicly accessible image URL. Keep the offer text concise.</p></div>{editingId && <button type="button" className="kp-portal-icon-button" onClick={resetForm} aria-label="Cancel edit"><X size={18} /></button>}</div>
           <form className="kp-portal-promo-form" onSubmit={savePromotion}>
@@ -231,7 +231,7 @@ export default function AdminPromotionsPage() {
         </section>
 
         <section className="kp-portal-panel kp-portal-promo-list">
-          <div className="kp-portal-panel-heading"><div><h2>Loaded banners <span>{visibleItems.length}</span></h2><p>Review promotions by customer page. Placement filters apply to loaded records; use Load More to browse the rest.</p></div><Megaphone size={21} /></div>
+          <div className="kp-portal-panel-heading"><div><h2>Loaded banners <span>{visibleItems.length}</span></h2><p>Filter by page or load more banners.</p></div><Megaphone size={21} /></div>
           <div className="kp-portal-promo-filters" role="group" aria-label="Filter promotions by page">
             {([
               ["all", "All pages"],
