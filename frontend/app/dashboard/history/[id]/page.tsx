@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { ArrowLeft, CheckCircle2, Clock3, LoaderCircle, ReceiptText, Share2 } from "lucide-react";
+import { ArrowLeft, CheckCircle2, LoaderCircle, ReceiptText, Share2 } from "lucide-react";
 import Image from "next/image";
 import { useAuth } from "@/components/AuthProvider";
 import "../history.css";
@@ -143,7 +143,7 @@ export default function TransactionDetailPage() {
     {pageHeader}
     <section className="kp-transaction-detail">
       {error ? <div className="kp-general-history-state"><ReceiptText size={28} /><p>{error}</p><Link href="/dashboard/history">Return to history</Link></div>
-      : !transaction ? <div className="kp-general-history-state"><Clock3 size={25} /><p>Loading transaction details...</p></div>
+      : !transaction ? <div className="kp-transaction-loading-card" aria-label="Loading transaction details" aria-busy="true"><LoaderCircle size={22} /><span>Loading transaction details</span></div>
       : <>
         <span className="kp-transaction-detail-icon"><Image src="/images/kizzpay-logo.png" alt="KizzPay" width={40} height={40} /></span>
         <h2>{label(transaction.description || transaction.type)}</h2>
