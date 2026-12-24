@@ -32,7 +32,8 @@ test("paystack_test creates the Test Mode adapter with a test key", () => {
   assert.equal(typeof provider.verify, "function");
 });
 
-test("public HTTPS frontend configures a wallet callback while localhost does not", () => {
+test("public HTTPS frontend configures a wallet callback while localhost does not", async () => {
+  let callback;
   const publicProvider = createConfiguredPaymentProvider({
     env: {
       PAYMENT_PROVIDER: "paystack_test",
@@ -40,12 +41,19 @@ test("public HTTPS frontend configures a wallet callback while localhost does no
       FRONTEND_URL: "https://app.example.com",
     },
     fetchImpl: async (_url, options) => {
-      const body = JSON.parse(options.body);
-      assert.equal(body.callback_url, "https://app.example.com/dashboard/fund-wallet");
+      callback = JSON.parse(options.body).callback_url;
       return { ok: true, status: 200, async json() { return { status: true, data: { reference: "kizzpay_0123456789abcdef0123456789abcdef", authorization_url: "https://checkout.paystack.com/test" } }; } };
     },
   });
-  assert.equal(typeof publicProvider.initialize, "function");
+  await publicProvider.initialize({
+    reference: "kizzpay_0123456789abcdef0123456789abcdef",
+    amountMinor: 10000,
+    currency: "NGN",
+    customerUid: "customer-a",
+    customerEmail: "customer@example.com",
+  });
+  assert.equal(callback, "https://app.example.com/dashboard/fund-wallet");
+
   const localProvider = createConfiguredPaymentProvider({
     env: { PAYMENT_PROVIDER: "paystack_test", PAYSTACK_SECRET_KEY: validTestKey, FRONTEND_URL: "http://localhost:3000" },
     fetchImpl: async () => { throw new Error("Not called"); },
