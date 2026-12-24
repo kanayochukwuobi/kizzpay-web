@@ -837,7 +837,7 @@ useEffect(() => {
 
           <Link href="/dashboard/history" className="kp-latest-transaction kp-latest-transaction-desktop">
             <span className={latestTransaction ? `kp-latest-transaction-icon ${latestTransaction.direction}` : "kp-latest-transaction-icon"}>
-              {latestTransaction ? (latestTransaction.direction === "credit" ? <ArrowDownLeft size={17} /> : <ArrowUpRight size={17} />) : <History size={17} />}
+              <Image src="/images/kizzpay-logo.png" alt="KizzPay" width={23} height={23} />
             </span>
             <span className="kp-latest-transaction-copy">
               <b>{latestTransaction ? (latestTransaction.type === "wallet_funding" ? "Wallet Funding" : latestTransaction.description.replaceAll("_", " ")) : "Transaction history"}</b>
@@ -880,7 +880,7 @@ useEffect(() => {
 
           <Link href="/dashboard/history" className="kp-latest-transaction kp-latest-transaction-mobile">
             <span className={latestTransaction ? `kp-latest-transaction-icon ${latestTransaction.direction}` : "kp-latest-transaction-icon"}>
-              {latestTransaction ? (latestTransaction.direction === "credit" ? <ArrowDownLeft size={17} /> : <ArrowUpRight size={17} />) : <History size={17} />}
+              <Image src="/images/kizzpay-logo.png" alt="KizzPay" width={23} height={23} />
             </span>
             <span className="kp-latest-transaction-copy">
               <b>{latestTransaction ? (latestTransaction.type === "wallet_funding" ? "Wallet Funding" : latestTransaction.description.replaceAll("_", " ")) : "Transaction history"}</b>
