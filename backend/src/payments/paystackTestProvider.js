@@ -127,6 +127,8 @@ export function createPaystackTestProvider({ secretKey, callbackUrl, fetchImpl =
         reference,
         status: "pending",
         authorizationUrl: data.authorization_url,
+        accessCode: typeof data.access_code === "string" && data.access_code.trim()
+          ? data.access_code.trim() : null,
         message: "Continue to Paystack Test Mode checkout.",
       });
     },
