@@ -147,7 +147,7 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
         });
       }
 
-      if (result.verified !== true || result.status !== "successful") {
+      if (result.verified !== true || !["successful", "success"].includes(result.status)) {
         return Object.freeze({
           reference,
           status: "pending",
