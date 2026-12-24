@@ -15,6 +15,7 @@ export default function FundWalletPage() {
   const [reference, setReference] = useState("");
   const [busy, setBusy] = useState(false);
   const [checkoutClosed, setCheckoutClosed] = useState(false);
+  const [checkoutActive, setCheckoutActive] = useState(false);
   const [paystackReady, setPaystackReady] = useState(false);
   const [status, setStatus] = useState<"info" | "success" | "warning" | "error">("info");
   const [message, setMessage] = useState("");
@@ -57,6 +58,7 @@ export default function FundWalletPage() {
       if (candidate && /^kizzpay_[a-f0-9]{32}$/.test(candidate)) {
         setReference(candidate);
         setCheckoutClosed(wasCancelled);
+        setCheckoutActive(false);
         sessionStorage.setItem("kizzpay_pending_funding_reference", candidate);
         if (callbackReference || wasCancelled) {
           window.history.replaceState({}, "", window.location.pathname);
@@ -122,7 +124,7 @@ export default function FundWalletPage() {
   }, [user, reference]);
 
   useEffect(() => {
-    if (!reference || checkoutClosed) return;
+    if (!reference || checkoutClosed || checkoutActive) return;
     let followUpChecks = 0;
     const onReturn = () => {
       if (document.visibilityState === "visible" && followUpChecks < 3) {
@@ -146,7 +148,7 @@ export default function FundWalletPage() {
       window.removeEventListener("focus", onReturn);
       document.removeEventListener("visibilitychange", onReturn);
     };
-  }, [reference, checkoutClosed, verifyPayment]);
+  }, [reference, checkoutClosed, checkoutActive, verifyPayment]);
 
   async function startCheckout() {
     if (!user || busy || initializeLock.current) return;
@@ -160,6 +162,7 @@ export default function FundWalletPage() {
     }
     initializeLock.current = true;
     setCheckoutClosed(false);
+    setCheckoutActive(false);
     setBusy(true); setStatus("info"); setMessage("Preparing secure checkout...");
     try {
       const token = await user.getIdToken();
@@ -179,25 +182,30 @@ export default function FundWalletPage() {
       if (!PaystackConstructor) throw new Error("Secure checkout could not be opened. Please refresh and try again.");
       const popup = new PaystackConstructor();
       setMessage("KizzPay secure checkout is opening. Complete payment in the secure payment window.");
+      setCheckoutActive(true);
       popup.resumeTransaction(result.accessCode.trim(), {
         onSuccess: () => {
+          setCheckoutActive(false);
           setCheckoutClosed(false);
           setStatus("info");
           setMessage("Payment submitted. Confirming with Paystack...");
           void verifyPayment(false);
         },
         onCancel: () => {
+          setCheckoutActive(false);
           setCheckoutClosed(true);
           setStatus("warning");
           setMessage("Checkout was closed. Your wallet has not been credited. If you completed payment just before closing, check its status.");
         },
         onError: error => {
+          setCheckoutActive(false);
           setCheckoutClosed(true);
           setStatus("error");
           setMessage(error?.message || "Paystack checkout could not be opened.");
         }
       });
     } catch (error) {
+      setCheckoutActive(false);
       setCheckoutClosed(true);
       setStatus("error"); setMessage(error instanceof Error ? error.message : "Unable to start funding.");
     } finally { initializeLock.current = false; setBusy(false); }
