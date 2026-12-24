@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { ArrowDownLeft, ArrowLeft, ArrowUpRight, CheckCircle2, Clock3, ReceiptText } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Clock3, LoaderCircle, ReceiptText, Share2 } from "lucide-react";
+import Image from "next/image";
 import { useAuth } from "@/components/AuthProvider";
 import "../history.css";
 
@@ -24,6 +25,8 @@ export default function TransactionDetailPage() {
   const [transaction, setTransaction] = useState<Transaction | null>(null);
   const [error, setError] = useState("");
   const [theme, setTheme] = useState<"light" | "dark">("light");
+  const [sharing, setSharing] = useState(false);
+  const [shareMessage, setShareMessage] = useState("");
 
   useEffect(() => {
     const sync = () => setTheme(localStorage.getItem("kizzpay-dashboard-theme") === "dark" ? "dark" : "light");
@@ -46,6 +49,78 @@ export default function TransactionDetailPage() {
     }
     load(); return () => { cancelled = true; };
   }, [user, id]);
+
+  async function shareTransaction() {
+    if (!transaction || sharing) return;
+    setSharing(true);
+    setShareMessage("");
+    try {
+      const canvas = document.createElement("canvas");
+      canvas.width = 1000;
+      canvas.height = 1180;
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("Unable to prepare the transaction image.");
+      context.fillStyle = theme === "dark" ? "#0b1730" : "#f2f6fc";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.fillStyle = theme === "dark" ? "#142541" : "#ffffff";
+      context.fillRect(54, 54, 892, 1072);
+      const logo = new window.Image();
+      logo.src = "/images/kizzpay-logo.png";
+      try { await new Promise<void>((resolve, reject) => { logo.onload = () => resolve(); logo.onerror = () => reject(new Error("Logo unavailable")); }); context.drawImage(logo, 90, 92, 68, 68); } catch {}
+      context.textAlign = "left";
+      context.fillStyle = "#2475ed";
+      context.font = "700 42px Arial";
+      context.fillText("KizzPay", 180, 142);
+      context.fillStyle = theme === "dark" ? "#a9b8d0" : "#74829a";
+      context.font = "24px Arial";
+      context.fillText("TRANSACTION DETAILS", 90, 235);
+      context.fillStyle = theme === "dark" ? "#f5f8ff" : "#17243d";
+      context.font = "700 38px Arial";
+      context.fillText(label(transaction.description || transaction.type).slice(0, 34), 90, 315);
+      context.font = "700 66px Arial";
+      context.fillText((transaction.direction === "credit" ? "+" : "−") + money(transaction.amountMinor, transaction.currency), 90, 420);
+      context.fillStyle = "#2475ed";
+      context.font = "700 25px Arial";
+      context.fillText(label(transaction.status), 90, 480);
+      const rows = [
+        ["Transaction type", label(transaction.type)],
+        ["Date", transactionDateLabel(transaction.createdAt)],
+        ["Account", label(transaction.walletType) + " · " + transaction.currency],
+        ["Direction", transaction.direction === "credit" ? "Money in" : "Money out"],
+        ["Reference", transaction.id],
+      ];
+      let y = 590;
+      for (const [key, value] of rows) {
+        context.fillStyle = theme === "dark" ? "#91a2bc" : "#71809a";
+        context.font = "24px Arial";
+        context.fillText(key, 90, y);
+        context.fillStyle = theme === "dark" ? "#f5f8ff" : "#17243d";
+        context.font = "600 24px Arial";
+        context.textAlign = "right";
+        context.fillText(value.length > 42 ? value.slice(0, 39) + "..." : value, 910, y);
+        context.textAlign = "left";
+        context.strokeStyle = theme === "dark" ? "#2a3d5b" : "#e5ebf5";
+        context.beginPath(); context.moveTo(90, y + 22); context.lineTo(910, y + 22); context.stroke();
+        y += 92;
+      }
+      context.fillStyle = theme === "dark" ? "#91a2bc" : "#71809a";
+      context.font = "20px Arial";
+      context.fillText("Generated from KizzPay", 90, 1055);
+      const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(value => value ? resolve(value) : reject(new Error("Image export failed.")), "image/png"));
+      const file = new File([blob], "kizzpay-transaction.png", { type: "image/png" });
+      if (navigator.share && navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file], title: "KizzPay transaction", text: "Transaction details" });
+      } else {
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement("a");
+        anchor.href = url; anchor.download = "kizzpay-transaction.png"; anchor.click();
+        URL.revokeObjectURL(url);
+        setShareMessage("Transaction image saved. You can attach it to a message.");
+      }
+    } catch (err) {
+      if (!(err instanceof DOMException && err.name === "AbortError")) setShareMessage(err instanceof Error ? err.message : "Unable to share transaction.");
+    } finally { setSharing(false); }
+  }
 
   const pageHeader = <header className="kp-general-history-header">
     <Link href="/dashboard/history" aria-label="Back to history"><ArrowLeft size={21} /></Link>
@@ -70,7 +145,7 @@ export default function TransactionDetailPage() {
       {error ? <div className="kp-general-history-state"><ReceiptText size={28} /><p>{error}</p><Link href="/dashboard/history">Return to history</Link></div>
       : !transaction ? <div className="kp-general-history-state"><Clock3 size={25} /><p>Loading transaction details...</p></div>
       : <>
-        <span className={`kp-transaction-detail-icon ${transaction.direction}`}>{transaction.direction === "credit" ? <ArrowDownLeft size={25} /> : <ArrowUpRight size={25} />}</span>
+        <span className="kp-transaction-detail-icon"><Image src="/images/kizzpay-logo.png" alt="KizzPay" width={40} height={40} /></span>
         <h2>{label(transaction.description || transaction.type)}</h2>
         <strong className={transaction.direction}>{transaction.direction === "credit" ? "+" : "−"}{money(transaction.amountMinor, transaction.currency)}</strong>
         <span className="kp-transaction-status"><CheckCircle2 size={15} /> {label(transaction.status)}</span>
@@ -81,7 +156,7 @@ export default function TransactionDetailPage() {
           <div><span>Direction</span><b>{transaction.direction === "credit" ? "Money in" : "Money out"}</b></div>
           <div><span>Reference</span><b>{transaction.id}</b></div>
         </div>
-        <Link className="kp-transaction-back" href="/dashboard/history">Back to all history</Link>
+        <button type="button" className="kp-transaction-share" onClick={shareTransaction} disabled={sharing}><Share2 size={17} /> {sharing ? "Preparing image..." : "Share transaction"}</button>\n        {shareMessage && <p className="kp-transaction-share-message" role="status">{shareMessage}</p>}
       </>}
     </section>
   </main>;
