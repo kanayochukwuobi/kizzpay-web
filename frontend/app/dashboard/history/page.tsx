@@ -18,6 +18,7 @@ type Transaction = {
   amountMinor: number;
   createdAt: string;
   status: string;
+  paymentReference?: string;
 };
 
 const title = (value: string) => (value || "transaction").replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
@@ -119,8 +120,20 @@ export default function TransactionHistoryPage() {
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "Unable to load history.");
         const records = Array.isArray(data.transactions) ? data.transactions as Transaction[] : [];
-        records.sort((a, b) => (parseTransactionDate(b.createdAt)?.getTime() ?? 0) - (parseTransactionDate(a.createdAt)?.getTime() ?? 0));
-        if (!cancelled) {
+        // Merge unresolved payment attempts so pending and unsuccessful attempts appear before ledger posting.
+        try {
+          const attemptsResponse = await fetch(`${api}/api/wallet-funding/attempts?limit=50`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+          if (attemptsResponse.ok) {
+            const attemptsData = await attemptsResponse.json();
+            const attempts = Array.isArray(attemptsData.attempts) ? attemptsData.attempts : [];
+            for (const attempt of attempts) {
+              if (!attempt || typeof attempt.reference !== "string" || !Number.isSafeInteger(attempt.amountMinor)
+                || !["pending", "failed", "abandoned", "cancelled", "initialization_failed"].includes(attempt.status)) continue;
+              records.push({ id: "payment_" + attempt.reference, paymentReference: attempt.reference, type: "wallet_funding", description: "Wallet Funding", walletType: "spend", currency: "NGN", direction: "credit", amountMinor: attempt.amountMinor, createdAt: attempt.createdAt, status: attempt.status === "initialization_failed" ? "failed" : attempt.status });
+            }
+          }
+        } catch { /* Keep ledger history visible if attempt history is unavailable. */ }
+        records.sort((a, b) => (parseTransactionDate(b.createdAt)?.getTime() ?? 0) - (parseTransactionDate(a.createdAt)?.getTime() ?? 0));        if (!cancelled) {
           setTransactions(records);
           setNextCursor(typeof data.nextCursor === "string" ? data.nextCursor : null);
           setSelectedMonth(records[0] ? monthKey(records[0].createdAt) : monthKey(new Date().toISOString()));
@@ -237,7 +250,7 @@ export default function TransactionHistoryPage() {
           : error ? <div className="kp-history-state"><p>{error}</p><button onClick={() => window.location.reload()}>Try again</button></div>
           : filtered.length === 0 ? <div className="kp-history-state"><ReceiptText size={30} /><h2>No transactions found</h2></div>
           : <div className="kp-history-list">{filtered.map((item) => (
-            <Link className="kp-history-item" href={`/dashboard/history/${encodeURIComponent(item.id)}`} key={item.id}>
+            <Link className="kp-history-item" href={item.paymentReference ? `/dashboard/fund-wallet?reference=${encodeURIComponent(item.paymentReference)}` : `/dashboard/history/${encodeURIComponent(item.id)}`} key={item.id}>
               <span className={`kp-history-icon ${item.type.toLowerCase().includes("interest") || item.type.toLowerCase().includes("bonus") ? "special" : ""} ${item.direction}`}>{iconFor(item)}</span>
               <span className="kp-history-copy"><b>{title(item.description || item.type)}</b><small>{dateLabel(item.createdAt)}</small></span>
               <span className="kp-history-amount"><b className={item.direction}>{item.direction === "credit" ? "+" : "−"}{money(item.amountMinor, item.currency)}</b><small className={`kp-history-status ${item.status.toLowerCase()}`}><CheckCircle2 size={11} /> {title(item.status)}</small></span>
