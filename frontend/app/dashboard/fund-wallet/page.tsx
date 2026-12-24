@@ -104,6 +104,21 @@ export default function FundWalletPage() {
         signal: controller.signal
       });
       const result = await response.json();
+      if (response.status === 404) {
+        // A missing local payment record is not proof that the provider payment failed.
+        // Stop retrying this unusable reference and let the customer start a fresh attempt.
+        try {
+          sessionStorage.removeItem("kizzpay_pending_funding_reference");
+          sessionStorage.removeItem("kizzpay_pending_funding_amount");
+          sessionStorage.removeItem("kizzpay_funding_checkout_closed_reference");
+        } catch {}
+        setReference("");
+        setCheckoutClosed(false);
+        setCheckoutActive(false);
+        setStatus("error");
+        setMessage("KizzPay could not find this funding request, so automatic checks have stopped. No wallet credit was made by this check. If you already completed the transfer, contact support before starting another payment.");
+        return;
+      }
       if (!response.ok && response.status !== 202) throw new Error(result.error || "Payment verification failed.");
       if (result.status === "credited") {
         try {
@@ -176,7 +191,10 @@ export default function FundWalletPage() {
       }
     };
     const onOnline = () => {
-      if (document.visibilityState === "visible") void verifyPayment(true);
+      if (document.visibilityState === "visible" && followUpChecks < 3) {
+        followUpChecks += 1;
+        void verifyPayment(true);
+      }
     };
     window.addEventListener("focus", onReturn);
     window.addEventListener("online", onOnline);
