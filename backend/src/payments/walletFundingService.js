@@ -54,10 +54,22 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
       await paymentStore.create(payment);
       // A timeout or lost response is ambiguous: the provider may have created
       // the transaction. Keep the reference pending so verification can reconcile it.
-      const initialized = await provider.initialize({
-        reference, amountMinor, currency: PAYMENT_CURRENCY,
-        customerUid: payment.ownerUid, customerEmail,
-      });
+      let initialized;
+      try {
+        initialized = await provider.initialize({
+          reference, amountMinor, currency: PAYMENT_CURRENCY,
+          customerUid: payment.ownerUid, customerEmail,
+        });
+      } catch (error) {
+        // Return the owner-bound reference to the authenticated client. A lost
+        // provider response must remain reconcilable instead of becoming orphaned.
+        if (error && typeof error === "object") {
+          error.paymentReference = reference;
+          error.paymentAmountMinor = amountMinor;
+          error.paymentStatus = "pending";
+        }
+        throw error;
+      }
       return Object.freeze({
         reference, amountMinor, currency: PAYMENT_CURRENCY, status: initialized.status,
         authorizationUrl: initialized.authorizationUrl ?? null,

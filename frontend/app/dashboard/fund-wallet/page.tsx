@@ -286,14 +286,21 @@ export default function FundWalletPage() {
         body: JSON.stringify({ amount: clean }), cache: "no-store"
       });
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Unable to start funding.");
-      if (typeof result.accessCode !== "string" || !result.accessCode.trim()) throw new Error("Paystack did not return a secure checkout session.");
+      if (!response.ok && response.status !== 202) throw new Error(result.error || "Unable to start funding.");
       if (typeof result.reference !== "string" || !/^kizzpay_[a-f0-9]{32}$/.test(result.reference)) throw new Error("The server returned an invalid payment reference.");
       setReference(result.reference);
       try {
         sessionStorage.setItem("kizzpay_pending_funding_reference", result.reference);
         sessionStorage.setItem("kizzpay_pending_funding_amount", clean);
       } catch {}
+      if (response.status === 202 || result.status === "pending" && !result.accessCode) {
+        setCheckoutActive(false);
+        setCheckoutClosed(false);
+        setStatus("warning");
+        setMessage("The provider response was interrupted. Your funding request is saved and KizzPay will check its status. Your wallet has not been credited.");
+        return;
+      }
+      if (typeof result.accessCode !== "string" || !result.accessCode.trim()) throw new Error("Paystack did not return a secure checkout session.");
 
       // Paystack Popup can render too narrowly in phone-sized viewports.
       // Use Paystack's hosted checkout page on mobile so it gets the full screen.

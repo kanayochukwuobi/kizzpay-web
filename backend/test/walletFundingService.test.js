@@ -136,8 +136,17 @@ test("ambiguous provider initialization failure leaves a verifiable pending paym
     },
   };
   const { service, payments } = makeHarness({ provider });
-  await assert.rejects(service.initialize({ ownerUid: "customer-a", amount: "1000" }), /provider unavailable/);
+  let initializationError;
+  try {
+    await service.initialize({ ownerUid: "customer-a", amount: "1000" });
+  } catch (error) {
+    initializationError = error;
+  }
+  assert.match(initializationError.message, /provider unavailable/);
   const [record] = payments.values();
+  assert.equal(initializationError.paymentReference, record.reference);
+  assert.equal(initializationError.paymentStatus, "pending");
+  assert.equal(initializationError.paymentAmountMinor, 100000);
   assert.equal(record.status, "pending");
   const verification = await service.verify({ ownerUid: "customer-a", reference: record.reference });
   assert.equal(verification.status, "pending");

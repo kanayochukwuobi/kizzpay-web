@@ -125,8 +125,22 @@ export function createWalletFundingRouter({ requireFirebaseAuth, fundingService,
       });
     } catch (error) {
       console.error("Wallet funding initialization failed:", error?.code || error?.message);
+      if (typeof error?.paymentReference === "string"
+        && /^kizzpay_[a-f0-9]{32}$/.test(error.paymentReference)
+        && error.paymentStatus === "pending"
+        && Number.isSafeInteger(error.paymentAmountMinor)) {
+        return res.status(202).set("Cache-Control", "no-store").json({
+          reference: error.paymentReference,
+          amountMinor: error.paymentAmountMinor,
+          currency: "NGN",
+          status: "pending",
+          authorizationUrl: null,
+          accessCode: null,
+          message: "The provider response was interrupted. This payment remains pending and can be checked safely.",
+        });
+      }
       const status = statusForFundingError(error);
-      return res.status(status).json({
+      return res.status(status).set("Cache-Control", "no-store").json({
         error: status === 400 ? error.message : "Unable to initialize wallet funding right now.",
       });
     }
