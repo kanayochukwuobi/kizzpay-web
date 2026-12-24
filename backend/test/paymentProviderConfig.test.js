@@ -75,6 +75,25 @@ test("public HTTPS and local loopback frontends configure wallet callbacks", asy
   assert.equal(callback, "http://localhost:3000/dashboard/fund-wallet");
 });
 
+test("local development defaults the Paystack callback to the local Fund Wallet page", async () => {
+  let callback;
+  const provider = createConfiguredPaymentProvider({
+    env: { NODE_ENV: "development", PAYMENT_PROVIDER: "paystack_test", PAYSTACK_SECRET_KEY: validTestKey },
+    fetchImpl: async (_url, options) => {
+      callback = JSON.parse(options.body).callback_url;
+      return { ok: true, status: 200, async json() { return { status: true, data: { reference: "kizzpay_0123456789abcdef0123456789abcdef", authorization_url: "https://checkout.paystack.com/test" } }; } };
+    },
+  });
+  await provider.initialize({
+    reference: "kizzpay_0123456789abcdef0123456789abcdef",
+    amountMinor: 10000,
+    currency: "NGN",
+    customerUid: "customer-a",
+    customerEmail: "customer@example.com",
+  });
+  assert.equal(callback, "http://localhost:3000/dashboard/fund-wallet");
+});
+
 test("paystack_test accepts a restricted Test Mode API key", () => {
   const provider = createConfiguredPaymentProvider({
     env: {
