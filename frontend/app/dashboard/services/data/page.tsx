@@ -233,7 +233,7 @@ export default function MobileDataPage() {
 
       <div className="kp-data-content">
         <section className="kp-data-hero">
-          <div><span>STAY CONNECTED</span><h1>Mobile Data</h1><p>Choose a plan that fits your browsing needs.</p></div>
+          <div><span>STAY CONNECTED</span><h1>Mobile Data</h1></div>
           <div className="kp-data-hero-art"><Wifi size={66} strokeWidth={1.5} /><span /></div>
         </section>
 
@@ -251,7 +251,7 @@ export default function MobileDataPage() {
         </section>
 
         <section className="kp-data-card">
-          <div className="kp-data-section-title"><span><Smartphone size={20} /></span><div><h2>Recipient Number</h2><p>Enter the Nigerian mobile number</p></div></div>
+          <div className="kp-data-section-title"><span><Smartphone size={20} /></span><div><h2>Recipient Number</h2></div></div>
           <label className="kp-data-phone-field"><Smartphone size={19} /><input type="tel" inputMode="numeric" autoComplete="tel-national" maxLength={11} placeholder="08012345678" value={phone} onChange={(event) => handlePhoneChange(event.target.value)} aria-label="Mobile number" /></label>
           <p className="kp-data-hint">11 digits, starting with 0.</p>
           {phone.length > 0 && !phoneHas11Digits && <p className="kp-data-warning">Enter the complete 11-digit number.</p>}
@@ -261,7 +261,7 @@ export default function MobileDataPage() {
         </section>
 
         <section className="kp-data-card kp-data-plans-card">
-          <div className="kp-data-section-title"><span><Database size={20} /></span><div><h2>Choose Data Plan</h2><p>Available plans and categories are supplied by KizzPay</p></div></div>
+          <div className="kp-data-section-title"><span><Database size={20} /></span><div><h2>Choose Data Plan</h2></div></div>
           <div className="kp-data-category-tabs" role="tablist" aria-label="Data plan categories">
             {categories.map((item) => <button key={item.id} type="button" role="tab" aria-selected={category === item.id} className={category === item.id ? "active" : ""} onClick={() => { setCategory(item.id); setSelectedPlan(""); }}>{item.label}</button>)}
           </div>
@@ -287,7 +287,7 @@ export default function MobileDataPage() {
         <button className="kp-data-continue" type="button" disabled={!phoneIsValid || !selectedNetwork || selectedNetwork.status !== "active" || !activePlan}>
           Continue <ChevronRight size={18} />
         </button>
-        <p className="kp-data-footer-note">Data purchases will be enabled after secure payment and provider connections are integrated.</p>
+        <p className="kp-data-footer-note">Purchases are not available yet.</p>
       </div>
     </main>
   );
