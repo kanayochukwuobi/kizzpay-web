@@ -30,7 +30,8 @@ export function createConfiguredPaymentProvider({
 
   let callbackUrl;
   try {
-    const frontend = new URL(String(env.FRONTEND_URL || ""));
+    const configuredFrontend = String(env.FRONTEND_URL || (env.NODE_ENV !== "production" ? "http://localhost:3000" : ""));
+    const frontend = new URL(configuredFrontend);
     const isLoopback = ["localhost", "127.0.0.1", "[::1]"].includes(frontend.hostname);
     // Paystack redirects the customer's browser, so a loopback callback is
     // valid for local testing even though Paystack cannot call localhost as a webhook.
