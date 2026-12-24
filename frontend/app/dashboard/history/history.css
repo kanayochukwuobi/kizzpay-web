@@ -341,3 +341,7 @@
 @keyframes kp-brand-loader-pulse{0%,100%{opacity:.55;transform:scale(.94)}50%{opacity:1;transform:scale(1)}}
 @media(max-width:600px){.kp-transaction-loading{min-height:150px;border-radius:14px}.kp-transaction-loading-logo{width:48px;height:48px;border-radius:14px}.kp-transaction-loading-logo img{width:31px;height:31px}}
 @media(prefers-reduced-motion:reduce){.kp-transaction-loading-logo{animation:none;opacity:1}}
+
+/* Align the successful-status tick consistently with its label. */
+.kp-history-status{min-height:18px;display:inline-flex;align-items:center;justify-content:center;gap:4px;line-height:1;white-space:nowrap}
+.kp-history-status svg{width:11px;height:11px;display:block;flex:0 0 11px;stroke-width:2.5;align-self:center;transform:translateY(-.25px)}
