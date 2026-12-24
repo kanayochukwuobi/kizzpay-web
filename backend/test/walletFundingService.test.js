@@ -154,10 +154,10 @@ test("failed provider initialization marks its pending record unusable", async (
   );
   const [record] = payments.values();
   assert.equal(record.status, "initialization_failed");
-  await assert.rejects(
-    service.verify({ ownerUid: "customer-a", reference: record.reference }),
-    { code: "PAYMENT_STATE_CONFLICT" },
-  );
+  const verification = await service.verify({ ownerUid: "customer-a", reference: record.reference });
+  assert.equal(verification.status, "initialization_failed");
+  assert.equal(verification.credited, false);
+  assert.equal(verification.alreadyResolved, true);
 });
 
 test("verification retry reuses one ledger journal when payment status update fails", async () => {
