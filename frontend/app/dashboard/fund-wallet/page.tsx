@@ -14,6 +14,7 @@ export default function FundWalletPage() {
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [reference, setReference] = useState("");
   const [busy, setBusy] = useState(false);
+  const [checkoutClosed, setCheckoutClosed] = useState(false);
   const [paystackReady, setPaystackReady] = useState(false);
   const [status, setStatus] = useState<"info" | "success" | "warning" | "error">("info");
   const [message, setMessage] = useState("");
@@ -55,12 +56,13 @@ export default function FundWalletPage() {
         ? callbackReference : saved;
       if (candidate && /^kizzpay_[a-f0-9]{32}$/.test(candidate)) {
         setReference(candidate);
+        setCheckoutClosed(wasCancelled);
         sessionStorage.setItem("kizzpay_pending_funding_reference", candidate);
         if (callbackReference || wasCancelled) {
           window.history.replaceState({}, "", window.location.pathname);
           if (wasCancelled) {
             setStatus("warning");
-            setMessage("Checkout was cancelled or not completed. KizzPay is checking the transaction before updating your wallet.");
+            setMessage("Checkout was closed. Your wallet has not been credited. If you completed payment just before closing, check its status.");
           }
         } else {
           setMessage("Payment awaiting confirmation.");
@@ -111,7 +113,7 @@ export default function FundWalletPage() {
           provider_verification_incomplete: "Paystack has not returned all the details needed to confirm this payment.",
         };
         const reason = typeof result.verificationReason === "string" ? result.verificationReason : "";
-        setMessage((reasons[reason] || "Payment is not confirmed yet.") + " Your wallet has not been credited. KizzPay will keep checking; you can also check manually.");
+        setMessage((reasons[reason] || "Payment is not confirmed yet.") + " Your wallet has not been credited. You can check again manually.");
       }
     } catch (error) {
       setStatus("error");
@@ -120,21 +122,31 @@ export default function FundWalletPage() {
   }, [user, reference]);
 
   useEffect(() => {
-    if (!reference) return;
-    const onReturn = () => { if (document.visibilityState === "visible") void verifyPayment(true); };
+    if (!reference || checkoutClosed) return;
+    let followUpChecks = 0;
+    const onReturn = () => {
+      if (document.visibilityState === "visible" && followUpChecks < 3) {
+        followUpChecks += 1;
+        void verifyPayment(true);
+      }
+    };
     window.addEventListener("focus", onReturn);
     document.addEventListener("visibilitychange", onReturn);
-    // Reconcile after reload and poll while the provider is still settling.
     void verifyPayment(true);
     const poll = window.setInterval(() => {
-      if (document.visibilityState === "visible") void verifyPayment(true);
-    }, 10_000);
+      if (document.visibilityState === "visible" && followUpChecks < 3) {
+        followUpChecks += 1;
+        void verifyPayment(true);
+      } else if (followUpChecks >= 3) {
+        window.clearInterval(poll);
+      }
+    }, 5_000);
     return () => {
       window.clearInterval(poll);
       window.removeEventListener("focus", onReturn);
       document.removeEventListener("visibilitychange", onReturn);
     };
-  }, [reference, verifyPayment]);
+  }, [reference, checkoutClosed, verifyPayment]);
 
   async function startCheckout() {
     if (!user || busy || initializeLock.current) return;
@@ -147,6 +159,7 @@ export default function FundWalletPage() {
       setStatus("error"); setMessage("Secure checkout is still loading. Please try again in a moment."); return;
     }
     initializeLock.current = true;
+    setCheckoutClosed(false);
     setBusy(true); setStatus("info"); setMessage("Preparing secure checkout...");
     try {
       const token = await user.getIdToken();
@@ -162,12 +175,30 @@ export default function FundWalletPage() {
       if (typeof result.reference !== "string" || !/^kizzpay_[a-f0-9]{32}$/.test(result.reference)) throw new Error("The server returned an invalid payment reference.");
       setReference(result.reference);
       try { sessionStorage.setItem("kizzpay_pending_funding_reference", result.reference); } catch {}
-      const PaystackConstructor = (window as Window & { Paystack?: new () => { resumeTransaction: (accessCode: string) => void } }).Paystack;
+      const PaystackConstructor = (window as Window & { Paystack?: new () => { resumeTransaction: (accessCode: string, callbacks?: { onSuccess?: (transaction: { reference?: string }) => void; onCancel?: () => void; onError?: (error: { message?: string }) => void }) => void } }).Paystack;
       if (!PaystackConstructor) throw new Error("Secure checkout could not be opened. Please refresh and try again.");
       const popup = new PaystackConstructor();
       setMessage("KizzPay secure checkout is opening. Complete payment in the secure payment window.");
-      popup.resumeTransaction(result.accessCode.trim());
+      popup.resumeTransaction(result.accessCode.trim(), {
+        onSuccess: () => {
+          setCheckoutClosed(false);
+          setStatus("info");
+          setMessage("Payment submitted. Confirming with Paystack...");
+          void verifyPayment(false);
+        },
+        onCancel: () => {
+          setCheckoutClosed(true);
+          setStatus("warning");
+          setMessage("Checkout was closed. Your wallet has not been credited. If you completed payment just before closing, check its status.");
+        },
+        onError: error => {
+          setCheckoutClosed(true);
+          setStatus("error");
+          setMessage(error?.message || "Paystack checkout could not be opened.");
+        }
+      });
     } catch (error) {
+      setCheckoutClosed(true);
       setStatus("error"); setMessage(error instanceof Error ? error.message : "Unable to start funding.");
     } finally { initializeLock.current = false; setBusy(false); }
   }
@@ -228,8 +259,8 @@ export default function FundWalletPage() {
               <button type="button" onClick={startCheckout} disabled={busy || !paystackReady} className="kp-fund-submit">{busy ? "Preparing secure checkout..." : !paystackReady ? "Loading secure checkout..." : "Continue to payment"} <ArrowRight size={17}/></button>
             </> : <div className="kp-fund-result kp-fund-result-pending">
               <span className="kp-fund-result-icon"><Clock3 size={25}/></span>
-              <h3>Payment awaiting confirmation</h3>
-              <p>When you return from checkout, KizzPay checks the payment automatically. You can also check manually.</p>
+              <h3>{checkoutClosed ? "Checkout closed" : "Payment awaiting confirmation"}</h3>
+              <p>{checkoutClosed ? "No wallet credit has been made. If you completed the payment before closing checkout, check its status below." : "KizzPay is confirming the payment with Paystack. You can also check manually."}</p>
               <button type="button" onClick={() => void verifyPayment(false)} disabled={busy} className="kp-fund-submit">{busy ? "Checking payment..." : "Check payment status"} <ArrowRight size={17}/></button>
               <small className="kp-fund-reference">Reference: {reference.slice(0, 17)}…</small>
             </div>}
