@@ -89,7 +89,15 @@ export function createWalletFundingRouter({ requireFirebaseAuth, fundingService 
         amount,
         customerEmail: req.firebaseUser.email,
       });
-      return res.status(201).set("Cache-Control", "no-store").json(result);
+      return res.status(201).set("Cache-Control", "no-store").json({
+        reference: result.reference,
+        amountMinor: result.amountMinor,
+        currency: result.currency,
+        status: result.status,
+        authorizationUrl: result.authorizationUrl,
+        accessCode: result.accessCode,
+        message: result.message,
+      });
     } catch (error) {
       console.error("Wallet funding initialization failed:", error?.code || error?.message);
       const status = statusForFundingError(error);
