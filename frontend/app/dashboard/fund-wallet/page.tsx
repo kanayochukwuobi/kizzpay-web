@@ -142,9 +142,7 @@ export default function FundWalletPage() {
     if (!Number.isFinite(numeric) || numeric < 100 || !/^\d+(?:\.\d{1,2})?$/.test(clean)) {
       setStatus("error"); setMessage("Enter a valid amount of at least ₦100.00, with no more than two decimal places."); return;
     }
-    const popup = window.open("about:blank", "_blank");
-    if (!popup) { setStatus("error"); setMessage("Your browser blocked the checkout tab. Allow pop-ups for this site and try again."); return; }
-    popup.opener = null; setBusy(true); setStatus("info"); setMessage("Preparing secure checkout...");
+    setBusy(true); setStatus("info"); setMessage("Preparing secure checkout...");
     try {
       const token = await user.getIdToken();
       const api = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
@@ -161,10 +159,10 @@ export default function FundWalletPage() {
       if (typeof result.reference !== "string" || !/^kizzpay_[a-f0-9]{32}$/.test(result.reference)) throw new Error("The server returned an invalid payment reference.");
       setReference(result.reference);
       try { sessionStorage.setItem("kizzpay_pending_funding_reference", result.reference); } catch {}
-      setMessage("Checkout is open in a new tab. Complete payment there, then return here. KizzPay will automatically check the result.");
-      popup.location.href = url.toString();
+      setMessage("Redirecting to secure checkout...");
+      window.location.assign(url.toString());
     } catch (error) {
-      popup.close(); setStatus("error"); setMessage(error instanceof Error ? error.message : "Unable to start funding.");
+      setStatus("error"); setMessage(error instanceof Error ? error.message : "Unable to start funding.");
     } finally { initializeLock.current = false; setBusy(false); }
   }
 
