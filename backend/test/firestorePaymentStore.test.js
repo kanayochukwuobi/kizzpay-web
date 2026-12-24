@@ -33,6 +33,23 @@ function makeFakeFirestore() {
         },
       };
     },
+    where(field, operator, value) {
+      assert.equal(field, "ownerUid");
+      assert.equal(operator, "==");
+      return {
+        limit(max) {
+          return {
+            async get() {
+              const docs = [...documents.entries()]
+                .filter(([, data]) => data[field] === value)
+                .slice(0, max)
+                .map(([path, data]) => ({ id: path.split("/").pop(), data: () => ({ ...data }) }));
+              return { docs };
+            },
+          };
+        },
+      };
+    },
   };
   const db = {
     collection(name) {
@@ -204,4 +221,19 @@ test("provider status updates are owner-scoped and only accept terminal states",
     /terminal provider payment status/,
   );
   assert.equal([...documents.values()][0].status, "pending");
+});
+
+
+test("lists only the authenticated owner's funding attempts", async () => {
+  const { store } = makeStore();
+  await store.create(payment());
+  await store.create(payment({
+    reference: "kizzpay_ffffffffffffffffffffffffffffffff",
+    ownerUid: "customer-b",
+  }));
+  const records = await store.listForOwner("customer-a", 20);
+  assert.equal(records.length, 1);
+  assert.equal(records[0].ownerUid, "customer-a");
+  assert.equal(records[0].status, "pending");
+  await assert.rejects(() => store.listForOwner("customer-a", 101), /between 1 and 100/);
 });
