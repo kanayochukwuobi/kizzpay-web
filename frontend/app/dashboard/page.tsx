@@ -840,8 +840,7 @@ useEffect(() => {
               {latestTransaction ? (latestTransaction.direction === "credit" ? <ArrowDownLeft size={17} /> : <ArrowUpRight size={17} />) : <History size={17} />}
             </span>
             <span className="kp-latest-transaction-copy">
-              <b>{latestTransaction ? latestTransaction.description.replaceAll("_", " ") : "Transaction history"}</b>
-              <small>{latestTransaction ? `${latestTransaction.status.replaceAll("_", " ")} · ${new Date(latestTransaction.createdAt).toLocaleString("en-NG", { dateStyle: "medium", timeStyle: "short" })}` : "Your latest activity will appear here."}</small>
+              <b>{latestTransaction ? (latestTransaction.type === "wallet_funding" ? "Wallet Funding" : latestTransaction.description.replaceAll("_", " ")) : "Transaction history"}</b>
             </span>
             {latestTransaction && <strong className={latestTransaction.direction}>{latestTransaction.direction === "credit" ? "+" : "−"}{new Intl.NumberFormat("en-NG", { style: "currency", currency: latestTransaction.currency, minimumFractionDigits: 2 }).format(latestTransaction.amountMinor / 100)}</strong>}
             <span className="kp-latest-transaction-link">Transactions <ArrowRight size={14} /></span>
@@ -884,8 +883,7 @@ useEffect(() => {
               {latestTransaction ? (latestTransaction.direction === "credit" ? <ArrowDownLeft size={17} /> : <ArrowUpRight size={17} />) : <History size={17} />}
             </span>
             <span className="kp-latest-transaction-copy">
-              <b>{latestTransaction ? latestTransaction.description.replaceAll("_", " ") : "Transaction history"}</b>
-              <small>{latestTransaction ? `${latestTransaction.status.replaceAll("_", " ")} · ${new Date(latestTransaction.createdAt).toLocaleString("en-NG", { dateStyle: "medium", timeStyle: "short" })}` : "Your latest activity will appear here."}</small>
+              <b>{latestTransaction ? (latestTransaction.type === "wallet_funding" ? "Wallet Funding" : latestTransaction.description.replaceAll("_", " ")) : "Transaction history"}</b>
             </span>
             {latestTransaction && <strong className={latestTransaction.direction}>{latestTransaction.direction === "credit" ? "+" : "−"}{new Intl.NumberFormat("en-NG", { style: "currency", currency: latestTransaction.currency, minimumFractionDigits: 2 }).format(latestTransaction.amountMinor / 100)}</strong>}
             <span className="kp-latest-transaction-link">Transactions <ArrowRight size={14} /></span>
