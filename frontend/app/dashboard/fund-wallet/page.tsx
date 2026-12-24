@@ -44,10 +44,18 @@ export default function FundWalletPage() {
 
   useEffect(() => {
     try {
+      const callbackReference = new URLSearchParams(window.location.search).get("reference");
       const saved = sessionStorage.getItem("kizzpay_pending_funding_reference");
-      if (saved && /^kizzpay_[a-f0-9]{32}$/.test(saved)) {
-        setReference(saved);
-        setMessage("A payment is awaiting confirmation. Complete checkout if it is still open; KizzPay will check its status when you return.");
+      const candidate = callbackReference && /^kizzpay_[a-f0-9]{32}$/.test(callbackReference)
+        ? callbackReference : saved;
+      if (candidate && /^kizzpay_[a-f0-9]{32}$/.test(candidate)) {
+        setReference(candidate);
+        sessionStorage.setItem("kizzpay_pending_funding_reference", candidate);
+        if (callbackReference) {
+          window.history.replaceState({}, "", window.location.pathname);
+        } else {
+          setMessage("Payment awaiting confirmation.");
+        }
       }
     } catch {}
   }, []);
