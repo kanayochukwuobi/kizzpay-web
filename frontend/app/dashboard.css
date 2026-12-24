@@ -4057,3 +4057,37 @@
 .kp-fund-promotion p{margin:3px 0 0;color:var(--kp-muted);font-size:9px;line-height:1.4}
 .kp-fund-promotion a{display:inline-flex;align-items:center;gap:5px;color:var(--kp-accent);font-size:10px;font-weight:800;text-decoration:none;white-space:nowrap}
 @media(max-width:650px){.kp-fund-promotion{grid-template-columns:auto minmax(0,1fr);gap:9px;padding:12px}.kp-fund-promotion>span{grid-column:1/-1;justify-self:start}.kp-fund-promotion a{grid-column:2;justify-self:start}}
+
+
+/* Fund Wallet header: independent back control and page title. */
+.kp-fund-page .kp-fund-page-header{display:flex;align-items:center;justify-content:flex-start;gap:17px;margin:0 0 25px}
+.kp-fund-page .kp-fund-page-header .kp-wallet-flow-back{width:48px;height:48px;min-height:48px;display:grid;place-items:center;flex:0 0 auto;padding:0;border:1px solid var(--kp-border);border-radius:13px;background:var(--kp-surface);color:var(--kp-text);box-shadow:var(--kp-shadow);transition:border-color .18s,transform .18s}
+.kp-fund-page .kp-fund-page-header .kp-wallet-flow-back svg{width:23px;height:23px;color:var(--kp-text)}
+.kp-fund-page .kp-fund-page-header .kp-wallet-flow-back:hover{border-color:var(--kp-text);color:var(--kp-text);transform:translateX(-2px)}
+.kp-fund-page .kp-fund-page-header h1{margin:0;color:var(--kp-text);font-size:clamp(22px,2.2vw,27px);font-weight:850;letter-spacing:-.65px}
+
+/* Fund Wallet campaign spans the full content width below the form on every screen. */
+.kp-fund-page .kp-fund-promotion{width:100%;min-height:94px;grid-template-columns:auto minmax(0,1fr) auto;gap:18px;margin:22px 0 0;padding:20px 24px;border-radius:15px}
+.kp-fund-page .kp-fund-promotion>span{font-size:9px;padding:8px 10px}
+.kp-fund-page .kp-fund-promotion b{font-size:14px}
+.kp-fund-page .kp-fund-promotion p{font-size:11px;line-height:1.55}
+.kp-fund-page .kp-fund-promotion a{font-size:12px}
+@media(max-width:650px){
+ .kp-fund-page .kp-fund-page-header{gap:14px;margin-bottom:16px}
+ .kp-fund-page .kp-fund-page-header .kp-wallet-flow-back{width:46px;height:46px;min-height:46px;border-radius:12px}
+ .kp-fund-page .kp-fund-page-header h1{font-size:23px}
+ .kp-fund-page .kp-fund-promotion{grid-template-columns:minmax(0,1fr) auto;gap:9px;margin-top:17px;padding:15px;border-radius:13px}
+ .kp-fund-page .kp-fund-promotion>span{grid-column:1/-1;justify-self:start}
+ .kp-fund-page .kp-fund-promotion b{font-size:12px}
+ .kp-fund-page .kp-fund-promotion p{font-size:10px}
+ .kp-fund-page .kp-fund-promotion a{grid-column:2;grid-row:2;font-size:10px}
+}
+
+/* Dashboard latest-activity strip: concise title and amount only. */
+.kp-latest-transaction-copy{gap:0}
+.kp-latest-transaction-copy b{font-size:14px!important;font-weight:850!important;line-height:1.35}
+.kp-latest-transaction>strong{font-size:14px!important;font-weight:850}
+@media(max-width:650px){
+ .kp-latest-transaction-mobile .kp-latest-transaction-copy b{font-size:13px!important}
+ .kp-latest-transaction-mobile>strong{font-size:12px!important}
+}
