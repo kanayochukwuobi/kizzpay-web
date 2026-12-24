@@ -142,8 +142,7 @@ export default function FundWalletPage() {
   return <main className="kp-dashboard kp-wallet-flow-page kp-fund-page" data-theme={theme}>
     <div className="kp-wallet-flow-inner">
       <header className="kp-wallet-page-header">
-        <Link href="/dashboard" className="kp-wallet-flow-back"><ArrowLeft size={17}/> Dashboard</Link>
-        <div className="kp-wallet-breadcrumb"><span>Wallet</span><ArrowRight size={13}/><b>Fund wallet</b></div>
+        <Link href="/dashboard" className="kp-wallet-flow-back"><ArrowLeft size={17}/> Fund wallet</Link>
       </header>
 
       <div className="kp-fund-layout">
