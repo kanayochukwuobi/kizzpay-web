@@ -109,3 +109,23 @@
 .kp-sp-page .kp-sp-header .kp-sp-history:focus-visible{outline:2px solid #1749c9;outline-offset:3px;border-radius:4px}
 .kp-sp-page .kp-sp-empty{color:var(--sp-muted)}
 .kp-sp-page[data-theme="dark"] .kp-sp-empty{color:#a4b0c7}
+
+/* Branded, consistent service-page dropdown menu. */
+.kp-sp-select{position:relative;width:100%;min-width:0}
+.kp-sp-select-trigger{width:100%;height:50px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 14px;border:1px solid #dce4f0;border-radius:12px;background:#f8faff;color:var(--sp-ink);font:600 13px "DM Sans",sans-serif;text-align:left;cursor:pointer;transition:border-color .18s,box-shadow .18s,background .18s}
+.kp-sp-page[data-theme="dark"] .kp-sp-select-trigger{border-color:#30415f;background:#14233d;color:#f3f6ff}
+.kp-sp-select-trigger:hover,.kp-sp-select-trigger.open{border-color:#2863d8;box-shadow:0 0 0 3px rgba(40,99,216,.11)}
+.kp-sp-select-trigger svg{flex:0 0 auto;color:#74839c;transition:transform .18s}
+.kp-sp-select-trigger.open svg{transform:rotate(180deg);color:#2863d8}
+.kp-sp-select-dismiss{position:fixed;inset:0;z-index:1190;border:0;background:transparent;cursor:default}
+.kp-sp-select-menu{position:absolute;top:calc(100% + 7px);left:0;right:0;z-index:1191;max-height:min(240px,45vh);overflow:auto;padding:6px;border:1px solid #dfe6f1;border-radius:13px;background:#fff;box-shadow:0 16px 36px rgba(18,38,75,.18);overscroll-behavior:contain;animation:kp-sp-menu-in .14s ease-out}
+.kp-sp-page[data-theme="dark"] .kp-sp-select-menu{border-color:#30415f;background:#14233d;box-shadow:0 16px 36px rgba(0,0,0,.35)}
+.kp-sp-select-menu button{width:100%;min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 11px;border:0;border-radius:9px;background:transparent;color:#263550;font:600 12px "DM Sans",sans-serif;text-align:left;cursor:pointer}
+.kp-sp-page[data-theme="dark"] .kp-sp-select-menu button{color:#edf3ff}
+.kp-sp-select-menu button:hover{background:#f1f5fc}
+.kp-sp-page[data-theme="dark"] .kp-sp-select-menu button:hover{background:#1c3150}
+.kp-sp-select-menu button.selected{background:#edf4ff;color:#174fc4;font-weight:750}
+.kp-sp-page[data-theme="dark"] .kp-sp-select-menu button.selected{background:#203c65;color:#8eb5ff}
+.kp-sp-select-menu button svg{flex:0 0 auto}
+@keyframes kp-sp-menu-in{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){.kp-sp-select-menu{animation:none}}
