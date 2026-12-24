@@ -145,7 +145,7 @@ export default function GamesPage() {
         </section>
 
         <section className="kp-games-panel">
-          <div className="kp-games-section-title"><span><Gamepad2 size={23} /></span><div><h2>Select Game</h2><p>Search and choose a game</p></div></div>
+          <div className="kp-games-section-title"><span><Gamepad2 size={23} /></span><div><h2>Select Game</h2></div></div>
           <label className="kp-games-search"><Search size={21} /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search game" /></label>
           {loadingGames ? <p className="kp-games-empty">Loading available games...</p> : filteredGames.length ? <div className="kp-games-grid">{filteredGames.map((game) => <button type="button" key={game.id} className={gameId === game.id ? "selected" : ""} onClick={() => { setGameId(game.id); setPlayerId(""); }}><span className="kp-games-art">{game.imageUrl ? <img src={game.imageUrl} alt="" /> : <Gamepad2 size={34} />}</span><b>{game.name}</b></button>)}</div> : <p className="kp-games-empty">No games are available right now.</p>}{!loadingGames && hasMoreGames && <button type="button" onClick={loadMoreGames} disabled={loadingMoreGames} style={{display:"block",margin:"16px auto 0",padding:"10px 18px",borderRadius:12,border:"1px solid #8da9dc",background:"transparent",color:"inherit",fontWeight:700}}>{loadingMoreGames?"Loading...":"Load more games"}</button>}
         </section>
@@ -162,10 +162,10 @@ export default function GamesPage() {
         </section>
 
         <section className="kp-games-panel kp-games-summary">
-          <div className="kp-games-section-title"><span><ReceiptText size={23} /></span><div><h2>Order Summary</h2><p>Check your selection before continuing</p></div></div>
+          <div className="kp-games-section-title"><span><ReceiptText size={23} /></span><div><h2>Order Summary</h2></div></div>
           <div className="kp-games-summary-box"><div><span>Game</span><b>{selectedGame?.name || "--"}</b></div><div><span>Player ID</span><b>{playerId || "--"}</b></div><div><span>Pack</span><b>{selectedPack?.name || "--"}</b></div><div><span>Total to pay</span><b>{selectedPack ? money(selectedPack.price, selectedPack.currency) : "--"}</b></div></div>
           <button type="button" className="kp-games-submit" disabled={!selectedGame || !playerId.trim() || !selectedPack}><LockKeyhole size={20} /> Continue</button>
-          <p className="kp-games-hint">Purchases will be enabled when the game provider transaction connection is configured.</p>
+          <p className="kp-games-hint">Purchases are not available yet.</p>
         </section>
       </div>
     </main>
