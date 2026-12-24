@@ -3995,3 +3995,38 @@
 .kp-wallet-flow-primary-link{min-height:47px;display:inline-flex;align-items:center;justify-content:center;gap:8px;margin-top:25px;padding:0 18px;border:1px solid var(--kp-accent);border-radius:10px;background:var(--kp-accent);color:#fff!important;font-size:12px;font-weight:850;text-decoration:none}
 .kp-wallet-flow-primary-link:hover{filter:brightness(1.07)}
 @media(max-width:600px){.kp-wallet-flow-card{padding:24px 20px;border-radius:16px}.kp-wallet-flow-card h1{font-size:27px}}
+
+
+/* Fund Wallet responsive presentation and KizzPay blue identity refinement. */
+.kp-fund-page{--kp-fund-brand-blue:#1756e9;--kp-fund-bright-blue:#3688ff}
+.kp-dashboard[data-theme="dark"].kp-fund-page{--kp-fund-brand-blue:#286df0;--kp-fund-bright-blue:#79b5ff}
+.kp-fund-page .kp-fund-intro-panel{background:radial-gradient(ellipse at 75% 18%,rgba(49,125,255,.25),transparent 42%),linear-gradient(145deg,#102d5c 0%,#0c1d3b 56%,#08142b 100%)}
+.kp-dashboard[data-theme="light"].kp-fund-page .kp-fund-intro-panel{background:radial-gradient(ellipse at 78% 16%,rgba(53,130,255,.17),transparent 43%),linear-gradient(145deg,#edf4ff 0%,#dceaff 57%,#f5f8ff 100%)}
+.kp-fund-page .kp-fund-kicker,.kp-fund-page .kp-fund-intro-copy h1 em{color:var(--kp-fund-bright-blue)}
+.kp-dashboard[data-theme="light"].kp-fund-page .kp-fund-kicker,.kp-dashboard[data-theme="light"].kp-fund-page .kp-fund-intro-copy h1 em{color:var(--kp-fund-brand-blue)}
+.kp-fund-page .kp-fund-submit{background:linear-gradient(105deg,var(--kp-fund-brand-blue),#267cff);border-color:transparent;box-shadow:0 8px 20px rgba(23,86,233,.2)}
+.kp-fund-page .kp-fund-submit:hover{box-shadow:0 11px 24px rgba(23,86,233,.28)}
+.kp-fund-page .kp-fund-amount-input-wrap:focus-within{border-color:var(--kp-fund-brand-blue);box-shadow:0 0 0 3px rgba(36,117,237,.14)}
+.kp-fund-page .kp-fund-presets button:hover,.kp-fund-page .kp-fund-presets button.active{border-color:var(--kp-fund-brand-blue);background:color-mix(in srgb,var(--kp-fund-brand-blue) 10%,var(--kp-surface));color:var(--kp-fund-brand-blue)}
+.kp-fund-page .kp-wallet-page-header{justify-content:flex-start}
+.kp-fund-page .kp-wallet-flow-back{color:var(--kp-text);font-size:13px;font-weight:800}
+.kp-fund-page .kp-wallet-flow-back svg{color:var(--kp-accent)}
+@media(max-width:650px){
+ .kp-fund-page .kp-wallet-flow-inner{width:100%;max-width:520px}
+ .kp-fund-page .kp-wallet-page-header{margin-bottom:14px}
+ .kp-fund-page .kp-wallet-flow-back{min-height:38px;font-size:14px}
+ .kp-fund-page .kp-fund-intro-panel{display:none!important}
+ .kp-fund-page .kp-fund-layout{display:block;min-height:0;overflow:visible;border:0;border-radius:0;background:transparent;box-shadow:none}
+ .kp-fund-page .kp-fund-form-panel{min-height:calc(100svh - 86px);padding:clamp(23px,6vw,32px) clamp(19px,5vw,26px);border:1px solid var(--kp-border);border-radius:19px;background:var(--kp-surface);box-shadow:var(--kp-shadow)}
+ .kp-fund-page .kp-fund-form-heading{margin-bottom:30px}
+ .kp-fund-page .kp-fund-step{font-size:10px;letter-spacing:1.35px}
+ .kp-fund-page .kp-fund-form-heading h2{margin-top:17px;font-size:29px;letter-spacing:-.8px}
+ .kp-fund-page .kp-fund-form-heading p{font-size:12px}
+ .kp-fund-page .kp-fund-amount-input-wrap{height:62px}
+ .kp-fund-page .kp-fund-amount-input-wrap input{font-size:25px}
+ .kp-fund-page .kp-fund-presets{gap:8px;margin-top:18px}
+ .kp-fund-page .kp-fund-presets button{min-height:42px;font-size:11px}
+ .kp-fund-page .kp-fund-checkout-summary{margin-top:28px}
+ .kp-fund-page .kp-fund-submit{min-height:53px}
+ .kp-fund-page .kp-fund-security-note{margin-top:auto;padding-top:19px}
+}
