@@ -4030,3 +4030,20 @@
  .kp-fund-page .kp-fund-submit{min-height:53px}
  .kp-fund-page .kp-fund-security-note{margin-top:auto;padding-top:19px}
 }
+
+
+/* Fund page finishing touches: centered result and cleaner content rhythm. */
+.kp-fund-page .kp-fund-form-heading{margin-bottom:24px}
+.kp-fund-page .kp-fund-form-heading h2{margin-top:14px}
+.kp-fund-page .kp-fund-result-success{display:flex;flex-direction:column;align-items:center;text-align:center;padding:32px 24px}
+.kp-fund-page .kp-fund-result-success .kp-fund-result-icon{margin:0 auto}
+.kp-fund-page .kp-fund-result-success h3{margin-top:17px}
+.kp-fund-page .kp-fund-result-success>p{max-width:390px}
+.kp-fund-page .kp-fund-result-success .kp-fund-updated-balance{justify-items:center}
+.kp-fund-page .kp-fund-result-success .kp-fund-submit{max-width:320px}
+.kp-fund-page .kp-fund-security-note{align-items:center;margin-top:26px}
+.kp-fund-page .kp-fund-security-note p{display:block}
+.kp-fund-page .kp-fund-security-note b{font-size:11px}
+.kp-fund-page .kp-fund-test-note{margin-top:12px}
+.kp-fund-page .kp-fund-amount-input-wrap input{font-variant-numeric:tabular-nums}
+@media(max-width:650px){.kp-fund-page .kp-fund-form-panel{min-height:0}.kp-fund-page .kp-fund-form-heading{margin-bottom:25px}.kp-fund-page .kp-fund-security-note{margin-top:28px}}
