@@ -44,7 +44,7 @@ async function readPaystackResponse(response) {
   return payload.data;
 }
 
-export function createPaystackTestProvider({ secretKey, fetchImpl = globalThis.fetch }) {
+export function createPaystackTestProvider({ secretKey, callbackUrl, fetchImpl = globalThis.fetch }) {
   requireTestSecret(secretKey);
   if (typeof fetchImpl !== "function") {
     throw new TypeError("A fetch implementation is required.");
@@ -93,6 +93,7 @@ export function createPaystackTestProvider({ secretKey, fetchImpl = globalThis.f
           amount: amountMinor,
           currency: "NGN",
           reference,
+          ...(callbackUrl ? { callback_url: callbackUrl } : {}),
           metadata: {
             customer_uid: customerUid.trim(),
             kizzpay_reference: reference,
