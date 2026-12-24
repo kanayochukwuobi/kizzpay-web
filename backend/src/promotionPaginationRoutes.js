@@ -4,7 +4,7 @@ import { safePublicUrl } from "./safePublicUrl.js";
 
 const CUSTOMER_PAGE_SIZE = 24;
 const ADMIN_PAGE_SIZE = 50;
-const VALID_PLACEMENTS = new Set(["dashboard", "more_services", "airtime", "games", "gift_cards", "foreign_numbers", "cable_tv", "electricity"]);
+const VALID_PLACEMENTS = new Set(["dashboard", "more_services", "airtime", "games", "gift_cards", "foreign_numbers", "cable_tv", "electricity", "fund_wallet"]);
 const ADMIN_SCOPE = { networkId: "admin_all", category: "admin_promotions" };
 
 function customerPlacements(placement) {
