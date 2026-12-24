@@ -331,3 +331,13 @@
  .kp-transaction-detail h2,.kp-transaction-detail>strong,.kp-transaction-detail-rows>div>b{color:#17243d!important}
  .kp-transaction-detail-rows>div>span{color:#71809a!important}
 }
+
+
+/* Branded transaction loading state: compact logo pulse instead of generic skeletons. */
+.kp-transaction-loading{max-width:620px;min-height:180px;margin:0 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;border:1px solid var(--history-line);border-radius:18px;background:var(--history-panel);box-shadow:0 12px 32px rgba(20,45,85,.06)}
+.kp-transaction-loading-logo{width:54px;height:54px;display:grid;place-items:center;border-radius:16px;background:color-mix(in srgb,var(--history-blue) 10%,var(--history-panel-raised));animation:kp-brand-loader-pulse 1.45s ease-in-out infinite}
+.kp-transaction-loading-logo img{width:34px;height:34px;object-fit:contain}
+.kp-transaction-loading-label{color:var(--history-muted);font-size:11px;font-weight:650;letter-spacing:.1px}
+@keyframes kp-brand-loader-pulse{0%,100%{opacity:.55;transform:scale(.94)}50%{opacity:1;transform:scale(1)}}
+@media(max-width:600px){.kp-transaction-loading{min-height:150px;border-radius:14px}.kp-transaction-loading-logo{width:48px;height:48px;border-radius:14px}.kp-transaction-loading-logo img{width:31px;height:31px}}
+@media(prefers-reduced-motion:reduce){.kp-transaction-loading-logo{animation:none;opacity:1}}
