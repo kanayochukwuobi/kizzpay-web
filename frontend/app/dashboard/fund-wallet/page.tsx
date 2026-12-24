@@ -205,6 +205,8 @@ export default function FundWalletPage() {
           sessionStorage.setItem("kizzpay_funding_checkout_closed_reference", reference);
           sessionStorage.setItem("kizzpay_pending_funding_reference", reference);
         } catch {}
+        verifyController.current?.abort();
+        checkoutActiveRef.current = false;
       }
     };
   }, [checkoutActive, reference]);
