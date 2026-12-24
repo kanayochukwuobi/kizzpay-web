@@ -29,7 +29,8 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
   }
   if (!paymentStore || typeof paymentStore.create !== "function"
     || typeof paymentStore.get !== "function" || typeof paymentStore.markCredited !== "function"
-    || typeof paymentStore.markInitializationFailed !== "function") {
+    || typeof paymentStore.markInitializationFailed !== "function"
+    || typeof paymentStore.markProviderStatus !== "function") {
     throw new TypeError("A payment store is required.");
   }
   if (!ledgerStore || typeof ledgerStore.post !== "function") {
@@ -105,6 +106,9 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
       if (payment.status === "credited") {
         return Object.freeze({ reference, status: "credited", alreadyCredited: true });
       }
+      if (["failed", "abandoned", "cancelled", "initialization_failed"].includes(payment.status)) {
+        return Object.freeze({ reference, status: payment.status, credited: false, alreadyResolved: true });
+      }
       if (payment.status !== "pending") {
         throw safePaymentError("This payment cannot be verified in its current state.", "PAYMENT_STATE_CONFLICT");
       }
@@ -115,10 +119,35 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
         expectedCurrency: payment.currency,
         expectedCustomerUid: payment.ownerUid,
       });
-      if (result.verified !== true
-        || result.reference !== payment.reference
-        || result.amountMinor !== payment.amountMinor
-        || result.currency !== payment.currency) {
+      const identityMatches = result.reference === payment.reference
+        && result.amountMinor === payment.amountMinor
+        && result.currency === payment.currency;
+      if (!identityMatches) {
+        return Object.freeze({
+          reference,
+          status: "pending",
+          credited: false,
+          verificationReason: result.reason || "provider_verification_incomplete",
+        });
+      }
+
+      if (["failed", "abandoned", "cancelled"].includes(result.status)) {
+        const transition = await paymentStore.markProviderStatus(
+          reference,
+          payment.ownerUid,
+          result.status,
+          result.providerStatus,
+        );
+        return Object.freeze({
+          reference,
+          status: result.status,
+          credited: false,
+          providerStatus: result.providerStatus || null,
+          alreadyResolved: transition.status === "already_updated",
+        });
+      }
+
+      if (result.verified !== true || result.status !== "successful") {
         return Object.freeze({
           reference,
           status: "pending",
