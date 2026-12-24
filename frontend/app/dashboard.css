@@ -4150,3 +4150,8 @@
     margin-top:0!important;
   }
 }
+
+
+/* Secondary action for an abandoned funding checkout. */
+.kp-fund-page .kp-fund-secondary-action{width:100%;min-height:44px;margin-top:10px;padding:0 14px;border:1px solid var(--kp-border);border-radius:10px;background:var(--kp-surface);color:var(--kp-text);font-size:12px;font-weight:750;cursor:pointer;transition:border-color .18s,background .18s}
+.kp-fund-page .kp-fund-secondary-action:hover{border-color:var(--kp-accent);background:var(--kp-surface-2)}
