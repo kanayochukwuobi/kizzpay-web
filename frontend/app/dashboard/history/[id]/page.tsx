@@ -10,6 +10,12 @@ import "../history.css";
 type Transaction = { id: string; type: string; description: string; walletType: string; currency: string; direction: "credit" | "debit"; amountMinor: number; createdAt: string; status: string };
 const label = (value: string) => value.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 const money = (minor: number, currency: string) => new Intl.NumberFormat("en-NG", { style: "currency", currency, minimumFractionDigits: 2 }).format(minor / 100);
+const transactionDateLabel = (value: string | null | undefined) => {
+  if (!value) return "Date unavailable";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "Date unavailable"
+    : new Intl.DateTimeFormat("en-NG", { dateStyle: "full", timeStyle: "short" }).format(date);
+};
 
 export default function TransactionDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -54,7 +60,7 @@ export default function TransactionDetailPage() {
         <span className="kp-transaction-status"><CheckCircle2 size={15} /> {label(transaction.status)}</span>
         <div className="kp-transaction-detail-rows">
           <div><span>Transaction type</span><b>{label(transaction.type)}</b></div>
-          <div><span>Date</span><b>{new Intl.DateTimeFormat("en-NG", { dateStyle: "full", timeStyle: "short" }).format(new Date(transaction.createdAt))}</b></div>
+          <div><span>Date</span><b>{transactionDateLabel(transaction.createdAt)}</b></div>
           <div><span>Account</span><b>{label(transaction.walletType)} · {transaction.currency}</b></div>
           <div><span>Direction</span><b>{transaction.direction === "credit" ? "Money in" : "Money out"}</b></div>
           <div><span>Reference</span><b>{transaction.id}</b></div>
