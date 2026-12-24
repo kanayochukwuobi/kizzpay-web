@@ -22,6 +22,7 @@ type Transaction = {
 const title = (value: string) => (value || "transaction").replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 const money = (amountMinor: number, currency: string) => new Intl.NumberFormat("en-NG", { style: "currency", currency, minimumFractionDigits: 2 }).format(amountMinor / 100);
 const parseTransactionDate = (value: unknown): Date | null => {
+  if (value === null || value === undefined || value === "") return null;
   let candidate: unknown = value;
   if (candidate && typeof candidate === "object") {
     const timestamp = candidate as { toDate?: () => Date; seconds?: number; _seconds?: number };
