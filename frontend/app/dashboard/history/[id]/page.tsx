@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { ArrowLeft, CheckCircle2, LoaderCircle, ReceiptText, Share2 } from "lucide-react";
+import { ArrowLeft, CheckCircle2, ReceiptText, Share2, FileDown } from "lucide-react";
 import Image from "next/image";
 import { useAuth } from "@/components/AuthProvider";
 import "../history.css";
@@ -122,20 +122,37 @@ export default function TransactionDetailPage() {
     } finally { setSharing(false); }
   }
 
+  function saveTransactionPdf() {
+    if (!transaction) return;
+    window.print();
+  }
+
   const pageHeader = <header className="kp-general-history-header">
-    <Link href="/dashboard/history" aria-label="Back to history"><ArrowLeft size={21} /></Link>
+    <Link href="/dashboard/history" aria-label="Back to history"><ArrowLeft size={17} /></Link>
     <div><h1>Transaction Details</h1></div>
   </header>;
 
   if (loading || !user) return <main data-theme={theme} className="kp-general-history kp-transaction-loading-page">
     {pageHeader}
-    <section className="kp-transaction-loading-card" aria-label="Loading transaction details" aria-busy="true"><LoaderCircle size={23} /><span>Loading transaction details</span></section>
+    <section className="kp-transaction-detail kp-transaction-skeleton" aria-label="Loading transaction details" aria-busy="true">
+      <span className="kp-skeleton-circle" />
+      <span className="kp-skeleton-line title" />
+      <span className="kp-skeleton-line amount" />
+      <span className="kp-skeleton-pill" />
+      <div className="kp-skeleton-rows"><span /><span /><span /><span /><span /></div>
+    </section>
   </main>;
   return <main data-theme={theme} className="kp-general-history">
     {pageHeader}
     <section className="kp-transaction-detail">
-      {error ? <div className="kp-general-history-state"><ReceiptText size={28} /><p>{error}</p><Link href="/dashboard/history">Return to history</Link></div>
-      : !transaction ? <div className="kp-transaction-loading-card" aria-label="Loading transaction details" aria-busy="true"><LoaderCircle size={22} /><span>Loading transaction details</span></div>
+      {error ? <div className="kp-general-history-state"><ReceiptText size={28} /><p>{error}</p></div>
+      : !transaction ? <div className="kp-transaction-skeleton" aria-label="Loading transaction details" aria-busy="true">
+        <span className="kp-skeleton-circle" />
+        <span className="kp-skeleton-line title" />
+        <span className="kp-skeleton-line amount" />
+        <span className="kp-skeleton-pill" />
+        <div className="kp-skeleton-rows"><span /><span /><span /><span /><span /></div>
+      </div>
       : <>
         <span className="kp-transaction-detail-icon"><Image src="/images/kizzpay-logo.png" alt="KizzPay" width={40} height={40} /></span>
         <h2>{label(transaction.description || transaction.type)}</h2>
@@ -148,7 +165,10 @@ export default function TransactionDetailPage() {
           <div><span>Direction</span><b>{transaction.direction === "credit" ? "Money in" : "Money out"}</b></div>
           <div><span>Reference</span><b>{transaction.id}</b></div>
         </div>
-        <button type="button" className="kp-transaction-share" onClick={shareTransaction} disabled={sharing}><Share2 size={17} /> {sharing ? "Preparing image..." : "Share transaction"}</button>
+        <div className="kp-transaction-actions">
+          <button type="button" className="kp-transaction-share" onClick={shareTransaction} disabled={sharing}><Share2 size={16} /> {sharing ? "Preparing..." : "Share as image"}</button>
+          <button type="button" className="kp-transaction-pdf" onClick={saveTransactionPdf}><FileDown size={16} /> Save as PDF</button>
+        </div>
         {shareMessage && <p className="kp-transaction-share-message" role="status">{shareMessage}</p>}
       </>}
     </section>
