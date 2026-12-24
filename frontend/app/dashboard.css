@@ -4115,3 +4115,11 @@
  .kp-fund-page .kp-fund-page-header h1{font-size:18px!important;letter-spacing:-.35px!important}
  .kp-fund-page .kp-fund-form-heading h2{font-size:23px!important}
 }
+
+
+/* Keep wallet and utility page headings compact on smaller phones. */
+@media(max-width:650px){
+ .kp-wallet-flow-page:not(.kp-fund-page) .kp-wallet-flow-back{font-size:11px!important;gap:6px!important}
+ .kp-wallet-flow-page:not(.kp-fund-page) .kp-wallet-flow-back svg{width:16px!important;height:16px!important}
+ .kp-wallet-flow-page .kp-wallet-flow-card h1{font-size:23px!important;letter-spacing:-.45px!important}
+}
