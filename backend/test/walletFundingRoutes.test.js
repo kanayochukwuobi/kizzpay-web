@@ -110,7 +110,10 @@ test("funding routes return not found for an owner-scoped missing payment", asyn
   const service = { async initialize() {}, async verify() { throw error; } };
   const response = await request(makeApp({ service }), "/api/wallet-funding/verify", { reference: "unknown" });
   assert.equal(response.status, 404);
-  assert.deepEqual(await response.json(), { error: "Payment was not found." });
+  assert.deepEqual(await response.json(), {
+    code: "PAYMENT_NOT_FOUND",
+    error: "Payment was not found.",
+  });
 });
 
 test("funding routes return a safe server error for unexpected provider failures", async () => {
@@ -145,8 +148,6 @@ test("funding initialization is limited per authenticated customer", async () =>
   assert.equal(responses[10].status, 429);
   assert.equal(responses[10].headers.get("retry-after") !== null, true);
 });
-
-
 
 async function requestGet(app, path) {
   const server = app.listen(0);
