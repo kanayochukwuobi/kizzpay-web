@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowDownLeft, ArrowLeft, ArrowUpRight, CheckCircle2, ChevronDown, Download, Filter, FileText, Percent, ReceiptText, X } from "lucide-react";
+import { ArrowLeft, CheckCircle2, ChevronDown, Download, Filter, FileText, Percent, ReceiptText, X } from "lucide-react";
+import Image from "next/image";
 import { useAuth } from "@/components/AuthProvider";
 import "./history.css";
 
