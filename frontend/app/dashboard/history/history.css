@@ -302,3 +302,32 @@
  .kp-history-topbar h1{font-size:17px}
  .kp-history-download{font-size:11px}
 }
+
+
+/* Refined transaction detail sizing and print-ready PDF output. */
+.kp-general-history-header{gap:10px;margin-bottom:18px}
+.kp-general-history-header>a{width:34px;height:34px;border-radius:9px}
+.kp-general-history-header h1{font-size:17px;font-weight:750}
+.kp-transaction-skeleton{min-height:390px;padding:28px clamp(18px,4vw,34px)}
+.kp-transaction-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:20px}
+.kp-transaction-actions .kp-transaction-share,.kp-transaction-pdf{min-width:0;min-height:42px;display:flex;align-items:center;justify-content:center;gap:7px;margin:0;padding:0 10px;border:1px solid var(--history-blue);border-radius:10px;background:var(--history-blue);color:#fff;font-size:11px;font-weight:750;cursor:pointer}
+.kp-transaction-pdf{background:transparent;color:var(--history-blue)}
+.kp-transaction-actions button:disabled{opacity:.6;cursor:wait}
+@media(max-width:600px){
+ .kp-general-history-header{gap:8px;margin-bottom:14px}
+ .kp-general-history-header>a{width:31px;height:31px;border-radius:8px}
+ .kp-general-history-header>a svg{width:16px;height:16px}
+ .kp-general-history-header h1{font-size:15px;letter-spacing:-.2px}
+ .kp-transaction-skeleton{min-height:350px;padding:22px 15px}
+ .kp-transaction-actions{gap:8px;margin-top:17px}
+ .kp-transaction-actions .kp-transaction-share,.kp-transaction-pdf{min-height:39px;font-size:10px}
+}
+@media print{
+ body{background:#fff!important}
+ .kp-general-history{min-height:auto!important;padding:0!important;background:#fff!important;color:#17243d!important}
+ .kp-general-history-header{display:none!important}
+ .kp-transaction-detail{max-width:100%!important;margin:0!important;border:0!important;box-shadow:none!important;background:#fff!important;color:#17243d!important;break-inside:avoid}
+ .kp-transaction-actions,.kp-transaction-share-message{display:none!important}
+ .kp-transaction-detail h2,.kp-transaction-detail>strong,.kp-transaction-detail-rows>div>b{color:#17243d!important}
+ .kp-transaction-detail-rows>div>span{color:#71809a!important}
+}
