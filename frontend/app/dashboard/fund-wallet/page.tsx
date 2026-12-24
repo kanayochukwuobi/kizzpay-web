@@ -73,8 +73,9 @@ export default function FundWalletPage() {
     } catch {}
   }, []);
 
-  const verifyPayment = useCallback(async (quiet = false) => {
-    if (!user || !reference || lock.current) return;
+  const verifyPayment = useCallback(async (quiet = false, referenceOverride?: string) => {
+    const targetReference = referenceOverride || reference;
+    if (!user || !targetReference || lock.current) return;
     lock.current = true;
     setBusy(true);
     if (!quiet) { setStatus("info"); setMessage("Checking the payment with KizzPay and Paystack..."); }
