@@ -239,6 +239,21 @@ export default function FundWalletPage() {
       if (typeof result.reference !== "string" || !/^kizzpay_[a-f0-9]{32}$/.test(result.reference)) throw new Error("The server returned an invalid payment reference.");
       setReference(result.reference);
       try { sessionStorage.setItem("kizzpay_pending_funding_reference", result.reference); } catch {}
+
+      // Paystack Popup can render too narrowly in phone-sized viewports.
+      // Use Paystack's hosted checkout page on mobile so it gets the full screen.
+      const isPhoneViewport = window.matchMedia("(max-width: 600px)").matches;
+      if (isPhoneViewport) {
+        if (typeof result.authorizationUrl !== "string" || !/^https:\/\/checkout\.paystack\.com\//.test(result.authorizationUrl)) {
+          throw new Error("Paystack did not return a valid hosted checkout link.");
+        }
+        setCheckoutActive(false);
+        setStatus("info");
+        setMessage("Opening secure Paystack checkout...");
+        window.location.assign(result.authorizationUrl);
+        return;
+      }
+
       const PaystackConstructor = (window as Window & { PaystackPop?: new () => { resumeTransaction: (accessCode: string, callbacks?: { onSuccess?: (transaction: { reference?: string }) => void; onCancel?: () => void; onError?: (error: { message?: string }) => void }) => void } }).PaystackPop;
       if (!PaystackConstructor) throw new Error("Secure checkout could not be opened. Please refresh and try again.");
       const popup = new PaystackConstructor();
