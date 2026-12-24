@@ -85,6 +85,7 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
         currency: PAYMENT_CURRENCY,
         status: initialized.status,
         authorizationUrl: initialized.authorizationUrl ?? null,
+        accessCode: initialized.accessCode ?? null,
         message: initialized.message,
       });
     },
