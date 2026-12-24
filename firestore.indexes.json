@@ -1,6 +1,20 @@
 {
   "indexes": [
     {
+      "collectionGroup": "walletPayments",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "ownerUid",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
       "collectionGroup": "walletLedger",
       "queryScope": "COLLECTION",
       "fields": [

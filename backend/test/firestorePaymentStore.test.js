@@ -37,14 +37,21 @@ function makeFakeFirestore() {
       assert.equal(field, "ownerUid");
       assert.equal(operator, "==");
       return {
-        limit(max) {
+        orderBy(orderField, direction) {
+          assert.equal(orderField, "createdAt");
+          assert.equal(direction, "desc");
           return {
-            async get() {
-              const docs = [...documents.entries()]
-                .filter(([, data]) => data[field] === value)
-                .slice(0, max)
-                .map(([path, data]) => ({ id: path.split("/").pop(), data: () => ({ ...data }) }));
-              return { docs };
+            limit(max) {
+              return {
+                async get() {
+                  const docs = [...documents.entries()]
+                    .filter(([, data]) => data[field] === value)
+                    .sort((a, b) => Date.parse(b[1].createdAt) - Date.parse(a[1].createdAt))
+                    .slice(0, max)
+                    .map(([path, data]) => ({ id: path.split("/").pop(), data: () => ({ ...data }) }));
+                  return { docs };
+                },
+              };
             },
           };
         },
@@ -224,16 +231,27 @@ test("provider status updates are owner-scoped and only accept terminal states",
 });
 
 
-test("lists only the authenticated owner's funding attempts", async () => {
+test("lists the newest funding attempts for only the authenticated owner before applying the limit", async () => {
   const { store } = makeStore();
   await store.create(payment());
   await store.create(payment({
-    reference: "kizzpay_ffffffffffffffffffffffffffffffff",
-    ownerUid: "customer-b",
+    reference: "kizzpay_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    createdAt: "2026-12-23T10:00:00.000Z",
   }));
-  const records = await store.listForOwner("customer-a", 20);
-  assert.equal(records.length, 1);
-  assert.equal(records[0].ownerUid, "customer-a");
-  assert.equal(records[0].status, "pending");
+  await store.create(payment({
+    reference: "kizzpay_cccccccccccccccccccccccccccccccc",
+    createdAt: "2026-12-22T10:00:00.000Z",
+  }));
+  await store.create(payment({
+    reference: "kizzpay_dddddddddddddddddddddddddddddddd",
+    ownerUid: "customer-b",
+    createdAt: "2026-12-24T10:00:00.000Z",
+  }));
+  const records = await store.listForOwner("customer-a", 2);
+  assert.deepEqual(records.map((record) => record.reference), [
+    "kizzpay_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "kizzpay_cccccccccccccccccccccccccccccccc",
+  ]);
+  assert.ok(records.every((record) => record.ownerUid === "customer-a"));
   await assert.rejects(() => store.listForOwner("customer-a", 101), /between 1 and 100/);
 });

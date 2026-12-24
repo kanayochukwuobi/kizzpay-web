@@ -71,11 +71,11 @@ export function createFirestorePaymentStore({ db, serverTimestamp }) {
       }
       const snapshot = await collection
         .where("ownerUid", "==", ownerUid.trim())
+        .orderBy("createdAt", "desc")
         .limit(limit)
         .get();
       return Object.freeze(snapshot.docs
-        .map((document) => Object.freeze({ ...document.data() }))
-        .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)));
+        .map((document) => Object.freeze({ ...document.data() })));
     },
 
     async markInitializationFailed(reference, ownerUid) {
