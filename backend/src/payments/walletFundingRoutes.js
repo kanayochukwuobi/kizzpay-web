@@ -148,7 +148,8 @@ export function createWalletFundingRouter({ requireFirebaseAuth, fundingService,
     } catch (error) {
       console.error("Wallet funding verification failed:", error?.code || error?.message);
       const status = statusForFundingError(error);
-      return res.status(status).json({
+      return res.status(status).set("Cache-Control", "no-store").json({
+        code: typeof error?.code === "string" ? error.code : "PAYMENT_VERIFICATION_FAILED",
         error: status === 400 || status === 404
           ? error.message
           : "Unable to verify this payment right now.",
