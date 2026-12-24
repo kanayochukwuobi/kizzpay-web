@@ -163,10 +163,20 @@ export default function FundWalletPage() {
       setCheckoutActive(false);
       setCheckoutClosed(true);
       setStatus("warning");
-      setMessage("Checkout was closed. Your wallet has not been credited. If you completed payment just before leaving, check its status.");
+      setMessage("Payment checkout was closed. No wallet credit was made. If you completed payment just before leaving, use Check payment status.");
     };
+    const handleBackNavigation = () => {
+      if (!checkoutActive) return;
+      markCheckoutLeft();
+      window.history.pushState({ kizzpayFundingCheckout: true }, "", window.location.href);
+    };
+    window.history.pushState({ kizzpayFundingCheckout: true }, "", window.location.href);
     window.addEventListener("pagehide", markCheckoutLeft);
-    return () => window.removeEventListener("pagehide", markCheckoutLeft);
+    window.addEventListener("popstate", handleBackNavigation);
+    return () => {
+      window.removeEventListener("pagehide", markCheckoutLeft);
+      window.removeEventListener("popstate", handleBackNavigation);
+    };
   }, [checkoutActive, reference]);
 
   async function startCheckout() {
@@ -216,7 +226,7 @@ export default function FundWalletPage() {
           setCheckoutActive(false);
           setCheckoutClosed(true);
           setStatus("warning");
-          setMessage("Checkout was closed. Your wallet has not been credited. If you completed payment just before closing, check its status.");
+          setMessage("Payment cancelled. Your wallet was not credited. You can start a new funding request whenever you're ready.");
         },
         onError: error => {
           setCheckoutActive(false);
