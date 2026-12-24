@@ -138,19 +138,6 @@ export default function DashboardPage() {
   const [draftPreferredServiceNames, setDraftPreferredServiceNames] = useState<string[]>([]);
 
   useEffect(() => {
-    try {
-      const savedReference = window.sessionStorage.getItem("kizzpay_pending_funding_reference");
-      if (savedReference && /^kizzpay_[a-f0-9]{32}$/.test(savedReference)) {
-        setFundingReference(savedReference);
-        setFundingMessage("A payment is awaiting confirmation. Complete checkout if it is still open, then check its status here.");
-        setFundingTone("info");
-      }
-    } catch {
-      // Session storage may be unavailable; funding still works for this page session.
-    }
-  }, []);
-
-  useEffect(() => {
     let cancelled = false;
     async function loadQuickServices() {
       try {
