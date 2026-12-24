@@ -57,6 +57,19 @@ test("promotion API rejects unsafe URLs and invalid placements", async () => {
   });
 });
 
+test("promotion API accepts the Fund Wallet placement", async () => {
+  await withApi(async (base) => {
+    const response = await fetch(base + "/api/admin/promotions", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...promotion, placement: "fund_wallet" }),
+    });
+    assert.equal(response.status, 201);
+    const body = await response.json();
+    assert.equal(body.promotion.placement, "fund_wallet");
+  });
+});
+
 test("promotion API requires authentication", async () => {
   await withApi(async (base) => {
     const response = await fetch(base + "/api/admin/promotions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(promotion) });
