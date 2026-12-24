@@ -138,15 +138,13 @@ export default function FundWalletPage() {
   }
 
   if (loading || !user) return <main className="kp-loading"><div className="kp-loading-mark">K</div><span>Loading your KizzPay account...</span></main>;
-  const color = status === "success" ? "#16794b" : status === "error" ? "#b42318" : status === "warning" ? "#946200" : "var(--kp-muted)";
-
   return <main className="kp-dashboard kp-wallet-flow-page" data-theme={theme}>
     <section className="kp-wallet-flow-inner">
       <Link href="/dashboard" className="kp-wallet-flow-back"><ArrowLeft size={18}/> Back to dashboard</Link>
       <div className="kp-wallet-flow-card">
         <div className="kp-wallet-flow-icon"><Wallet size={27}/></div>
         <p className="kp-wallet-flow-eyebrow">KIZZPAY WALLET</p>
-        <h1 style={{ margin: "0 0 10px", fontSize: "clamp(27px, 5vw, 36px)", fontWeight: 850 }}>Fund your wallet</h1>
+        <h1>Fund your wallet</h1>
         <p className="kp-wallet-flow-intro">Add funds to your NGN spend wallet through KizzPay checkout. Available payment methods are shown securely during checkout.</p>
         {status === "success" ? <div role="status" aria-live="polite" className="kp-wallet-flow-success">
           <CheckCircle2 size={28} color="#16794b"/><h2 className="kp-wallet-flow-subheading">Payment confirmed</h2><p className="kp-wallet-flow-copy">{message}</p>
@@ -158,7 +156,7 @@ export default function FundWalletPage() {
           {!reference ? <button type="button" onClick={startCheckout} disabled={busy} className="kp-wallet-flow-primary-button">{busy ? "Preparing checkout..." : "Continue to secure checkout"}</button> :
             <div className="kp-wallet-flow-pending"><div className="kp-wallet-flow-pending-heading"><Clock3 size={19} color="#246df2"/> Payment awaiting confirmation</div><p className="kp-wallet-flow-copy">When you return from checkout, KizzPay checks the payment automatically. You can also check manually.</p><button type="button" onClick={() => void verifyPayment(false)} disabled={busy} className="kp-wallet-flow-secondary-button">{busy ? "Checking payment..." : "Check payment status"}</button><small className="kp-wallet-flow-muted">Reference: {reference.slice(0, 17)}…</small></div>}
         </>}
-        {status !== "success" && <p role="status" aria-live="polite" className="kp-wallet-flow-status">{message}</p>}
+        {status !== "success" && <p role="status" aria-live="polite" className={`kp-wallet-flow-status ${status}`}>{message}</p>}
         <p className="kp-wallet-flow-footnote">Test Mode only. Your balance comes from KizzPay's verified ledger, not from a browser message or checkout success screen.</p>
       </div>
     </section>
