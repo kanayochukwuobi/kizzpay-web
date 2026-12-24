@@ -17,6 +17,7 @@ export default function FundWalletPage() {
   const [message, setMessage] = useState("");
   const [balance, setBalance] = useState<number | null>(null);
   const lock = useRef(false);
+  const initializeLock = useRef(false);
   const [promotion, setPromotion] = useState<{ label: string; title: string; description: string; action: string; linkUrl: string } | null>(null);
 
   useEffect(() => { if (!loading && !user) router.replace("/login"); }, [loading, user, router]);
@@ -134,7 +135,8 @@ export default function FundWalletPage() {
   }, [reference, verifyPayment]);
 
   async function startCheckout() {
-    if (!user || busy) return;
+    if (!user || busy || initializeLock.current) return;
+    initializeLock.current = true;
     const clean = amount.replaceAll(",", "").trim();
     const numeric = Number(clean);
     if (!Number.isFinite(numeric) || numeric < 100 || !/^\d+(?:\.\d{1,2})?$/.test(clean)) {
@@ -163,7 +165,7 @@ export default function FundWalletPage() {
       popup.location.href = url.toString();
     } catch (error) {
       popup.close(); setStatus("error"); setMessage(error instanceof Error ? error.message : "Unable to start funding.");
-    } finally { setBusy(false); }
+    } finally { initializeLock.current = false; setBusy(false); }
   }
 
   if (loading || !user) return <main className="kp-loading"><div className="kp-loading-mark">K</div><span>Loading your KizzPay account...</span></main>;
