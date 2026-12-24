@@ -133,7 +133,8 @@ export default function TransactionHistoryPage() {
             }
           }
         } catch { /* Keep ledger history visible if attempt history is unavailable. */ }
-        records.sort((a, b) => (parseTransactionDate(b.createdAt)?.getTime() ?? 0) - (parseTransactionDate(a.createdAt)?.getTime() ?? 0));        if (!cancelled) {
+        records.sort((a, b) => (parseTransactionDate(b.createdAt)?.getTime() ?? 0) - (parseTransactionDate(a.createdAt)?.getTime() ?? 0));
+        if (!cancelled) {
           setTransactions(records);
           setNextCursor(typeof data.nextCursor === "string" ? data.nextCursor : null);
           setSelectedMonth(records[0] ? monthKey(records[0].createdAt) : monthKey(new Date().toISOString()));
