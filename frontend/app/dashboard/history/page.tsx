@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, CheckCircle2, ChevronDown, Download, Filter, Percent, ReceiptText, X } from "lucide-react";
+import { ArrowLeft, CheckCircle2, ChevronDown, Clock3, Download, Filter, Percent, ReceiptText, X, XCircle } from "lucide-react";
 import Image from "next/image";
 import { useAuth } from "@/components/AuthProvider";
 import "./history.css";
@@ -254,7 +254,7 @@ export default function TransactionHistoryPage() {
             <Link className="kp-history-item" href={item.paymentReference ? `/dashboard/fund-wallet?reference=${encodeURIComponent(item.paymentReference)}&amount=${(item.amountMinor / 100).toFixed(2)}` : `/dashboard/history/${encodeURIComponent(item.id)}`} key={item.id}>
               <span className={`kp-history-icon ${item.type.toLowerCase().includes("interest") || item.type.toLowerCase().includes("bonus") ? "special" : ""} ${item.direction}`}>{iconFor(item)}</span>
               <span className="kp-history-copy"><b>{title(item.description || item.type)}</b><small>{dateLabel(item.createdAt)}</small></span>
-              <span className="kp-history-amount"><b className={item.direction}>{item.direction === "credit" ? "+" : "−"}{money(item.amountMinor, item.currency)}</b><small className={`kp-history-status ${item.status.toLowerCase()}`}><CheckCircle2 size={11} /> {title(item.status)}</small></span>
+              <span className="kp-history-amount"><b className={item.direction}>{item.direction === "credit" ? "+" : "−"}{money(item.amountMinor, item.currency)}</b><small className={`kp-history-status ${item.status.toLowerCase()}`}>{item.status === "pending" ? <Clock3 size={11} /> : ["failed", "abandoned", "cancelled"].includes(item.status) ? <XCircle size={11} /> : <CheckCircle2 size={11} />} {title(item.status)}</small></span>
             </Link>
           ))}</div>}
         {nextCursor && !busy && <div className="kp-history-state"><button onClick={loadMoreTransactions} disabled={loadingMore}>{loadingMore ? "Loading..." : "Load more transactions"}</button></div>}
