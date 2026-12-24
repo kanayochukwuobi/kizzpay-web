@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import express from "express";
 import { createWalletFundingRouter } from "../src/payments/walletFundingRoutes.js";
 
-function makeApp({ uid = "customer-a", service, authenticated = true } = {}) {
+function makeApp({ uid = "customer-a", service, paymentStore, authenticated = true } = {}) {
   const app = express();
   app.use(express.json());
   const auth = (req, res, next) => {
@@ -14,6 +14,7 @@ function makeApp({ uid = "customer-a", service, authenticated = true } = {}) {
   app.use("/api/wallet-funding", createWalletFundingRouter({
     requireFirebaseAuth: auth,
     fundingService: service,
+    paymentStore,
   }));
   return app;
 }
@@ -145,3 +146,38 @@ test("funding initialization is limited per authenticated customer", async () =>
   assert.equal(responses[10].headers.get("retry-after") !== null, true);
 });
 
+
+
+async function requestGet(app, path) {
+  const server = app.listen(0);
+  try {
+    await new Promise((resolve) => server.once("listening", resolve));
+    const address = server.address();
+    return await fetch(`http://127.0.0.1:${address.port}${path}`, { method: "GET" });
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
+
+test("funding attempts endpoint returns only records from the authenticated owner", async () => {
+  const service = { async initialize() {}, async verify() {} };
+  let owner;
+  const paymentStore = {
+    async listForOwner(uid, limit) {
+      owner = { uid, limit };
+      return [{
+        reference: "kizzpay_0123456789abcdef0123456789abcdef",
+        amountMinor: 250000,
+        currency: "NGN",
+        status: "pending",
+        createdAt: "2026-12-24T10:00:00.000Z",
+      }];
+    },
+  };
+  const response = await requestGet(makeApp({ service, paymentStore }), "/api/wallet-funding/attempts?limit=20");
+  assert.equal(response.status, 200);
+  assert.deepEqual(owner, { uid: "customer-a", limit: 20 });
+  const body = await response.json();
+  assert.equal(body.attempts[0].status, "pending");
+  assert.equal(response.headers.get("cache-control"), "no-store");
+});
