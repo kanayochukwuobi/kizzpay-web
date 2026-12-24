@@ -129,15 +129,7 @@ export default function TransactionDetailPage() {
 
   if (loading || !user) return <main data-theme={theme} className="kp-general-history kp-transaction-loading-page">
     {pageHeader}
-    <section className="kp-transaction-detail kp-transaction-skeleton" aria-label="Loading transaction details" aria-busy="true">
-      <span className="kp-skeleton-circle" />
-      <span className="kp-skeleton-line title" />
-      <span className="kp-skeleton-line amount" />
-      <span className="kp-skeleton-pill" />
-      <div className="kp-skeleton-rows">
-        <span /><span /><span /><span />
-      </div>
-    </section>
+    <section className="kp-transaction-loading-card" aria-label="Loading transaction details" aria-busy="true"><LoaderCircle size={23} /><span>Loading transaction details</span></section>
   </main>;
   return <main data-theme={theme} className="kp-general-history">
     {pageHeader}
@@ -156,7 +148,8 @@ export default function TransactionDetailPage() {
           <div><span>Direction</span><b>{transaction.direction === "credit" ? "Money in" : "Money out"}</b></div>
           <div><span>Reference</span><b>{transaction.id}</b></div>
         </div>
-        <button type="button" className="kp-transaction-share" onClick={shareTransaction} disabled={sharing}><Share2 size={17} /> {sharing ? "Preparing image..." : "Share transaction"}</button>\n        {shareMessage && <p className="kp-transaction-share-message" role="status">{shareMessage}</p>}
+        <button type="button" className="kp-transaction-share" onClick={shareTransaction} disabled={sharing}><Share2 size={17} /> {sharing ? "Preparing image..." : "Share transaction"}</button>
+        {shareMessage && <p className="kp-transaction-share-message" role="status">{shareMessage}</p>}
       </>}
     </section>
   </main>;
