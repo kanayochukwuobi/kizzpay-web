@@ -92,6 +92,40 @@ export function createFirestorePaymentStore({ db, serverTimestamp }) {
       });
     },
 
+    async markProviderStatus(reference, ownerUid, status, providerStatus) {
+      if (typeof ownerUid !== "string" || !ownerUid.trim()) {
+        throw new TypeError("A payment owner is required.");
+      }
+      if (!["failed", "abandoned", "cancelled"].includes(status)) {
+        throw new TypeError("A terminal provider payment status is required.");
+      }
+      const ref = collection.doc(paymentDocumentId(reference));
+      return db.runTransaction(async (transaction) => {
+        const snapshot = await transaction.get(ref);
+        if (!snapshot.exists || snapshot.data().ownerUid !== ownerUid.trim()) {
+          const error = new Error("Payment was not found.");
+          error.code = "PAYMENT_NOT_FOUND";
+          throw error;
+        }
+        const payment = snapshot.data();
+        if (payment.status === status) {
+          return Object.freeze({ status: "already_updated", paymentStatus: status });
+        }
+        if (payment.status !== "pending") {
+          const error = new Error("Payment cannot transition from its current state.");
+          error.code = "PAYMENT_STATE_CONFLICT";
+          throw error;
+        }
+        transaction.update(ref, {
+          status,
+          providerStatus: typeof providerStatus === "string" ? providerStatus.slice(0, 40) : null,
+          resolvedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        return Object.freeze({ status, paymentStatus: status });
+      });
+    },
+
     async markCredited(reference, ownerUid, ledgerId) {
       if (typeof ownerUid !== "string" || !ownerUid.trim()
         || typeof ledgerId !== "string" || !ledgerId.trim()) {
