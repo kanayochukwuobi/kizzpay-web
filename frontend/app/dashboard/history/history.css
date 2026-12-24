@@ -214,3 +214,33 @@
 .kp-wallet-flow-coming-soon{display:flex;align-items:center;gap:9px;margin-top:20px;color:var(--kp-muted);font-size:13px}
 .kp-wallet-flow-coming-soon svg{color:var(--kp-accent)}
 @media(max-width:600px){.kp-wallet-flow-page{padding:20px 14px 42px}.kp-wallet-flow-back{margin-bottom:18px}.kp-wallet-flow-card{border-radius:18px}.kp-wallet-flow-card h1{font-size:28px}}
+
+
+/* Transaction details: a dedicated KizzPay detail view, without a receipt action. */
+.kp-general-history-header{max-width:760px;display:flex;align-items:center;gap:16px;margin:0 auto 28px}
+.kp-general-history-header>a{width:46px;height:46px;display:grid;place-items:center;flex:0 0 auto;border:1px solid var(--history-line);border-radius:12px;background:var(--history-panel);color:var(--history-text);text-decoration:none;transition:border-color .18s,transform .18s}
+.kp-general-history-header>a:hover{border-color:var(--history-blue);transform:translateX(-2px)}
+.kp-general-history-header>div{display:grid;gap:4px}
+.kp-general-history-header>div>span{color:var(--history-muted);font-size:9px;font-weight:850;letter-spacing:1.4px}
+.kp-general-history-header h1{margin:0;color:var(--history-text);font-size:22px;font-weight:850;letter-spacing:-.45px}
+.kp-transaction-detail{max-width:620px;margin:0 auto;padding:34px clamp(20px,5vw,42px);border:1px solid var(--history-line);border-radius:20px;background:var(--history-panel);box-shadow:0 18px 48px rgba(0,0,0,.09)}
+.kp-transaction-detail-icon{width:58px;height:58px;display:grid;place-items:center;margin:0 auto 18px;border-radius:18px;background:color-mix(in srgb,var(--history-blue) 13%,var(--history-panel-raised));color:var(--history-blue)}
+.kp-transaction-detail h2{margin:0;color:var(--history-text);font-size:17px;font-weight:800;text-align:center}
+.kp-transaction-detail>strong{display:block;margin:12px 0;color:var(--history-text);font-size:clamp(27px,5vw,36px);font-weight:900;letter-spacing:-1px;text-align:center}
+.kp-transaction-detail>strong.credit{color:var(--history-blue)}
+.kp-transaction-status{width:max-content;display:flex;align-items:center;gap:7px;margin:0 auto 28px;padding:7px 12px;border:1px solid color-mix(in srgb,var(--history-blue) 22%,var(--history-line));border-radius:30px;background:color-mix(in srgb,var(--history-blue) 10%,var(--history-panel));color:var(--history-blue);font-size:11px;font-weight:800}
+.kp-transaction-detail-rows{display:grid;border-top:1px solid var(--history-line)}
+.kp-transaction-detail-rows>div{min-width:0;display:flex;align-items:flex-start;justify-content:space-between;gap:20px;padding:15px 0;border-bottom:1px solid var(--history-line)}
+.kp-transaction-detail-rows>div>span{color:var(--history-muted);font-size:12px}
+.kp-transaction-detail-rows>div>b{max-width:65%;overflow-wrap:anywhere;color:var(--history-text);font-size:12px;font-weight:750;text-align:right}
+.kp-transaction-back{min-height:47px;display:flex;align-items:center;justify-content:center;margin-top:25px;border:1px solid var(--history-line);border-radius:11px;background:var(--history-panel-raised);color:var(--history-text);font-size:12px;font-weight:800;text-decoration:none;transition:border-color .18s}
+.kp-transaction-back:hover{border-color:var(--history-blue)}
+.kp-general-history-state a{color:var(--history-blue);font-weight:750;text-decoration:none}
+@media(max-width:600px){
+ .kp-general-history-header{gap:12px;margin-bottom:19px}
+ .kp-general-history-header>a{width:43px;height:43px}
+ .kp-general-history-header h1{font-size:20px}
+ .kp-transaction-detail{padding:27px 19px;border-radius:16px}
+ .kp-transaction-detail-rows>div{gap:12px;padding:13px 0}
+ .kp-transaction-detail-rows>div>span,.kp-transaction-detail-rows>div>b{font-size:11px}
+}
