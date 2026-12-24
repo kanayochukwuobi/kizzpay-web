@@ -170,3 +170,38 @@ test("rejects conflicting ledger IDs and missing payments", async () => {
     { code: "PAYMENT_NOT_FOUND" },
   );
 });
+
+
+test("records provider-confirmed failed and abandoned outcomes as terminal states", async () => {
+  const { store, documents } = makeStore();
+  await store.create(payment());
+  const failed = await store.markProviderStatus(payment().reference, "customer-a", "failed", "failed");
+  assert.equal(failed.paymentStatus, "failed");
+  assert.equal([...documents.values()][0].status, "failed");
+  await assert.rejects(
+    () => store.markProviderStatus(payment().reference, "customer-a", "abandoned", "abandoned"),
+    { code: "PAYMENT_STATE_CONFLICT" },
+  );
+
+  const secondPayment = payment({ reference: "kizzpay_ffffffffffffffffffffffffffffffff" });
+  await store.create(secondPayment);
+  const abandoned = await store.markProviderStatus(secondPayment.reference, "customer-a", "abandoned", "abandoned");
+  assert.equal(abandoned.paymentStatus, "abandoned");
+  const stored = [...documents.values()].find((entry) => entry.reference === secondPayment.reference);
+  assert.equal(stored.providerStatus, "abandoned");
+  assert.equal(stored.resolvedAt, "SERVER_TIMESTAMP");
+});
+
+test("provider status updates are owner-scoped and only accept terminal states", async () => {
+  const { store, documents } = makeStore();
+  await store.create(payment());
+  await assert.rejects(
+    () => store.markProviderStatus(payment().reference, "customer-b", "failed", "failed"),
+    { code: "PAYMENT_NOT_FOUND" },
+  );
+  await assert.rejects(
+    () => store.markProviderStatus(payment().reference, "customer-a", "pending", "ongoing"),
+    /terminal provider payment status/,
+  );
+  assert.equal([...documents.values()][0].status, "pending");
+});
