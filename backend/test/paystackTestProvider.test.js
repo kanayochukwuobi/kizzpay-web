@@ -255,3 +255,38 @@ test("Paystack provider hides network and API errors", async () => {
     { code: "PAYMENT_PROVIDER_UNAVAILABLE" },
   );
 });
+
+
+test("Paystack verification exposes failed and abandoned as distinct provider outcomes", async () => {
+  let providerTransactionStatus = "failed";
+  const provider = createPaystackTestProvider({
+    secretKey: "sk_test_example123",
+    fetchImpl: async () => jsonResponse({
+      reference: payment.reference,
+      amount: payment.amountMinor,
+      currency: "NGN",
+      status: providerTransactionStatus,
+      metadata: {
+        customer_uid: payment.customerUid,
+        kizzpay_reference: payment.reference,
+      },
+    }),
+  });
+  const expected = {
+    reference: payment.reference,
+    expectedAmountMinor: payment.amountMinor,
+    expectedCurrency: "NGN",
+    expectedCustomerUid: payment.customerUid,
+  };
+
+  const failed = await provider.verify(expected);
+  assert.equal(failed.status, "failed");
+  assert.equal(failed.providerStatus, "failed");
+  assert.equal(failed.verified, false);
+
+  providerTransactionStatus = "abandoned";
+  const abandoned = await provider.verify(expected);
+  assert.equal(abandoned.status, "abandoned");
+  assert.equal(abandoned.providerStatus, "abandoned");
+  assert.equal(abandoned.verified, false);
+});
