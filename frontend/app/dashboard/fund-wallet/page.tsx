@@ -44,15 +44,21 @@ export default function FundWalletPage() {
 
   useEffect(() => {
     try {
-      const callbackReference = new URLSearchParams(window.location.search).get("reference");
+      const params = new URLSearchParams(window.location.search);
+      const callbackReference = params.get("reference") || params.get("trxref");
+      const wasCancelled = params.get("cancelled") === "1";
       const saved = sessionStorage.getItem("kizzpay_pending_funding_reference");
       const candidate = callbackReference && /^kizzpay_[a-f0-9]{32}$/.test(callbackReference)
         ? callbackReference : saved;
       if (candidate && /^kizzpay_[a-f0-9]{32}$/.test(candidate)) {
         setReference(candidate);
         sessionStorage.setItem("kizzpay_pending_funding_reference", candidate);
-        if (callbackReference) {
+        if (callbackReference || wasCancelled) {
           window.history.replaceState({}, "", window.location.pathname);
+          if (wasCancelled) {
+            setStatus("warning");
+            setMessage("Checkout was cancelled or not completed. KizzPay is checking the transaction before updating your wallet.");
+          }
         } else {
           setMessage("Payment awaiting confirmation.");
         }
@@ -163,8 +169,9 @@ export default function FundWalletPage() {
   if (loading || !user) return <main className="kp-loading"><div className="kp-loading-mark">K</div><span>Loading your KizzPay account...</span></main>;
   return <main className="kp-dashboard kp-wallet-flow-page kp-fund-page" data-theme={theme}>
     <div className="kp-wallet-flow-inner">
-      <header className="kp-wallet-page-header">
-        <Link href="/dashboard" className="kp-wallet-flow-back"><ArrowLeft size={17}/> Fund wallet</Link>
+      <header className="kp-wallet-page-header kp-fund-page-header">
+        <Link href="/dashboard" className="kp-wallet-flow-back" aria-label="Back to dashboard"><ArrowLeft size={23} /></Link>
+        <h1>Fund Wallet</h1>
       </header>
 
       <div className="kp-fund-layout">
@@ -223,13 +230,13 @@ export default function FundWalletPage() {
 
           <div className="kp-fund-security-note"><ShieldCheck size={18}/><p><b>Secure payment verification</b></p></div>
           <div className="kp-fund-test-note"><span className="kp-fund-test-dot"/> Test Mode · Paystack</div>
-          {promotion && <div className="kp-fund-promotion">
-            <span>{promotion.label || "KIZZPAY OFFER"}</span>
-            <div><b>{promotion.title}</b>{promotion.description && <p>{promotion.description}</p>}</div>
-            {promotion.linkUrl && <a href={promotion.linkUrl} target="_blank" rel="noopener noreferrer">{promotion.action || "Explore"} <ArrowRight size={13}/></a>}
-          </div>}
         </section>
       </div>
+      {promotion && <section className="kp-fund-promotion" aria-label="KizzPay promotion">
+        <span>{promotion.label || "KIZZPAY OFFER"}</span>
+        <div><b>{promotion.title}</b>{promotion.description && <p>{promotion.description}</p>}</div>
+        {promotion.linkUrl && <a href={promotion.linkUrl} target="_blank" rel="noopener noreferrer">{promotion.action || "Explore"} <ArrowRight size={13}/></a>}
+      </section>}
     </div>
   </main>;
 }
