@@ -243,6 +243,7 @@ export default function AdminPromotionsPage() {
               ["foreign_numbers", "Foreign Numbers"],
               ["cable_tv", "Cable TV"],
               ["electricity", "Electricity"],
+              ["fund_wallet", "Fund Wallet"],
             ] as const).map(([key, label]) => (
               <button key={key} type="button" className={placementFilter === key ? "active" : ""} onClick={() => setPlacementFilter(key)}>
                 {label}
