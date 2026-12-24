@@ -2,13 +2,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, CheckCircle2, Clock3, ShieldCheck, Wallet } from "lucide-react";
+import { ArrowLeft, ArrowRight, CheckCircle2, Clock3, LockKeyhole, ShieldCheck, Wallet, Zap } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 
 export default function FundWalletPage() {
   const { user, loading } = useAuth();
   const router = useRouter();
   const [amount, setAmount] = useState("100");
+  const suggestedAmounts = ["500", "1000", "2000", "5000"];
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [reference, setReference] = useState("");
   const [busy, setBusy] = useState(false);
@@ -138,27 +139,72 @@ export default function FundWalletPage() {
   }
 
   if (loading || !user) return <main className="kp-loading"><div className="kp-loading-mark">K</div><span>Loading your KizzPay account...</span></main>;
-  return <main className="kp-dashboard kp-wallet-flow-page" data-theme={theme}>
-    <section className="kp-wallet-flow-inner">
-      <Link href="/dashboard" className="kp-wallet-flow-back"><ArrowLeft size={18}/> Back to dashboard</Link>
-      <div className="kp-wallet-flow-card">
-        <div className="kp-wallet-flow-icon"><Wallet size={27}/></div>
-        <p className="kp-wallet-flow-eyebrow">KIZZPAY WALLET</p>
-        <h1>Fund your wallet</h1>
-        <p className="kp-wallet-flow-intro">Add funds to your NGN spend wallet through KizzPay checkout. Available payment methods are shown securely during checkout.</p>
-        {status === "success" ? <div role="status" aria-live="polite" className="kp-wallet-flow-success">
-          <CheckCircle2 size={28} color="#16794b"/><h2 className="kp-wallet-flow-subheading">Payment confirmed</h2><p className="kp-wallet-flow-copy">{message}</p>
-          {balance !== null && <p className="kp-wallet-flow-balance">Updated spend balance: ₦{(balance / 100).toLocaleString("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>}
-          <Link href="/dashboard" className="kp-wallet-flow-primary-link">Return to dashboard</Link>
-        </div> : <>
-          <div className="kp-wallet-flow-notice"><ShieldCheck size={19}/> KizzPay verifies every payment with the server before crediting your balance.</div>
-          {!reference && <label className="kp-wallet-flow-label">Amount (NGN)<input value={amount} onChange={e => setAmount(e.target.value)} inputMode="decimal" disabled={busy} className="kp-wallet-flow-input"/></label>}
-          {!reference ? <button type="button" onClick={startCheckout} disabled={busy} className="kp-wallet-flow-primary-button">{busy ? "Preparing checkout..." : "Continue to secure checkout"}</button> :
-            <div className="kp-wallet-flow-pending"><div className="kp-wallet-flow-pending-heading"><Clock3 size={19} color="#246df2"/> Payment awaiting confirmation</div><p className="kp-wallet-flow-copy">When you return from checkout, KizzPay checks the payment automatically. You can also check manually.</p><button type="button" onClick={() => void verifyPayment(false)} disabled={busy} className="kp-wallet-flow-secondary-button">{busy ? "Checking payment..." : "Check payment status"}</button><small className="kp-wallet-flow-muted">Reference: {reference.slice(0, 17)}…</small></div>}
-        </>}
-        {status !== "success" && <p role="status" aria-live="polite" className={`kp-wallet-flow-status ${status}`}>{message}</p>}
-        <p className="kp-wallet-flow-footnote">Test Mode only. Your balance comes from KizzPay's verified ledger, not from a browser message or checkout success screen.</p>
+  return <main className="kp-dashboard kp-wallet-flow-page kp-fund-page" data-theme={theme}>
+    <div className="kp-wallet-flow-inner">
+      <header className="kp-wallet-page-header">
+        <Link href="/dashboard" className="kp-wallet-flow-back"><ArrowLeft size={17}/> Dashboard</Link>
+        <div className="kp-wallet-breadcrumb"><span>Wallet</span><ArrowRight size={13}/><b>Fund wallet</b></div>
+      </header>
+
+      <div className="kp-fund-layout">
+        <section className="kp-fund-intro-panel">
+          <div className="kp-fund-panel-topline"><span className="kp-fund-brand-mark"><Wallet size={18}/></span><span>KIZZPAY WALLET</span></div>
+          <div className="kp-fund-art" aria-hidden="true">
+            <div className="kp-fund-art-orbit kp-fund-art-orbit-one"/>
+            <div className="kp-fund-art-orbit kp-fund-art-orbit-two"/>
+            <div className="kp-fund-art-card"><span className="kp-fund-art-chip"/><Wallet size={54} strokeWidth={1.35}/><i/></div>
+            <span className="kp-fund-art-spark spark-one"><Zap size={17}/></span>
+            <span className="kp-fund-art-spark spark-two"><span/></span>
+          </div>
+          <div className="kp-fund-intro-copy">
+            <span className="kp-fund-kicker">FAST. SIMPLE. SECURE.</span>
+            <h1>Add money to your <em>KizzPay</em> wallet.</h1>
+            <p>Top up your NGN spend wallet and keep your everyday payments in one place.</p>
+          </div>
+          <div className="kp-fund-benefits">
+            <div><span><ShieldCheck size={17}/></span><p><b>Protected payments</b><small>Every payment is verified by KizzPay's server.</small></p></div>
+            <div><span><Zap size={17}/></span><p><b>Quick checkout</b><small>Choose an available payment method securely.</small></p></div>
+          </div>
+          <div className="kp-fund-panel-foot"><LockKeyhole size={13}/> Secure payment processing</div>
+        </section>
+
+        <section className="kp-fund-form-panel">
+          <div className="kp-fund-form-heading">
+            <span className="kp-fund-step">WALLET TOP UP <i>01 / 01</i></span>
+            <h2>Fund your wallet</h2>
+            <p>Enter how much you'd like to add. Your wallet will be updated after successful verification.</p>
+          </div>
+
+          {status === "success" ? <div role="status" aria-live="polite" className="kp-fund-result kp-fund-result-success">
+            <span className="kp-fund-result-icon"><CheckCircle2 size={27}/></span>
+            <h3>Payment confirmed</h3>
+            <p>{message}</p>
+            {balance !== null && <div className="kp-fund-updated-balance"><small>UPDATED SPEND BALANCE</small><b>₦{(balance / 100).toLocaleString("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b></div>}
+            <Link href="/dashboard" className="kp-fund-submit">Return to dashboard <ArrowRight size={17}/></Link>
+          </div> : <>
+            {!reference ? <>
+              <label className="kp-fund-amount-label" htmlFor="fund-amount">Amount to add <span>NGN</span></label>
+              <div className="kp-fund-amount-input-wrap"><span>₦</span><input id="fund-amount" name="amount" type="text" value={amount} onChange={e => setAmount(e.target.value)} inputMode="decimal" autoComplete="off" disabled={busy} aria-describedby="fund-amount-hint"/></div>
+              <p className="kp-fund-field-hint" id="fund-amount-hint">Minimum amount ₦100.00</p>
+              <div className="kp-fund-presets" aria-label="Suggested amounts">
+                {suggestedAmounts.map(value => <button type="button" key={value} className={amount === value ? "active" : ""} onClick={() => { setAmount(value); setStatus("info"); setMessage("Enter an amount to begin. Minimum funding is ₦100.00."); }} disabled={busy}>₦{Number(value).toLocaleString("en-NG")}</button>)}
+              </div>
+              <div className="kp-fund-checkout-summary"><span>You'll be adding</span><b>₦{Number(amount || 0).toLocaleString("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b></div>
+              <button type="button" onClick={startCheckout} disabled={busy} className="kp-fund-submit">{busy ? "Preparing secure checkout..." : "Continue to payment"} <ArrowRight size={17}/></button>
+            </> : <div className="kp-fund-result kp-fund-result-pending">
+              <span className="kp-fund-result-icon"><Clock3 size={25}/></span>
+              <h3>Payment awaiting confirmation</h3>
+              <p>When you return from checkout, KizzPay checks the payment automatically. You can also check manually.</p>
+              <button type="button" onClick={() => void verifyPayment(false)} disabled={busy} className="kp-fund-submit">{busy ? "Checking payment..." : "Check payment status"} <ArrowRight size={17}/></button>
+              <small className="kp-fund-reference">Reference: {reference.slice(0, 17)}…</small>
+            </div>}
+            <p role="status" aria-live="polite" className={`kp-fund-status ${status}`}>{message}</p>
+          </>}
+
+          <div className="kp-fund-security-note"><ShieldCheck size={18}/><p><b>Your money stays protected</b><span>KizzPay verifies the payment with the provider before your spend wallet is credited. Checkout success alone does not change your balance.</span></p></div>
+          <div className="kp-fund-test-note"><span className="kp-fund-test-dot"/> Test Mode only · Secure checkout powered by Paystack</div>
+        </section>
       </div>
-    </section>
+    </div>
   </main>;
 }
