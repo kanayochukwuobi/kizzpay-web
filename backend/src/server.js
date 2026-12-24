@@ -330,6 +330,7 @@ if (paymentProvider) {
   app.use("/api/wallet-funding", createWalletFundingRouter({
     requireFirebaseAuth,
     fundingService,
+    paymentStore,
   }));
 
   const webhookSecret = getPaystackWebhookSecret();
