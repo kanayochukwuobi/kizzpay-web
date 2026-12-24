@@ -37,9 +37,9 @@ export default function AirtimeHistoryPage() {
       <section className="kp-airtime-history-empty">
         <span className="kp-airtime-history-empty-icon"><Clock3 size={28} /></span>
         <h2>No Airtime purchases yet</h2>
-        <p>Your completed Airtime recharges will appear here, separately from your other KizzPay transactions.</p>
+        <p>Your Airtime recharges will appear here.</p>
         <Link href="/dashboard/services/airtime"><Smartphone size={16} /> Back to Airtime</Link>
-        <small>Purchase history will be recorded when Airtime payments and provider processing are enabled.</small>
+        <small>Airtime purchases are not available yet.</small>
       </section>
     </main>
   );
