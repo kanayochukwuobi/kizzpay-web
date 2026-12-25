@@ -1,4 +1,6 @@
 "use client";
+
+import AppLoading from "@/components/AppLoading";
 import {useCallback,useEffect,useState,type FormEvent} from "react";
 import Link from "next/link";
 import {useRouter} from "next/navigation";
@@ -64,7 +66,7 @@ export default function AdminServiceProductsPage({ serviceKind }: { serviceKind:
 }
  async function remove(item:Item){if(!window.confirm("Delete "+item.name+"?"))return;try{await adminMutate("/"+encodeURIComponent(item.id),"DELETE");await load();setNotice("Product deleted.")}catch(e){console.error(e);setNotice(e instanceof Error?e.message:"Could not delete product.")}}
  function edit(item:Item){setEditing(item.id);setForm({service:serviceKind,name:item.name,description:item.description||"",imageUrl:item.imageUrl||"",category:item.category||"",price:Number(item.price||0),currency:item.currency||"NGN",metadata:item.metadata||"",sortOrder:Number(item.sortOrder||0),active:Boolean(item.active)});window.scrollTo({top:0,behavior:"smooth"})}
- if(loading||checking)return <main className="kp-portal-loading">Verifying secure admin access...</main>;
+ if (loading || checking) return <AppLoading message="Verifying secure administrator access..." />;
  if(!authorized)return <main className="kp-portal-loading">{notice||"Unable to verify administrator access."}</main>;
  const shown=items.filter(i=>i.service===serviceKind);
  return <main className="kp-portal-subpage"><header className="kp-portal-sub-topbar"><Link href="/admin"><ArrowLeft size={18}/> Admin overview</Link><span><ShieldCheck size={17}/> KizzPay Admin</span></header><div className="kp-portal-sub-content">

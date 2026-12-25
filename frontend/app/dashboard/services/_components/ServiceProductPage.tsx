@@ -1,5 +1,7 @@
 "use client";
 
+
+import AppLoading from "@/components/AppLoading";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -31,7 +33,7 @@ export default function ServiceProductPage({kind}:{kind:Kind}){
  useEffect(()=>{if(promos.length<2)return;const t=window.setInterval(()=>setPromoIndex(i=>(i+1)%promos.length),5000);return()=>window.clearInterval(t)},[promos.length]);
  const filtered=useMemo(()=>products.filter(p=>(p.name+" "+p.description+" "+p.category).toLowerCase().includes(search.toLowerCase())),[products,search]);
  const loadMore=async()=>{if(!nextCursor||loadingMore)return;setLoadingMore(true);try{const response=await fetch(api+"/api/service-products/page?service="+kind+"&cursor="+encodeURIComponent(nextCursor),{cache:"no-store"});const result=await response.json().catch(()=>({}));if(!response.ok)throw Error(result.error||"More products could not be loaded.");const incoming=Array.isArray(result.products)?result.products as Product[]:[];setProducts(current=>{const known=new Set(current.map(item=>item.id));return [...current,...incoming.filter(item=>!known.has(item.id))]});setNextCursor(typeof result.nextCursor==="string"?result.nextCursor:null);setHasMore(result.hasMore===true)}catch(error){console.error(error)}finally{setLoadingMore(false)}};
- if(loading||!user)return <main className="kp-sp-loading" style={{background:theme==="dark"?"#080f20":"#f3f6ff",color:theme==="dark"?"#a4b0c7":"#65718a",minHeight:"100vh",display:"grid",placeItems:"center",fontSize:13,fontWeight:650}}>Loading {c.title}...</main>;
+ if (loading || !user) return <AppLoading message={`Loading ${c.title}...`} />;
  return <main className="kp-sp-page" data-theme={theme}>
  <header className="kp-sp-header"><Link href="/dashboard" aria-label="Back to dashboard"><ArrowLeft size={19}/></Link><div><h1>{c.title}</h1></div><Link className="kp-sp-history" href={`/dashboard/services/history?service=${kind}`}>History</Link></header>
  <div className="kp-sp-content">
