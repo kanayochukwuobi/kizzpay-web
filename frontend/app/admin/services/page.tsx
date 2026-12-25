@@ -1,5 +1,7 @@
 "use client";
 
+
+import AppLoading from "@/components/AppLoading";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -230,9 +232,7 @@ export default function AdminServicesPage() {
     }
   }
 
-  if (loading || checking) {
-    return <main className="kp-admin-loading"><span className="kp-services-loader" />Checking administrator access...</main>;
-  }
+  if (loading || checking) return <AppLoading message="Verifying secure administrator access..." />;
   if (!authorized) {
     return <main className="kp-admin-loading"><p>{notice || "Unable to verify administrator access."}</p><button type="button" onClick={() => window.location.reload()}>Try again</button><p><Link href="/admin">Return to admin overview</Link></p></main>;
   }

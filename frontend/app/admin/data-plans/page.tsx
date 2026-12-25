@@ -1,5 +1,7 @@
 "use client";
 
+
+import AppLoading from "@/components/AppLoading";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -166,7 +168,7 @@ export default function AdminDataPlansPage() {
     catch (error) { console.error(error); setNotice(error instanceof Error ? error.message : "Could not update plan status."); }
   }
 
-  if (loading || checking) return <main className="kp-admin-loading">Checking administrator access...</main>;
+  if (loading || checking) return <AppLoading message="Verifying secure administrator access..." />;
   if (!authorized) return <main className="kp-admin-loading">{notice || "Unable to verify administrator access."}</main>;
 
   return <main className="kp-admin-page">

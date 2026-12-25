@@ -1,5 +1,7 @@
 "use client";
 
+
+import AppLoading from "@/components/AppLoading";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -69,7 +71,7 @@ export default function AdminGamesPage() {
   async function saveGame(e:FormEvent){e.preventDefault();setSaving(true);try{const payload={...gameForm,name:gameForm.name.trim()};if(gameEdit)await adminMutate("/games/"+encodeURIComponent(gameEdit),"PUT",payload);else await adminMutate("/games","POST",payload);setGameForm(emptyGame);setGameEdit(null);await load();setNotice("Game saved. The customer Games page will use this catalogue.");}catch(e){console.error(e);setNotice(e instanceof Error?e.message:"Could not save game.");}finally{setSaving(false);}}
   async function savePack(e:FormEvent){e.preventDefault();setSaving(true);try{const payload={...packForm,name:packForm.name.trim()};if(packEdit)await adminMutate("/game-packs/"+encodeURIComponent(packEdit),"PUT",payload);else await adminMutate("/game-packs","POST",payload);setPackForm({...emptyPack,gameId:packForm.gameId});setPackEdit(null);await load();setNotice("Game pack saved and linked to its game.");}catch(e){console.error(e);setNotice(e instanceof Error?e.message:"Could not save pack.");}finally{setSaving(false);}}
   async function remove(collectionName:"games"|"gamePacks",id:string){if(!window.confirm("Delete this record?"))return;try{await adminMutate("/"+(collectionName==="games"?"games":"game-packs")+"/"+encodeURIComponent(id),"DELETE");await load();setNotice("Record deleted.");}catch(e){console.error(e);setNotice(e instanceof Error?e.message:"Could not delete record.");}}
-  if(loading||checking)return <main className="kp-portal-loading">Verifying secure admin access...</main>;
+  if (loading || checking) return <AppLoading message="Verifying secure administrator access..." />;
   if(!authorized)return <main className="kp-portal-loading">{notice||"Unable to verify administrator access."}</main>;
 
   return <main className="kp-portal-subpage"><header className="kp-portal-sub-topbar"><Link href="/admin"><ArrowLeft size={18}/> Admin overview</Link><span><ShieldCheck size={17}/> KizzPay Admin</span></header><div className="kp-portal-sub-content">

@@ -1,5 +1,7 @@
 "use client";
 
+
+import AppLoading from "@/components/AppLoading";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -108,7 +110,7 @@ export default function AdminPaymentReconciliationPage() {
     return () => { cancelled = true; };
   }, [user, loading, router, loadFirstPage]);
 
-  if (loading || checking) return <main className="kp-portal-loading">Verifying owner access...</main>;
+  if (loading || checking) return <AppLoading message="Verifying secure administrator access..." />;
 
   return (
     <main className="kp-portal-subpage">

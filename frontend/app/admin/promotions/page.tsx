@@ -1,5 +1,7 @@
 "use client";
 
+
+import AppLoading from "@/components/AppLoading";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -185,7 +187,7 @@ export default function AdminPromotionsPage() {
     }
   }
 
-  if (loading || checking) return <main className="kp-portal-loading">Verifying secure admin access...</main>;
+  if (loading || checking) return <AppLoading message="Verifying secure administrator access..." />;
   if (!authorized) return <main className="kp-portal-loading"><p>{notice || "Unable to verify administrator access."}</p><button type="button" onClick={() => window.location.reload()}>Try again</button><p><Link href="/admin">Return to admin overview</Link></p></main>;
 
   const visibleItems = items.filter((item) =>
