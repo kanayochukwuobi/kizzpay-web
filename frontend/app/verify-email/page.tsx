@@ -1,6 +1,8 @@
 
 "use client";
 
+
+import AppLoading from "@/components/AppLoading";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -138,13 +140,7 @@ export default function VerifyEmailPage() {
   }
 
   // Loading state.
-  if (loading || !user) {
-    return (
-      <main className="dashboard-loading">
-        Loading your KizzPay account...
-      </main>
-    );
-  }
+  if (loading || !user) return <AppLoading message="Loading your account verification..." />;
 
   // Verified state.
   if (emailVerified) {

@@ -1,4 +1,6 @@
 "use client";
+
+import AppLoading from "@/components/AppLoading";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Script from "next/script";
@@ -351,7 +353,7 @@ export default function FundWalletPage() {
     } finally { initializeLock.current = false; setBusy(false); }
   }
 
-  if (loading || !user) return <main className="kp-loading"><div className="kp-loading-mark">K</div><span>Loading your KizzPay account...</span></main>;
+  if (loading || !user) return <AppLoading message="Loading your secure funding page..." />;
   return <>
     <Script src="https://js.paystack.co/v2/inline.js" strategy="afterInteractive" onReady={() => setPaystackReady(typeof window !== "undefined" && typeof (window as Window & { PaystackPop?: unknown }).PaystackPop === "function")} onError={() => { setPaystackReady(false); setStatus("error"); setMessage("Paystack checkout could not load. Check your connection and refresh this page."); }} />
     <main className="kp-dashboard kp-wallet-flow-page kp-fund-page" data-theme={theme}>

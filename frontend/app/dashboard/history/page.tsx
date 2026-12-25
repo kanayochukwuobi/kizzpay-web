@@ -1,5 +1,7 @@
 "use client";
 
+
+import AppLoading from "@/components/AppLoading";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -203,7 +205,7 @@ export default function TransactionHistoryPage() {
     URL.revokeObjectURL(url);
   }
 
-  if (loading || !user) return <main data-theme={theme} className="kp-general-history"><p className="kp-history-loading">Loading your transactions...</p></main>;
+  if (loading || !user) return <AppLoading message="Loading your transaction history..." />;
 
   return (
     <main data-theme={theme} className="kp-general-history">

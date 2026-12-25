@@ -1,4 +1,6 @@
 "use client";
+
+import AppLoading from "@/components/AppLoading";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -17,7 +19,7 @@ export default function WithdrawPage() {
     window.addEventListener("kizzpay-theme-change", syncTheme);
     return () => { window.removeEventListener("storage", syncTheme); window.removeEventListener("kizzpay-theme-change", syncTheme); };
   }, []);
-  if (loading || !user) return <main className="kp-loading"><div className="kp-loading-mark">K</div><span>Loading your KizzPay account...</span></main>;
+  if (loading || !user) return <AppLoading message="Loading your KizzPay account..." />;
   return <main className="kp-dashboard kp-wallet-flow-page" data-theme={theme}>
     <section className="kp-wallet-flow-inner">
       <Link href="/dashboard" className="kp-wallet-flow-back"><ArrowLeft size={18}/> Back to dashboard</Link>

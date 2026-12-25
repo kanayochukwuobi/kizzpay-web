@@ -4155,3 +4155,20 @@
 /* Secondary action for an abandoned funding checkout. */
 .kp-fund-page .kp-fund-secondary-action{width:100%;min-height:44px;margin-top:10px;padding:0 14px;border:1px solid var(--kp-border);border-radius:10px;background:var(--kp-surface);color:var(--kp-text);font-size:12px;font-weight:750;cursor:pointer;transition:border-color .18s,background .18s}
 .kp-fund-page .kp-fund-secondary-action:hover{border-color:var(--kp-accent);background:var(--kp-surface-2)}
+
+
+/* Shared KizzPay full-page loading screen */
+.kp-app-loading{min-height:100vh;min-height:100svh;width:100%;display:grid;place-items:center;padding:24px;background:#f4f7fc;color:#68758f;font:600 13px "DM Sans",sans-serif}
+html[data-theme="dark"] .kp-app-loading,body[data-theme="dark"] .kp-app-loading{background:radial-gradient(ellipse at 50% 42%,rgba(36,104,232,.14),transparent 38%),linear-gradient(145deg,#0b1629,#080f20 68%,#0d1930);color:#aab8cf}
+.kp-app-loading__content{display:flex;flex-direction:column;align-items:center;gap:17px;text-align:center}
+.kp-app-loading__mark{position:relative;width:68px;height:68px;display:grid;place-items:center;border-radius:21px;background:#fff;box-shadow:0 12px 34px rgba(22,54,112,.12)}
+.kp-app-loading__mark:before{content:"";position:absolute;inset:-5px;border:2px solid rgba(36,104,232,.14);border-top-color:#2468e8;border-right-color:#2468e8;border-radius:25px;animation:kp-app-loading-spin .95s linear infinite}
+.kp-app-loading__mark img{width:39px;height:39px;object-fit:contain}
+.kp-app-loading__brand{margin:0;color:#1b2a45;font:800 17px/1.1 Manrope,sans-serif;letter-spacing:-.35px}
+html[data-theme="dark"] .kp-app-loading__brand,body[data-theme="dark"] .kp-app-loading__brand{color:#f1f6ff}
+.kp-app-loading__label{margin:-8px 0 0;color:inherit;font-size:12px;font-weight:600}
+.kp-app-loading__track{width:124px;height:3px;overflow:hidden;border-radius:99px;background:rgba(36,104,232,.13)}
+.kp-app-loading__track span{display:block;width:42%;height:100%;border-radius:inherit;background:#2468e8;animation:kp-app-loading-progress 1.25s ease-in-out infinite}
+@keyframes kp-app-loading-spin{to{transform:rotate(360deg)}}
+@keyframes kp-app-loading-progress{0%{transform:translateX(-115%)}100%{transform:translateX(355%)}}
+@media(prefers-reduced-motion:reduce){.kp-app-loading__mark:before,.kp-app-loading__track span{animation-duration:2.5s}}

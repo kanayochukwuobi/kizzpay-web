@@ -1,5 +1,7 @@
 "use client";
 
+
+import AppLoading from "@/components/AppLoading";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -514,14 +516,7 @@ useEffect(() => {
     setEditingPreferredServices(false);
   }
 
-  if (loading || !user) {
-    return (
-      <main className="kp-loading">
-        <div className="kp-loading-mark">K</div>
-        <span>Loading your KizzPay account...</span>
-      </main>
-    );
-  }
+  if (loading || !user) return <AppLoading message="Loading your KizzPay account..." />;
 
   const firstName = user.displayName?.trim().split(" ")[0] || "there";
   const fullName = user.displayName || "KizzPay customer";
