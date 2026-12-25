@@ -39,6 +39,7 @@ import {
   getPaystackWebhookSecret,
 } from "./payments/paystackWebhook.js";
 import { createPaymentReconciliationRouter } from "./paymentReconciliationRoutes.js";
+import { createPlatformFeatureRouter } from "./platformFeatureRoutes.js";
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -136,40 +137,12 @@ async function readCatalogueDocument(documentPath) {
   return readFirestoreDocument(db, documentPath);
 }
 
-// Wallet availability is controlled by administrators. Missing settings default
-// to locked so unfinished wallet functionality is never exposed accidentally.
-app.get("/api/platform/features", async (_req, res) => {
-  try {
-    const db = getFirestore(getFirebaseAdminApp());
-    const snapshot = await db.collection("platformSettings").doc("features").get();
-    const comingSoon = !snapshot.exists || snapshot.data()?.walletComingSoon !== false;
-    return res.set("Cache-Control", "no-store").json({ walletComingSoon: comingSoon, walletStatus: comingSoon ? "coming_soon" : "temporarily_unavailable" });
-  } catch (error) {
-    console.error("Platform feature settings read failed:", error?.message);
-    return res.status(503).json({ error: "Platform settings are temporarily unavailable." });
-  }
-});
-
-app.put("/api/admin/platform/features", requireFirebaseAuth, requireAdmin, async (req, res) => {
-  if (typeof req.body?.walletComingSoon !== "boolean") {
-    return res.status(400).json({ error: "walletComingSoon must be a boolean." });
-  }
-  try {
-    const db = getFirestore(getFirebaseAdminApp());
-    await db.collection("platformSettings").doc("features").set({
-      walletComingSoon: req.body.walletComingSoon,
-      updatedAt: new Date().toISOString(),
-      updatedBy: req.firebaseUser.uid,
-    }, { merge: true });
-    return res.set("Cache-Control", "no-store").json({
-      walletComingSoon: req.body.walletComingSoon,
-      walletStatus: req.body.walletComingSoon ? "coming_soon" : "temporarily_unavailable",
-    });
-  } catch (error) {
-    console.error("Platform feature settings update failed:", error?.message);
-    return res.status(500).json({ error: "Unable to update platform settings." });
-  }
-});
+// Wallet availability is a public read but an owner-only administrative write.
+app.use("/api", createPlatformFeatureRouter({
+  getDb: () => getFirestore(getFirebaseAdminApp()),
+  requireFirebaseAuth,
+  requireSuperAdmin,
+}));
 
 app.get("/api/health", (_req, res) => {
   res.json({ status: "ok", service: "KizzPay API", timestamp: new Date().toISOString() });

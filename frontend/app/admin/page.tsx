@@ -121,7 +121,7 @@ export default function AdminDashboardPage() {
         <div className="kp-portal-nav-label">WORKSPACE</div>
         <Link href="/admin" className="kp-portal-nav-item active"><LayoutDashboard size={18} /> Overview</Link>
         <Link href="/admin/services" className="kp-portal-nav-item"><Package size={18} /> Services</Link>
-        <Link href="/admin/feature-controls" className="kp-portal-nav-item"><LockKeyhole size={18} /> Feature controls</Link>
+        {superAdminAccess && <Link href="/admin/feature-controls" className="kp-portal-nav-item"><LockKeyhole size={18} /> Feature controls</Link>}
         <Link href="/admin/promotions" className="kp-portal-nav-item"><Megaphone size={18} /> Promotions</Link>
         <Link href="/admin/airtime-networks" className="kp-portal-nav-item"><RadioTower size={18} /> Airtime networks</Link>
         <Link href="/admin/data-plans" className="kp-portal-nav-item"><Database size={18} /> Data plans</Link>
@@ -161,7 +161,7 @@ export default function AdminDashboardPage() {
 
           <div className="kp-portal-section-heading"><div><h2>Administration modules</h2><p>Choose an area to manage.</p></div><span><ShieldCheck size={15} /> Restricted access</span></div>
           <div className="kp-portal-module-grid">
-            {modules.filter((module) => module.href !== "/admin/security" || superAdminAccess).map((module) => {
+            {modules.filter((module) => (module.href !== "/admin/security" && module.href !== "/admin/feature-controls") || superAdminAccess).map((module) => {
               const Icon = module.icon;
               const content = <><span className="kp-portal-module-icon"><Icon size={21} /></span><span className="kp-portal-module-tag">{module.tag}</span><h3>{module.title}</h3><p>{module.description}</p><span className="kp-portal-module-link">{module.disabled ? "In development" : "Open module"} <ChevronRight size={16} /></span></>;
               return module.disabled

@@ -3,10 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { doc, getDoc } from "firebase/firestore";
 import { ArrowLeft, CheckCircle2, LockKeyhole, RefreshCw, Save, ShieldCheck, Wallet } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
-import { db } from "@/lib/firebase";
 
 const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
 
@@ -41,17 +39,23 @@ export default function AdminFeatureControlsPage() {
       if (loading) return;
       if (!user) { router.replace("/admin/login"); return; }
       try {
-        const profile = await getDoc(doc(db, "users", user.uid));
-        if (!active) return;
-        if (!profile.exists() || profile.data().role !== "admin") {
-          router.replace("/admin/login");
+        const token = await user.getIdToken();
+        const response = await fetch(`${apiBase}/api/admin/overview`, {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: "no-store",
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.error || "Could not verify owner access.");
+        if (result.isSuperAdmin !== true) {
+          router.replace("/admin");
           return;
         }
+        if (!active) return;
         setAuthorized(true);
         await loadSettings();
       } catch (err) {
-        console.error("Feature controls access check failed:", err);
-        if (active) setError("Unable to verify administrator access or load platform settings.");
+        console.error("Owner-only feature controls access check failed:", err);
+        if (active) setError("Only the configured owner account can manage platform feature controls.");
       } finally {
         if (active) setChecking(false);
       }

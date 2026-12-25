@@ -1,0 +1,102 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import express from "express";
+import { createServer } from "node:http";
+import { createPlatformFeatureRouter } from "../src/platformFeatureRoutes.js";
+
+async function withApi({ owner = false } = {}, run) {
+  const stored = {};
+  const app = express();
+  app.use(express.json());
+  app.use("/api", createPlatformFeatureRouter({
+    getDb: () => ({
+      collection: () => ({
+        doc: () => ({
+          async get() {
+            return { exists: Object.keys(stored).length > 0, data: () => ({ ...stored }) };
+          },
+          async set(value, options) {
+            Object.assign(stored, options?.merge ? value : value);
+          },
+        }),
+      }),
+    }),
+    requireFirebaseAuth: (req, res, next) => {
+      if (req.headers.authorization !== "Bearer test-token") {
+        return res.status(401).json({ error: "Authentication is required." });
+      }
+      req.firebaseUser = { uid: "test-owner-uid" };
+      return next();
+    },
+    requireSuperAdmin: (_req, res, next) => owner
+      ? next()
+      : res.status(403).json({ error: "Super administrator access is required." }),
+  }));
+  const server = createServer(app);
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    await run("http://127.0.0.1:" + server.address().port, stored);
+  } finally {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+}
+
+test("platform feature status defaults to locked and is publicly readable", async () => {
+  await withApi({}, async (base) => {
+    const response = await fetch(base + "/api/platform/features");
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {
+      walletComingSoon: true,
+      walletStatus: "coming_soon",
+    });
+  });
+});
+
+test("platform feature updates reject requests without authentication", async () => {
+  await withApi({ owner: true }, async (base) => {
+    const response = await fetch(base + "/api/admin/platform/features", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ walletComingSoon: false }),
+    });
+    assert.equal(response.status, 401);
+  });
+});
+
+test("ordinary administrators cannot change wallet availability", async () => {
+  await withApi({ owner: false }, async (base, stored) => {
+    const response = await fetch(base + "/api/admin/platform/features", {
+      method: "PUT",
+      headers: { Authorization: "Bearer test-token", "Content-Type": "application/json" },
+      body: JSON.stringify({ walletComingSoon: false }),
+    });
+    assert.equal(response.status, 403);
+    assert.deepEqual(stored, {});
+  });
+});
+
+test("the authorized owner can update wallet availability", async () => {
+  await withApi({ owner: true }, async (base, stored) => {
+    const response = await fetch(base + "/api/admin/platform/features", {
+      method: "PUT",
+      headers: { Authorization: "Bearer test-token", "Content-Type": "application/json" },
+      body: JSON.stringify({ walletComingSoon: false }),
+    });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).walletComingSoon, false);
+    assert.equal(stored.walletComingSoon, false);
+    assert.equal(stored.updatedBy, "test-owner-uid");
+  });
+});
+
+test("platform feature updates reject non-boolean values", async () => {
+  await withApi({ owner: true }, async (base, stored) => {
+    const response = await fetch(base + "/api/admin/platform/features", {
+      method: "PUT",
+      headers: { Authorization: "Bearer test-token", "Content-Type": "application/json" },
+      body: JSON.stringify({ walletComingSoon: "false" }),
+    });
+    assert.equal(response.status, 400);
+    assert.deepEqual(stored, {});
+  });
+});
