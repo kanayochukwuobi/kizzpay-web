@@ -1,5 +1,7 @@
 "use client";
 
+
+import AppLoading from "@/components/AppLoading";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -52,9 +54,7 @@ export default function ServiceHistoryPage() {
   const serviceName = serviceNames[service] || "All Services";
   const backHref = serviceRoutes[service] || "/dashboard/services";
 
-  if (loading || !user) {
-    return <main data-theme={theme} className="kp-service-history-page kp-service-history-loading">Loading {serviceName.toLowerCase()} history...</main>;
-  }
+  if (loading || !user) return <AppLoading message="Loading service transaction history..." />;
 
   return (
     <main data-theme={theme} className="kp-service-history-page">

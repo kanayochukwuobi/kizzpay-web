@@ -1,5 +1,7 @@
 "use client";
 
+
+import AppLoading from "@/components/AppLoading";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -153,7 +155,7 @@ export default function AirtimeRechargePage() {
   }, [amount]);
   const amountIsBelowMinimum = Boolean(amount) && Number(amount) < MIN_AIRTIME_AMOUNT;
 
-  if (loading || !user || serviceReady === null) return <main data-theme={theme} className="kp-airtime-page kp-airtime-loading">Checking Airtime availability...</main>;
+  if (loading || !user || serviceReady === null) return <AppLoading message="Checking Airtime availability..." />;
   if (!serviceReady) return <ServiceUnavailable serviceName="Airtime" status={serviceStatus} theme={theme} />;
 
   return (

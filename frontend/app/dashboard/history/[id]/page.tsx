@@ -1,5 +1,7 @@
 "use client";
 
+
+import AppLoading from "@/components/AppLoading";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -132,13 +134,7 @@ export default function TransactionDetailPage() {
     <div><h1>Transaction Details</h1></div>
   </header>;
 
-  if (loading || !user) return <main data-theme={theme} className="kp-general-history kp-transaction-loading-page">
-    {pageHeader}
-    <section className="kp-transaction-loading" aria-label="Loading transaction details" aria-busy="true">
-      <span className="kp-transaction-loading-logo"><Image src="/images/kizzpay-logo.png" alt="" width={34} height={34} priority /></span>
-      <span className="kp-transaction-loading-label">Loading transaction</span>
-    </section>
-  </main>;
+  if (loading || !user) return <AppLoading message="Loading transaction details..." />;
   return <main data-theme={theme} className="kp-general-history">
     {pageHeader}
     <section className="kp-transaction-detail">

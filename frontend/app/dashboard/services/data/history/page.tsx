@@ -1,5 +1,7 @@
 "use client";
 
+
+import AppLoading from "@/components/AppLoading";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -23,7 +25,7 @@ export default function MobileDataHistoryPage() {
     if (!loading && !user) router.replace("/login");
   }, [loading, user, router]);
 
-  if (loading || !user) return <main data-theme={theme} className="kp-data-page kp-data-loading">Loading Mobile Data history...</main>;
+  if (loading || !user) return <AppLoading message="Loading Mobile Data history..." />;
 
   return (
     <main data-theme={theme} className="kp-data-page">

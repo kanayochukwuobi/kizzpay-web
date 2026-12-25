@@ -1,5 +1,7 @@
 "use client";
 
+
+import AppLoading from "@/components/AppLoading";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -155,9 +157,7 @@ export default function MoreServicesPage() {
     if (Math.abs(delta) > 45) movePromotion(delta < 0 ? 1 : -1);
   }
 
-  if (loading || !user) {
-    return <main className="kp-services-loading" style={{ background: "#f3f6ff", color: "#65718a", minHeight: "100vh", display: "grid", placeContent: "center", justifyItems: "center", gap: 12, fontSize: 13, fontWeight: 650 }}><span className="kp-services-loader" style={{ borderColor: "#d8e3fb", borderTopColor: "#1749c9" }} />Loading your services...</main>;
-  }
+  if (loading || !user) return <AppLoading message="Loading your services..." />;
 
   const currentPromotion = promotions[activePromotion] ?? null;
 

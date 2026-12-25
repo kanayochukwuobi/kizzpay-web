@@ -1,5 +1,7 @@
 "use client";
 
+
+import AppLoading from "@/components/AppLoading";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -220,7 +222,7 @@ export default function MobileDataPage() {
   const visiblePlans = plans;
   const activePlan = plans.find((plan) => plan.id === selectedPlan);
 
-  if (loading || !user || serviceReady === null) return <main data-theme={theme} className="kp-data-page kp-data-loading">Checking Mobile Data availability...</main>;
+  if (loading || !user || serviceReady === null) return <AppLoading message="Checking Mobile Data availability..." />;
   if (!serviceReady) return <ServiceUnavailable serviceName="Mobile Data" status={serviceStatus} theme={theme} />;
 
   return (

@@ -1,5 +1,7 @@
 "use client";
 
+
+import AppLoading from "@/components/AppLoading";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -24,9 +26,7 @@ export default function AirtimeHistoryPage() {
     if (!loading && !user) router.replace("/login");
   }, [loading, user, router]);
 
-  if (loading || !user) {
-    return <main data-theme={theme} className="kp-airtime-history-page kp-airtime-history-loading">Loading Airtime history...</main>;
-  }
+  if (loading || !user) return <AppLoading message="Loading Airtime history..." />;
 
   return (
     <main data-theme={theme} className="kp-airtime-history-page">

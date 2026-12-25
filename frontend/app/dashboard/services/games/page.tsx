@@ -1,5 +1,7 @@
 "use client";
 
+
+import AppLoading from "@/components/AppLoading";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -128,7 +130,7 @@ export default function GamesPage() {
     return () => window.clearInterval(timer);
   }, [promotions.length]);
 
-  if (loading || !user) return <main className="kp-games-loading" style={{ background: theme === "dark" ? "#080f20" : "#f3f6ff", color: theme === "dark" ? "#a4b0c7" : "#65718a", minHeight: "100vh", display: "grid", placeItems: "center", fontSize: 13, fontWeight: 650 }}>Loading Games...</main>;
+  if (loading || !user) return <AppLoading message="Loading Games..." />;
 
   return (
     <main className="kp-games-page" data-theme={theme}>

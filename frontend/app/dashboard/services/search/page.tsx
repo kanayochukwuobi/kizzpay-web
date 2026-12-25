@@ -1,5 +1,7 @@
 "use client";
 
+
+import AppLoading from "@/components/AppLoading";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -98,9 +100,7 @@ export default function SearchServicesPage() {
     );
   }, [query, services]);
 
-  if (loading || !user) {
-    return <main className="kp-services-loading"><span className="kp-services-loader" />Loading service search...</main>;
-  }
+  if (loading || !user) return <AppLoading message="Loading service search..." />;
 
   return (
     <main className="kp-catalogue kp-service-search-page" data-theme={theme}>
