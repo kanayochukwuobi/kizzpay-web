@@ -1,5 +1,7 @@
 "use client";
 
+
+import AppLoading from "@/components/AppLoading";
 import { useEffect, useState, type FormEvent } from "react";
 import { signInWithEmailAndPassword, signOut } from "firebase/auth";
 import { doc, getDoc } from "firebase/firestore";
@@ -57,6 +59,8 @@ export default function AdminLoginPage() {
       setSubmitting(false);
     }
   }
+
+  if (loading) return <AppLoading message="Checking administrator session..." />;
 
   return (
     <main className="kp-portal-login">
