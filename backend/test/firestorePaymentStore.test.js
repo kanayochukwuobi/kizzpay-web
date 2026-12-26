@@ -14,67 +14,85 @@ const payment = (overrides = {}) => ({
 
 function makeFakeFirestore() {
   const documents = new Map();
-  const collection = {
-    doc(id) {
-      const path = `walletPayments/${id}`;
-      return {
-        path,
-        async create(value) {
-          if (documents.has(path)) {
-            const error = new Error("Document already exists.");
-            error.code = 6;
-            throw error;
-          }
-          documents.set(path, { ...value });
-        },
-        async get() {
-          const value = documents.get(path);
-          return { exists: value !== undefined, data: () => value && { ...value } };
-        },
-      };
-    },
-    where(field, operator, value) {
-      assert.equal(field, "ownerUid");
-      assert.equal(operator, "==");
-      return {
-        orderBy(orderField, direction) {
-          assert.equal(orderField, "createdAt");
-          assert.equal(direction, "desc");
-          return {
-            limit(max) {
-              return {
-                async get() {
-                  const docs = [...documents.entries()]
-                    .filter(([, data]) => data[field] === value)
-                    .sort((a, b) => Date.parse(b[1].createdAt) - Date.parse(a[1].createdAt))
-                    .slice(0, max)
-                    .map(([path, data]) => ({ id: path.split("/").pop(), data: () => ({ ...data }) }));
-                  return { docs };
-                },
-              };
-            },
-          };
-        },
-      };
-    },
-  };
+  const collections = new Map();
+  function collectionFor(name) {
+    if (collections.has(name)) return collections.get(name);
+    const collection = {
+      doc(id) {
+        const path = name + "/" + id;
+        return {
+          path,
+          async create(value) {
+            if (documents.has(path)) {
+              const error = new Error("Document already exists.");
+              error.code = 6;
+              throw error;
+            }
+            documents.set(path, { ...value });
+          },
+          async get() {
+            const value = documents.get(path);
+            return { exists: value !== undefined, data: () => value && { ...value } };
+          },
+        };
+      },
+      where(field, operator, value) {
+        assert.equal(name, "walletPayments");
+        assert.equal(field, "ownerUid");
+        assert.equal(operator, "==");
+        return {
+          orderBy(orderField, direction) {
+            assert.equal(orderField, "createdAt");
+            assert.equal(direction, "desc");
+            return {
+              limit(max) {
+                return {
+                  async get() {
+                    const docs = [...documents.entries()]
+                      .filter(([path, data]) => path.startsWith("walletPayments/") && data[field] === value)
+                      .sort((a, b) => Date.parse(b[1].createdAt) - Date.parse(a[1].createdAt))
+                      .slice(0, max)
+                      .map(([path, data]) => ({ id: path.split("/").pop(), data: () => ({ ...data }) }));
+                    return { docs };
+                  },
+                };
+              },
+            };
+          },
+        };
+      },
+    };
+    collections.set(name, collection);
+    return collection;
+  }
   const db = {
     collection(name) {
-      assert.equal(name, "walletPayments");
-      return collection;
+      return collectionFor(name);
     },
     async runTransaction(callback) {
       const updates = [];
+      const creates = [];
       const transaction = {
         async get(ref) {
           const value = documents.get(ref.path);
           return { exists: value !== undefined, data: () => value && { ...value } };
+        },
+        create(ref, value) {
+          creates.push({ path: ref.path, value });
         },
         update(ref, patch) {
           updates.push({ path: ref.path, patch });
         },
       };
       const result = await callback(transaction);
+      for (const create of creates) {
+        if (documents.has(create.path)) {
+          const error = new Error("Document already exists.");
+          error.code = 6;
+          throw error;
+        }
+      }
+      for (const create of creates) documents.set(create.path, { ...create.value });
       for (const update of updates) {
         documents.set(update.path, { ...documents.get(update.path), ...update.patch });
       }
@@ -92,6 +110,63 @@ function makeStore() {
   });
   return { ...fake, store };
 }
+
+
+test("reserves one payment reference for a repeated owner idempotency key", async () => {
+  const { store, documents } = makeStore();
+  const first = await store.reserveInitialization(payment(), "funding-intent-key-100001");
+  const second = await store.reserveInitialization(payment({
+    reference: "kizzpay_ffffffffffffffffffffffffffffffff",
+  }), "funding-intent-key-100001");
+  assert.equal(first.created, true);
+  assert.equal(second.created, false);
+  assert.equal(second.payment.reference, first.payment.reference);
+  assert.equal(documents.size, 2);
+  assert.ok([...documents.keys()].some((path) => path.startsWith("walletFundingRequests/")));
+});
+
+test("rejects an idempotency key reused with a different amount", async () => {
+  const { store, documents } = makeStore();
+  await store.reserveInitialization(payment(), "funding-intent-key-100002");
+  await assert.rejects(
+    () => store.reserveInitialization(payment({
+      reference: "kizzpay_ffffffffffffffffffffffffffffffff",
+      amountMinor: 500000,
+    }), "funding-intent-key-100002"),
+    { code: "IDEMPOTENCY_KEY_REUSED" },
+  );
+  assert.equal([...documents.keys()].filter((path) => path.startsWith("walletPayments/")).length, 1);
+});
+
+test("stores and replays the same owner-bound checkout session", async () => {
+  const { store } = makeStore();
+  const reserved = await store.reserveInitialization(payment(), "funding-intent-key-100003");
+  await store.markInitializationReady(payment().reference, "customer-a", {
+    authorizationUrl: "https://checkout.paystack.com/test-session",
+    accessCode: "test-access-code",
+  });
+  const replay = await store.reserveInitialization(payment({
+    reference: "kizzpay_ffffffffffffffffffffffffffffffff",
+  }), "funding-intent-key-100003");
+  assert.equal(replay.created, false);
+  assert.equal(replay.payment.reference, reserved.payment.reference);
+  assert.equal(replay.payment.initializationStatus, "ready");
+  assert.equal(replay.payment.checkoutAuthorizationUrl, "https://checkout.paystack.com/test-session");
+  assert.equal(replay.payment.checkoutAccessCode, "test-access-code");
+});
+
+test("does not expose or alias another owner's idempotency reservation", async () => {
+  const { store } = makeStore();
+  const key = "funding-intent-key-100004";
+  const first = await store.reserveInitialization(payment(), key);
+  const second = await store.reserveInitialization(payment({
+    reference: "kizzpay_ffffffffffffffffffffffffffffffff",
+    ownerUid: "customer-b",
+  }), key);
+  assert.equal(first.created, true);
+  assert.equal(second.created, true);
+  assert.notEqual(first.payment.reference, second.payment.reference);
+});
 
 test("persists a pending payment with a hashed document ID", async () => {
   const { store, documents } = makeStore();
