@@ -233,6 +233,28 @@ test("funding attempts endpoint returns only records from the authenticated owne
 });
 
 
+test("funding attempts never expose stored checkout access codes or idempotency metadata", async () => {
+  const service = { async initialize() {}, async verify() {} };
+  const paymentStore = {
+    async listForOwner() {
+      return [{
+        reference: "kizzpay_0123456789abcdef0123456789abcdef",
+        amountMinor: 250000,
+        currency: "NGN",
+        status: "pending",
+        createdAt: "2026-12-24T10:00:00.000Z",
+        checkoutAuthorizationUrl: "https://checkout.paystack.com/private-session",
+        checkoutAccessCode: "private-checkout-access-code",
+        idempotencyRequestId: "private-hashed-request-id",
+      }];
+    },
+  };
+  const response = await requestGet(makeApp({ service, paymentStore }), "/api/wallet-funding/attempts?limit=20");
+  assert.equal(response.status, 200);
+  const body = await response.text();
+  assert.doesNotMatch(body, /private-checkout-access-code|private-session|private-hashed-request-id/);
+});
+
 test("reconciliation checks references only for the authenticated owner", async () => {
   const received = [];
   const service = {
