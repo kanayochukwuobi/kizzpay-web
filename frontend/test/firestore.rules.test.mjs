@@ -46,6 +46,12 @@ before(async () => {
     });
     await setDoc(doc(db, "walletAccounts/customer-user"), { balance: 5000 });
     await setDoc(doc(db, "walletLedger/entry-1"), { ownerUid: "customer-user" });
+    await setDoc(doc(db, "walletPayments/payment-1"), {
+      ownerUid: "customer-user", checkoutAccessCode: "emulator-only-fixture",
+    });
+    await setDoc(doc(db, "walletFundingRequests/request-1"), {
+      ownerUid: "customer-user", status: "ready",
+    });
     await setDoc(doc(db, "dataPlanCategories/mtn__daily"), { label: "Daily" });
     await setDoc(doc(db, "catalogueMigrationState/dataPlanCategories"), { status: "ready" });
   });
@@ -113,6 +119,10 @@ test("wallet and migration records deny all client access, including admins", as
     await assertFails(getDoc(doc(db, "walletAccounts/customer-user")));
     await assertFails(setDoc(doc(db, "walletAccounts/forged"), { balance: 999999 }));
     await assertFails(getDoc(doc(db, "walletLedger/entry-1")));
+    await assertFails(getDoc(doc(db, "walletPayments/payment-1")));
+    await assertFails(setDoc(doc(db, "walletPayments/forged"), { ownerUid: "customer-user" }));
+    await assertFails(getDoc(doc(db, "walletFundingRequests/request-1")));
+    await assertFails(setDoc(doc(db, "walletFundingRequests/forged"), { ownerUid: "customer-user" }));
     await assertFails(getDoc(doc(db, "dataPlanCategories/mtn__daily")));
     await assertFails(getDoc(doc(db, "catalogueMigrationState/dataPlanCategories")));
   }
