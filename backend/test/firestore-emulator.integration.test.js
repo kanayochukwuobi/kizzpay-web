@@ -4,6 +4,7 @@ import { randomUUID, createHash } from "node:crypto";
 import { initializeApp, deleteApp } from "firebase-admin/app";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { createFirestorePaymentStore } from "../src/payments/firestorePaymentStore.js";
+import { createFirestorePaystackWebhookEventStore } from "../src/payments/firestoreWebhookEventStore.js";
 import { createFirestoreLedgerStore } from "../src/wallet/firestoreLedgerStore.js";
 import { createLedgerTransaction } from "../src/wallet/ledgerModel.js";
 import {
@@ -16,6 +17,7 @@ let app;
 let db;
 let paymentStore;
 let ledgerStore;
+let webhookEventStore;
 
 before(async () => {
   if (!process.env.FIRESTORE_EMULATOR_HOST) return;
@@ -23,6 +25,7 @@ before(async () => {
   db = getFirestore(app);
   paymentStore = createFirestorePaymentStore({ db, serverTimestamp: FieldValue.serverTimestamp });
   ledgerStore = createFirestoreLedgerStore({ db, serverTimestamp: FieldValue.serverTimestamp });
+  webhookEventStore = createFirestorePaystackWebhookEventStore({ db, serverTimestamp: FieldValue.serverTimestamp });
 });
 
 after(async () => {
@@ -153,4 +156,31 @@ test("the same idempotency key remains isolated between different owners", {
     }, sharedKey)));
   assert.ok(results.every((result) => result.created));
   assert.notEqual(results[0].payment.reference, results[1].payment.reference);
+});
+
+
+test("Firestore webhook inbox deduplicates concurrent deliveries and recovers expired worker leases", {
+  skip: !process.env.FIRESTORE_EMULATOR_HOST,
+}, async () => {
+  const reference = `kizzpay_${randomUUID().replaceAll("-", "")}`;
+  const rawBody = Buffer.from(JSON.stringify({ event: "charge.success", data: { reference } }));
+  const deliveries = await Promise.all(Array.from({ length: 8 }, () =>
+    webhookEventStore.enqueue({ rawBody, eventType: "charge.success", reference })));
+  assert.equal(deliveries.filter(item => item.created).length, 1);
+  assert.equal(new Set(deliveries.map(item => item.eventId)).size, 1);
+
+  const eventId = deliveries[0].eventId;
+  const claims = await Promise.all(Array.from({ length: 8 }, (_, index) =>
+    webhookEventStore.claim(eventId, `integration-worker-token-${index.toString().padStart(4, "0")}`, 10_000)));
+  assert.equal(claims.filter(item => item.claimed).length, 1);
+
+  const eventRef = db.collection("paystackWebhookEvents").doc(eventId);
+  await eventRef.update({ nextAttemptAt: Date.now() - 1 });
+  const recovered = await webhookEventStore.claim(eventId, "integration-worker-token-recovered", 10_000);
+  assert.equal(recovered.claimed, true);
+  assert.equal(
+    (await webhookEventStore.complete(eventId, claims.find(item => item.claimed).event.leaseToken)).status,
+    "stale_lease",
+  );
+  assert.equal((await webhookEventStore.complete(eventId, "integration-worker-token-recovered")).status, "completed");
 });
