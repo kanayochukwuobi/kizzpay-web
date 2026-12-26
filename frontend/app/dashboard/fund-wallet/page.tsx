@@ -9,7 +9,50 @@ import { ArrowLeft, ArrowRight, CheckCircle2, Clock3, LockKeyhole, ShieldCheck, 
 import { useAuth } from "@/components/AuthProvider";
 
 export default function FundWalletPage() {
-  const { user, loading } = useAuth();
+  
+function fundingIdempotencyStorageKey(uid: string) {
+  return "kizzpay:funding-init:" + uid;
+}
+
+function getFundingIdempotencyKey(
+  uid: string,
+  amount: string,
+  fallback: { current: { uid: string; amount: string; key: string } | null },
+) {
+  const storageKey = fundingIdempotencyStorageKey(uid);
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey) || "null") as { amount?: string; key?: string } | null;
+    if (saved?.amount === amount && typeof saved.key === "string" && /^[A-Za-z0-9_-]{20,128}$/.test(saved.key)) {
+      fallback.current = { uid, amount, key: saved.key };
+      return saved.key;
+    }
+  } catch {
+    // Fall back to an in-memory key when browser storage is unavailable.
+  }
+  if (fallback.current?.uid === uid && fallback.current.amount === amount) return fallback.current.key;
+  const key = window.crypto.randomUUID();
+  fallback.current = { uid, amount, key };
+  try {
+    localStorage.setItem(storageKey, JSON.stringify({ amount, key }));
+  } catch {
+    // The per-page fallback still protects retries while this page remains mounted.
+  }
+  return key;
+}
+
+function clearFundingIdempotencyKey(
+  uid: string,
+  fallback: { current: { uid: string; amount: string; key: string } | null },
+) {
+  fallback.current = null;
+  try {
+    localStorage.removeItem(fundingIdempotencyStorageKey(uid));
+  } catch {
+    // Nothing else is required when browser storage is unavailable.
+  }
+}
+
+const { user, loading } = useAuth();
   const router = useRouter();
   const [amount, setAmount] = useState("100");
   const suggestedAmounts = ["500", "1000", "2000", "5000"];
@@ -25,6 +68,7 @@ export default function FundWalletPage() {
   const [successDetails, setSuccessDetails] = useState<{ reference: string; ledgerId: string; amountMinor: number; currency: string; createdAt: string } | null>(null);
   const lock = useRef(false);
   const initializeLock = useRef(false);
+  const fundingIdempotencyFallback = useRef<{ uid: string; amount: string; key: string } | null>(null);
   const checkoutActiveRef = useRef(false);
   const verifyController = useRef<AbortController | null>(null);
   const [promotion, setPromotion] = useState<{ label: string; title: string; description: string; action: string; linkUrl: string } | null>(null);
@@ -139,6 +183,7 @@ export default function FundWalletPage() {
           sessionStorage.removeItem("kizzpay_pending_funding_amount");
           sessionStorage.removeItem("kizzpay_funding_checkout_closed_reference");
         } catch {}
+        clearFundingIdempotencyKey(user.uid, fundingIdempotencyFallback);
         setSuccessDetails({
           reference: targetReference,
           ledgerId,
@@ -303,9 +348,15 @@ export default function FundWalletPage() {
     try {
       const token = await user.getIdToken();
       const api = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+      const normalizedAmount = Number(clean).toFixed(2);
+      const idempotencyKey = getFundingIdempotencyKey(user.uid, normalizedAmount, fundingIdempotencyFallback);
       const response = await fetch(api + "/api/wallet-funding/initialize", {
         method: "POST",
-        headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+        headers: {
+          Authorization: "Bearer " + token,
+          "Content-Type": "application/json",
+          "Idempotency-Key": idempotencyKey,
+        },
         body: JSON.stringify({ amount: clean }), cache: "no-store"
       });
       const result = await response.json();
@@ -316,6 +367,14 @@ export default function FundWalletPage() {
         sessionStorage.setItem("kizzpay_pending_funding_reference", result.reference);
         sessionStorage.setItem("kizzpay_pending_funding_amount", clean);
       } catch {}
+      if (result.status === "credited") {
+        setCheckoutActive(false);
+        setCheckoutClosed(false);
+        setStatus("info");
+        setMessage("Payment already confirmed. Updating your wallet status...");
+        void verifyPayment(false, result.reference);
+        return;
+      }
       if (response.status === 202 || result.status === "pending" && !result.accessCode) {
         setCheckoutActive(false);
         setCheckoutClosed(false);
@@ -447,6 +506,7 @@ export default function FundWalletPage() {
                   sessionStorage.removeItem("kizzpay_pending_funding_amount");
                   sessionStorage.removeItem("kizzpay_funding_checkout_closed_reference");
                 } catch {}
+                clearFundingIdempotencyKey(user.uid, fundingIdempotencyFallback);
                 setReference("");
                 setCheckoutClosed(false);
                 setCheckoutActive(false);
