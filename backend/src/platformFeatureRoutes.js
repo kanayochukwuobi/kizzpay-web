@@ -1,5 +1,19 @@
 import express from "express";
 
+function getFeatureSettings(snapshot) {
+  const settings = snapshot?.exists ? snapshot.data() || {} : {};
+  const walletComingSoon = settings.walletComingSoon !== false;
+  const withdrawalFeeMinor = Number.isSafeInteger(settings.withdrawalFeeMinor)
+    && settings.withdrawalFeeMinor >= 0 ? settings.withdrawalFeeMinor : 0;
+
+  return {
+    walletComingSoon,
+    walletStatus: walletComingSoon ? "coming_soon" : "temporarily_unavailable",
+    withdrawalEnabled: settings.withdrawalEnabled === true,
+    withdrawalFeeMinor,
+  };
+}
+
 export function createPlatformFeatureRouter({ getDb, requireFirebaseAuth, requireSuperAdmin }) {
   if (typeof getDb !== "function" || typeof requireFirebaseAuth !== "function"
     || typeof requireSuperAdmin !== "function") {
@@ -11,11 +25,7 @@ export function createPlatformFeatureRouter({ getDb, requireFirebaseAuth, requir
   router.get("/platform/features", async (_req, res) => {
     try {
       const snapshot = await getDb().collection("platformSettings").doc("features").get();
-      const comingSoon = !snapshot.exists || snapshot.data()?.walletComingSoon !== false;
-      return res.set("Cache-Control", "no-store").json({
-        walletComingSoon: comingSoon,
-        walletStatus: comingSoon ? "coming_soon" : "temporarily_unavailable",
-      });
+      return res.set("Cache-Control", "no-store").json(getFeatureSettings(snapshot));
     } catch (error) {
       console.error("Platform feature settings read failed:", error?.code || "read_failed");
       return res.status(503).set("Cache-Control", "no-store").json({
@@ -25,19 +35,34 @@ export function createPlatformFeatureRouter({ getDb, requireFirebaseAuth, requir
   });
 
   router.put("/admin/platform/features", requireFirebaseAuth, requireSuperAdmin, async (req, res) => {
-    if (typeof req.body?.walletComingSoon !== "boolean") {
+    const body = req.body && typeof req.body === "object" && !Array.isArray(req.body)
+      ? req.body : {};
+    const allowedKeys = new Set(["walletComingSoon", "withdrawalEnabled", "withdrawalFeeMinor"]);
+    const keys = Object.keys(body);
+
+    if (keys.length === 0 || keys.some((key) => !allowedKeys.has(key))) {
+      return res.status(400).json({ error: "Provide one or more supported platform settings." });
+    }
+    if (Object.hasOwn(body, "walletComingSoon") && typeof body.walletComingSoon !== "boolean") {
       return res.status(400).json({ error: "walletComingSoon must be a boolean." });
     }
+    if (Object.hasOwn(body, "withdrawalEnabled") && typeof body.withdrawalEnabled !== "boolean") {
+      return res.status(400).json({ error: "withdrawalEnabled must be a boolean." });
+    }
+    if (Object.hasOwn(body, "withdrawalFeeMinor")
+      && (!Number.isSafeInteger(body.withdrawalFeeMinor) || body.withdrawalFeeMinor < 0)) {
+      return res.status(400).json({ error: "withdrawalFeeMinor must be a non-negative safe integer." });
+    }
+
     try {
-      await getDb().collection("platformSettings").doc("features").set({
-        walletComingSoon: req.body.walletComingSoon,
+      const settingsRef = getDb().collection("platformSettings").doc("features");
+      await settingsRef.set({
+        ...body,
         updatedAt: new Date().toISOString(),
         updatedBy: req.firebaseUser.uid,
       }, { merge: true });
-      return res.set("Cache-Control", "no-store").json({
-        walletComingSoon: req.body.walletComingSoon,
-        walletStatus: req.body.walletComingSoon ? "coming_soon" : "temporarily_unavailable",
-      });
+      const snapshot = await settingsRef.get();
+      return res.set("Cache-Control", "no-store").json(getFeatureSettings(snapshot));
     } catch (error) {
       console.error("Platform feature settings update failed:", error?.code || "write_failed");
       return res.status(500).set("Cache-Control", "no-store").json({
