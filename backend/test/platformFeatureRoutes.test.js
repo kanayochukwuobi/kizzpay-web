@@ -48,6 +48,8 @@ test("platform feature status defaults to locked and is publicly readable", asyn
     assert.deepEqual(await response.json(), {
       walletComingSoon: true,
       walletStatus: "coming_soon",
+      withdrawalEnabled: false,
+      withdrawalFeeMinor: 0,
     });
   });
 });
@@ -95,6 +97,81 @@ test("platform feature updates reject non-boolean values", async () => {
       method: "PUT",
       headers: { Authorization: "Bearer test-token", "Content-Type": "application/json" },
       body: JSON.stringify({ walletComingSoon: "false" }),
+    });
+    assert.equal(response.status, 400);
+    assert.deepEqual(stored, {});
+  });
+});
+
+
+test("the authorized owner can configure withdrawal availability and the flat fee", async () => {
+  await withApi({ owner: true }, async (base, stored) => {
+    const response = await fetch(base + "/api/admin/platform/features", {
+      method: "PUT",
+      headers: { Authorization: "Bearer test-token", "Content-Type": "application/json" },
+      body: JSON.stringify({ withdrawalEnabled: true, withdrawalFeeMinor: 12500 }),
+    });
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    assert.equal(result.withdrawalEnabled, true);
+    assert.equal(result.withdrawalFeeMinor, 12500);
+    assert.equal(stored.withdrawalEnabled, true);
+    assert.equal(stored.withdrawalFeeMinor, 12500);
+    assert.equal(stored.updatedBy, "test-owner-uid");
+  });
+});
+
+test("ordinary administrators cannot change withdrawal settings", async () => {
+  await withApi({ owner: false }, async (base, stored) => {
+    const response = await fetch(base + "/api/admin/platform/features", {
+      method: "PUT",
+      headers: { Authorization: "Bearer test-token", "Content-Type": "application/json" },
+      body: JSON.stringify({ withdrawalEnabled: true, withdrawalFeeMinor: 12500 }),
+    });
+    assert.equal(response.status, 403);
+    assert.deepEqual(stored, {});
+  });
+});
+
+test("withdrawal settings reject negative and fractional minor-unit fees", async () => {
+  await withApi({ owner: true }, async (base, stored) => {
+    const negative = await fetch(base + "/api/admin/platform/features", {
+      method: "PUT",
+      headers: { Authorization: "Bearer test-token", "Content-Type": "application/json" },
+      body: JSON.stringify({ withdrawalFeeMinor: -1 }),
+    });
+    const fractional = await fetch(base + "/api/admin/platform/features", {
+      method: "PUT",
+      headers: { Authorization: "Bearer test-token", "Content-Type": "application/json" },
+      body: JSON.stringify({ withdrawalFeeMinor: 12.5 }),
+    });
+    assert.equal(negative.status, 400);
+    assert.equal(fractional.status, 400);
+    assert.deepEqual(stored, {});
+  });
+});
+
+test("partial withdrawal updates preserve the existing wallet feature setting", async () => {
+  await withApi({ owner: true }, async (base, stored) => {
+    stored.walletComingSoon = false;
+    const response = await fetch(base + "/api/admin/platform/features", {
+      method: "PUT",
+      headers: { Authorization: "Bearer test-token", "Content-Type": "application/json" },
+      body: JSON.stringify({ withdrawalFeeMinor: 7500 }),
+    });
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    assert.equal(result.walletComingSoon, false);
+    assert.equal(result.withdrawalFeeMinor, 7500);
+  });
+});
+
+test("platform feature updates reject unsupported keys", async () => {
+  await withApi({ owner: true }, async (base, stored) => {
+    const response = await fetch(base + "/api/admin/platform/features", {
+      method: "PUT",
+      headers: { Authorization: "Bearer test-token", "Content-Type": "application/json" },
+      body: JSON.stringify({ withdrawalEnabled: true, ownerUid: "untrusted" }),
     });
     assert.equal(response.status, 400);
     assert.deepEqual(stored, {});
