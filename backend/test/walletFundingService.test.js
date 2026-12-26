@@ -9,10 +9,38 @@ function makeHarness({ provider: suppliedProvider, now } = {}) {
   const ledgerCalls = [];
   const ledgerRecords = new Map();
   let ledgerPostCount = 0;
+  const initializationRequests = new Map();
   const paymentStore = {
-    async create(record) {
+    async reserveInitialization(record, idempotencyKey) {
+      const requestKey = record.ownerUid + ":" + idempotencyKey;
+      const existingReference = initializationRequests.get(requestKey);
+      if (existingReference) {
+        const existing = payments.get(existingReference);
+        if (!existing || existing.amountMinor !== record.amountMinor || existing.currency !== record.currency) {
+          throw Object.assign(new Error("idempotency key reused with different amount"), { code: "IDEMPOTENCY_KEY_REUSED" });
+        }
+        return { created: false, payment: { ...existing } };
+      }
       if (payments.has(record.reference)) throw new Error("duplicate payment");
-      payments.set(record.reference, { ...record });
+      const reserved = { ...record, initializationStatus: "initializing" };
+      payments.set(record.reference, reserved);
+      initializationRequests.set(requestKey, record.reference);
+      return { created: true, payment: { ...reserved } };
+    },
+    async markInitializationReady(reference, ownerUid, checkout) {
+      const record = payments.get(reference);
+      if (!record || record.ownerUid !== ownerUid) throw new Error("payment owner mismatch");
+      payments.set(reference, { ...record, initializationStatus: "ready",
+        checkoutAuthorizationUrl: checkout.authorizationUrl, checkoutAccessCode: checkout.accessCode });
+      return { status: "ready" };
+    },
+    async markInitializationUncertain(reference, ownerUid) {
+      const record = payments.get(reference);
+      if (!record || record.ownerUid !== ownerUid) throw new Error("payment owner mismatch");
+      if (record.initializationStatus === "initializing") {
+        payments.set(reference, { ...record, initializationStatus: "uncertain" });
+      }
+      return { status: "uncertain" };
     },
     async get(reference) {
       const record = payments.get(reference);
@@ -74,6 +102,61 @@ function makeHarness({ provider: suppliedProvider, now } = {}) {
   });
   return { service, provider, payments, ledgerCalls, getLedgerPostCount: () => ledgerPostCount };
 }
+
+
+test("wallet funding initialization reuses one reference for the same idempotency key", async () => {
+  let initializeCalls = 0;
+  const provider = {
+    async initialize({ reference }) {
+      initializeCalls += 1;
+      return { reference, status: "pending", authorizationUrl: null, accessCode: null };
+    },
+    async verify() { return { verified: false, status: "pending" }; },
+  };
+  const { service, payments } = makeHarness({ provider });
+  const input = { ownerUid: "customer-a", amount: "1250.00", idempotencyKey: "funding-intent-key-000001" };
+  const [first, duplicate] = await Promise.all([service.initialize(input), service.initialize(input)]);
+  assert.equal(first.reference, duplicate.reference);
+  assert.equal(duplicate.replayed, true);
+  assert.equal(payments.size, 1);
+  assert.equal(initializeCalls, 1);
+});
+
+test("wallet funding rejects reuse of an idempotency key with a different amount", async () => {
+  const { service, payments } = makeHarness();
+  const idempotencyKey = "funding-intent-key-000002";
+  await service.initialize({ ownerUid: "customer-a", amount: "1000", idempotencyKey });
+  await assert.rejects(
+    () => service.initialize({ ownerUid: "customer-a", amount: "2000", idempotencyKey }),
+    { code: "IDEMPOTENCY_KEY_REUSED" },
+  );
+  assert.equal(payments.size, 1);
+});
+
+test("an ambiguous initialization retry reuses the reserved reference without calling the provider again", async () => {
+  let initializeCalls = 0;
+  const provider = {
+    async initialize() {
+      initializeCalls += 1;
+      throw new Error("provider response timed out");
+    },
+    async verify() { return { verified: false, status: "pending" }; },
+  };
+  const { service, payments } = makeHarness({ provider });
+  const idempotencyKey = "funding-intent-key-000003";
+  let firstError;
+  try {
+    await service.initialize({ ownerUid: "customer-a", amount: "1000", idempotencyKey });
+  } catch (error) {
+    firstError = error;
+  }
+  const retried = await service.initialize({ ownerUid: "customer-a", amount: "1000", idempotencyKey });
+  assert.equal(initializeCalls, 1);
+  assert.equal(retried.replayed, true);
+  assert.equal(retried.reference, firstError.paymentReference);
+  assert.equal(retried.status, "pending");
+  assert.equal(payments.size, 1);
+});
 
 test("wallet funding initializes an owner-bound NGN payment", async () => {
   const { service, payments } = makeHarness();
