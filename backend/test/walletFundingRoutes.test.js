@@ -19,14 +19,14 @@ function makeApp({ uid = "customer-a", service, paymentStore, authenticated = tr
   return app;
 }
 
-async function request(app, path, body) {
+async function request(app, path, body, extraHeaders = {}) {
   const server = app.listen(0);
   try {
     await new Promise((resolve) => server.once("listening", resolve));
     const address = server.address();
     return await fetch(`http://127.0.0.1:${address.port}${path}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "Idempotency-Key": "test-idempotency-key-000001", ...extraHeaders },
       body: JSON.stringify(body),
     });
   } finally {
@@ -56,7 +56,10 @@ test("funding initialization uses the authenticated UID and returns no-store", a
     ownerUid: "attacker-selected-user",
   });
   assert.equal(response.status, 201);
-  assert.deepEqual(received, { ownerUid: "customer-a", amount: "250.00", customerEmail: "customer@example.com" });
+  assert.deepEqual(received, {
+    ownerUid: "customer-a", amount: "250.00", customerEmail: "customer@example.com",
+    idempotencyKey: "test-idempotency-key-000001",
+  });
   assert.deepEqual(await response.json(), {
     reference: "kizzpay_test",
     amountMinor: 25000,
@@ -65,8 +68,54 @@ test("funding initialization uses the authenticated UID and returns no-store", a
     authorizationUrl: null,
     accessCode: "test-access-code",
     message: "Continue to secure checkout.",
+    replayed: false,
   });
   assert.equal(response.headers.get("cache-control"), "no-store");
+});
+
+
+test("funding initialization requires a valid idempotency key", async () => {
+  let called = false;
+  const service = { async initialize() { called = true; }, async verify() {} };
+  const response = await request(
+    makeApp({ service }),
+    "/api/wallet-funding/initialize",
+    { amount: "250.00" },
+    { "Idempotency-Key": "" },
+  );
+  assert.equal(response.status, 400);
+  assert.equal(called, false);
+});
+
+test("funding initialization maps an idempotency payload conflict to HTTP 409", async () => {
+  const service = {
+    async initialize() {
+      throw Object.assign(new Error("key reused"), { code: "IDEMPOTENCY_KEY_REUSED" });
+    },
+    async verify() {},
+  };
+  const response = await request(makeApp({ service }), "/api/wallet-funding/initialize", { amount: "500.00" });
+  assert.equal(response.status, 409);
+});
+
+test("a replayed initialized funding request returns the original checkout details", async () => {
+  const reference = "kizzpay_0123456789abcdef0123456789abcdef";
+  const service = {
+    async initialize() {
+      return {
+        reference, amountMinor: 50000, currency: "NGN", status: "pending",
+        authorizationUrl: "https://checkout.paystack.com/test-session",
+        accessCode: "test-access-code", replayed: true,
+      };
+    },
+    async verify() {},
+  };
+  const response = await request(makeApp({ service }), "/api/wallet-funding/initialize", { amount: "500.00" });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.reference, reference);
+  assert.equal(body.accessCode, "test-access-code");
+  assert.equal(body.replayed, true);
 });
 
 test("funding initialization rejects non-string amounts", async () => {
