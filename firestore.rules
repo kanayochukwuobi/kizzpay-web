@@ -176,6 +176,16 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Funding records and idempotency reservations contain private checkout
+    // session data. All access is backend-only through Firebase Admin.
+    match /walletPayments/{paymentId} {
+      allow read, write: if false;
+    }
+
+    match /walletFundingRequests/{requestId} {
+      allow read, write: if false;
+    }
+
     // Migration state is trusted backend metadata and is never client-accessible.
     match /walletBalanceMigrations/{migrationId} {
       allow read, write: if false;
