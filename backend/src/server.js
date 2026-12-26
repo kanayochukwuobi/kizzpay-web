@@ -4,7 +4,7 @@ import cors from "cors";
 import helmet from "helmet";
 import { createIpRateLimiter } from "./apiRateLimiter.js";
 import { requireAdmin, requireFirebaseAuth, requireSuperAdmin } from "./authMiddleware.js";
-import { getFirestore } from "firebase-admin/firestore";
+import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { getFirebaseAdminApp } from "./firebaseAdmin.js";
 import { readFirestoreCollectionPage, readFirestoreDocument } from "./firestoreCollectionReader.js";
 import { createCachedCollectionPageReader } from "./catalogueReadCache.js";
@@ -38,6 +38,8 @@ import {
   createPaystackWebhookRouter,
   getPaystackWebhookSecret,
 } from "./payments/paystackWebhook.js";
+import { createFirestorePaystackWebhookEventStore } from "./payments/firestoreWebhookEventStore.js";
+import { createPaystackWebhookWorker } from "./payments/paystackWebhookWorker.js";
 import { createPaymentReconciliationRouter } from "./paymentReconciliationRoutes.js";
 import { createPlatformFeatureRouter } from "./platformFeatureRoutes.js";
 
@@ -308,10 +310,19 @@ if (paymentProvider) {
 
   const webhookSecret = getPaystackWebhookSecret();
   if (webhookSecret) {
-    app.use("/api/webhooks/paystack", createPaystackWebhookRouter({
-      webhookSecret,
+    const webhookEventStore = createFirestorePaystackWebhookEventStore({
+      db: getFirestore(getFirebaseAdminApp()),
+      serverTimestamp: () => FieldValue.serverTimestamp(),
+    });
+    const webhookWorker = createPaystackWebhookWorker({
+      eventStore: webhookEventStore,
       paymentStore,
       fundingService,
+    });
+    webhookWorker.start();
+    app.use("/api/webhooks/paystack", createPaystackWebhookRouter({
+      webhookSecret,
+      eventStore: webhookEventStore,
     }));
   } else {
     console.warn("Paystack Test Mode webhook endpoint is disabled until PAYSTACK_WEBHOOK_SECRET is configured.");
