@@ -221,3 +221,35 @@ test("keeps a charge.success webhook retryable when local status is still abando
   const response = await postEvent(app, event, { signature: makeSignature(rawBody) });
   assert.equal(response.status, 503);
 });
+
+test("acknowledges repeated and resent charge.success deliveries after idempotent settlement", async () => {
+  const reference = "kizzpay_0123456789abcdef0123456789abcdef";
+  let verificationCalls = 0;
+  const app = makeApp({
+    paymentStore: { async get() { return { ownerUid: "trusted-owner" }; } },
+    fundingService: {
+      async verify(input) {
+        verificationCalls += 1;
+        assert.deepEqual(input, { ownerUid: "trusted-owner", reference });
+        // The real funding service returns this same credited result after its
+        // ledger idempotency check on both the original and duplicate delivery.
+        return {
+          reference,
+          status: "credited",
+          credited: true,
+          alreadyCredited: verificationCalls > 1,
+        };
+      },
+    },
+  });
+  const event = { event: "charge.success", data: { reference } };
+  const rawBody = Buffer.from(JSON.stringify(event));
+  const signature = makeSignature(rawBody);
+
+  const first = await postEvent(app, event, { signature });
+  const resent = await postEvent(app, event, { signature });
+
+  assert.equal(first.status, 200);
+  assert.equal(resent.status, 200);
+  assert.equal(verificationCalls, 2);
+});
