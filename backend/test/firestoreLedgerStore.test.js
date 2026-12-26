@@ -361,7 +361,7 @@ test("payment settlement rejects owner and amount mismatches without writing", a
   });
   const store = createFirestoreLedgerStore({ db, serverTimestamp: () => "SERVER_TIMESTAMP" });
   await assert.rejects(
-    () => store.post(makeFundingTransaction(reference), { paymentReference: reference, paymentOwnerUid: "customer-1" }),
+    () => store.post(makeFundingTransaction(reference), { paymentReference: reference, paymentOwnerUid: "customer-1", providerVerified: true }),
     (error) => error.code === "PAYMENT_STATE_CONFLICT",
   );
   assert.equal(documents.get(`walletAccounts/${buildWalletBalanceDocumentId("customer-1", "spend", "NGN")}`).balanceMinor, 5000);
@@ -376,7 +376,7 @@ test("retrying an already settled payment does not apply the wallet credit twice
   });
   const store = createFirestoreLedgerStore({ db, serverTimestamp: () => "SERVER_TIMESTAMP" });
   const record = makeFundingTransaction(reference);
-  const options = { paymentReference: reference, paymentOwnerUid: "customer-1" };
+  const options = { paymentReference: reference, paymentOwnerUid: "customer-1", providerVerified: true };
   const first = await store.post(record, options);
   const retry = await store.post(record, options);
   const balance = documents.get(`walletAccounts/${buildWalletBalanceDocumentId("customer-1", "spend", "NGN")}`);

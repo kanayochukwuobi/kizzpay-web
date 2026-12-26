@@ -208,3 +208,16 @@ test("returns a retryable error for transient processing failures", async () => 
   const response = await postEvent(app, event, { signature: makeSignature(rawBody) });
   assert.equal(response.status, 503);
 });
+
+
+test("keeps a charge.success webhook retryable when local status is still abandoned", async () => {
+  const reference = "kizzpay_0123456789abcdef0123456789abcdef";
+  const app = makeApp({
+    paymentStore: { async get() { return { ownerUid: "trusted-owner" }; } },
+    fundingService: { async verify() { return { status: "abandoned", credited: false }; } },
+  });
+  const event = { event: "charge.success", data: { reference } };
+  const rawBody = Buffer.from(JSON.stringify(event));
+  const response = await postEvent(app, event, { signature: makeSignature(rawBody) });
+  assert.equal(response.status, 503);
+});

@@ -198,10 +198,12 @@ test("a later verified success recovers an earlier abandoned payment exactly onc
   assert.equal(payments.get(initialized.reference).status, "abandoned");
 
   providerStatus = "success";
-  const recovered = await service.verify({ ownerUid: "customer-a", reference: initialized.reference });
+  const concurrentResults = await Promise.all([
+    service.verify({ ownerUid: "customer-a", reference: initialized.reference }),
+    service.verify({ ownerUid: "customer-a", reference: initialized.reference }),
+  ]);
   const repeated = await service.verify({ ownerUid: "customer-a", reference: initialized.reference });
-  assert.equal(recovered.status, "credited");
-  assert.equal(recovered.credited, true);
+  assert.equal(concurrentResults.every((result) => result.status === "credited"), true);
   assert.equal(repeated.alreadyCredited, true);
   assert.equal(payments.get(initialized.reference).status, "credited");
   assert.equal(getLedgerPostCount(), 1);

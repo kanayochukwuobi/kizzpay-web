@@ -129,8 +129,10 @@ export function createPaystackWebhookRouter({
         reference,
       });
 
-      if (result.status === "pending") {
-        return res.status(503).json({ error: "Payment verification is still pending." });
+      if (result.status !== "credited" || result.credited !== true) {
+        // charge.success is not acknowledged until the owner-bound wallet
+        // settlement is complete. Paystack may retry while verification catches up.
+        return res.status(503).json({ error: "Payment settlement is not confirmed yet." });
       }
       return res.sendStatus(200);
     } catch (error) {
