@@ -154,10 +154,10 @@ export default function FundWalletPage() {
         setCheckoutClosed(true);
         setStatus("warning");
         const terminalMessages: Record<string, string> = {
-          failed: "Paystack reports that this payment was unsuccessful. Your wallet was not credited. You can try funding again.",
-          abandoned: "Paystack reports that this checkout was abandoned. Your wallet was not credited. You can try again.",
-          cancelled: "This payment was cancelled. Your wallet was not credited. You can start another payment.",
-          initialization_failed: "This payment could not be started. No money was credited. You can try again.",
+          failed: "Paystack currently reports that this payment was unsuccessful. Your wallet has not been credited.",
+          abandoned: "Paystack currently reports this checkout as abandoned. If you completed checkout, keep this reference and check again so KizzPay can reconcile any later provider confirmation.",
+          cancelled: "Paystack currently reports this payment as cancelled. Check again if you believe the payment completed.",
+          initialization_failed: "KizzPay could not confirm checkout initialization. Keep this reference and check its status before creating another funding request.",
         };
         setMessage(terminalMessages[result.status] || "This payment did not complete. You can try again.");
       } else {
@@ -353,13 +353,13 @@ export default function FundWalletPage() {
           setCheckoutActive(false);
           setCheckoutClosed(true);
           setStatus("warning");
-          setMessage("Payment cancelled. Your wallet was not credited. You can start a new funding request whenever you're ready.");
+          setMessage("Paystack checkout was closed. This does not establish the final payment status; check the reference before starting another funding request.");
         },
         onError: error => {
           setCheckoutActive(false);
           setCheckoutClosed(true);
           setStatus("error");
-          setMessage(error?.message || "Paystack checkout could not be opened.");
+          setMessage(error?.message || "Paystack checkout could not continue. Your funding request is saved; check its status before starting another payment.");
         }
       });
     } catch (error) {
