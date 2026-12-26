@@ -188,6 +188,9 @@ export function createFirestorePaymentStore({ db, serverTimestamp }) {
         if (!payment.idempotencyRequestId) {
           throw idempotencyError("The original funding request record is unavailable.", "PAYMENT_INITIALIZATION_CONFLICT");
         }
+        if (payment.status !== "pending") {
+          return Object.freeze({ status: "already_resolved", paymentStatus: payment.status });
+        }
         const requestRef = requestCollection.doc(payment.idempotencyRequestId);
         const requestSnapshot = await transaction.get(requestRef);
         if (!requestSnapshot.exists || requestSnapshot.data().ownerUid !== ownerUid.trim()) {
