@@ -357,3 +357,18 @@
  .kp-history-month-select .kp-history-dropdown-trigger{min-width:190px;font-size:15px}
  .kp-history-month-select .kp-history-dropdown-menu{min-width:205px}
 }
+
+
+/* Compact wallet-funding receipt: keep logo, amount, status and details together. */
+.kp-payment-receipt { max-width: 560px; padding: 22px clamp(18px, 4vw, 30px); }
+.kp-payment-receipt .kp-transaction-detail-icon { width: 48px; height: 48px; margin-bottom: 11px; border-radius: 14px; }
+.kp-payment-receipt .kp-transaction-detail-icon img { width: 34px; height: 34px; }
+.kp-payment-receipt h2 { font-size: 16px; }
+.kp-payment-receipt>strong { margin: 7px 0; font-size: clamp(25px, 4vw, 32px); }
+.kp-payment-receipt .kp-transaction-status { margin-bottom: 17px; padding: 6px 10px; }
+.kp-payment-receipt .kp-transaction-detail-rows>div { padding: 10px 0; }
+.kp-payment-receipt .kp-transaction-actions { margin-top: 15px; }
+@media(max-width:600px) {
+  .kp-payment-receipt { padding: 19px 16px; border-radius: 15px; }
+  .kp-payment-receipt .kp-transaction-detail-rows>div { padding: 9px 0; }
+}

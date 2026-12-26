@@ -151,6 +151,7 @@ export function createFirestoreWalletReadStore({ db }) {
         return {
           id: document.id,
           ownerUid: data.ownerUid,
+          idempotencyKey: data.idempotencyKey ?? null,
           transaction: data.transaction,
           postedAt: data.postedAt ?? null,
         };
@@ -179,6 +180,7 @@ export function createFirestoreWalletReadStore({ db }) {
       return {
         id: snapshot.id,
         ownerUid: data.ownerUid,
+        idempotencyKey: data.idempotencyKey ?? null,
         transaction: data.transaction,
         postedAt: data.postedAt ?? null,
       };

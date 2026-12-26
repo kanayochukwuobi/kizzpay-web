@@ -191,3 +191,16 @@ test("returns a safe error when wallet storage is unavailable", async () => {
   assert.equal(response.status, 500);
   assert.deepEqual(await response.json(), { error: "Unable to load your wallets right now." });
 });
+
+
+test("wallet-funding transaction details expose the payment reference as the receipt reference", async () => {
+  const paymentReference = "kizzpay_0123456789abcdef0123456789abcdef";
+  const record = makeRecord("funding-ledger-id", "customer-a", "spend", "NGN", "credit", 500000, "2026-12-26T12:00:00.000Z");
+  record.transaction.transactionType = "wallet_funding";
+  record.idempotencyKey = `payment:${paymentReference}`;
+  const response = await request(makeApp({ records: [record] }), "/api/wallets/history/funding-ledger-id");
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.transaction.reference, paymentReference);
+  assert.equal(body.transaction.id, "funding-ledger-id");
+});

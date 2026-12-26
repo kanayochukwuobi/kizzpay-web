@@ -10,7 +10,7 @@ import Image from "next/image";
 import { useAuth } from "@/components/AuthProvider";
 import "../history.css";
 
-type Transaction = { id: string; type: string; description: string; walletType: string; currency: string; direction: "credit" | "debit"; amountMinor: number; createdAt: string; status: string };
+type Transaction = { id: string; reference?: string; type: string; description: string; walletType: string; currency: string; direction: "credit" | "debit"; amountMinor: number; createdAt: string; status: string };
 const label = (value: string) => value.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 const money = (minor: number, currency: string) => new Intl.NumberFormat("en-NG", { style: "currency", currency, minimumFractionDigits: 2 }).format(minor / 100);
 const transactionDateLabel = (value: string | null | undefined) => {
@@ -89,7 +89,7 @@ export default function TransactionDetailPage() {
         ["Date", transactionDateLabel(transaction.createdAt)],
         ["Account", label(transaction.walletType) + " · " + transaction.currency],
         ["Direction", transaction.direction === "credit" ? "Money in" : "Money out"],
-        ["Reference", transaction.id],
+        ["Reference", transaction.reference || transaction.id],
       ];
       let y = 590;
       for (const [key, value] of rows) {
@@ -129,15 +129,19 @@ export default function TransactionDetailPage() {
     window.print();
   }
 
+  const isFundingReceipt = transaction?.type === "wallet_funding";
   const pageHeader = <header className="kp-general-history-header">
     <Link href="/dashboard/history" aria-label="Back to history"><ArrowLeft size={17} /></Link>
-    <div><h1>Transaction Details</h1></div>
+    <div>
+      {isFundingReceipt && <span>SPENDING WALLET TOP-UP</span>}
+      <h1>{isFundingReceipt ? "Payment Receipt" : "Transaction Details"}</h1>
+    </div>
   </header>;
 
   if (loading || !user) return <AppLoading message="Loading transaction details..." />;
   return <main data-theme={theme} className="kp-general-history">
     {pageHeader}
-    <section className="kp-transaction-detail">
+    <section className={`kp-transaction-detail ${isFundingReceipt ? "kp-payment-receipt" : ""}`}>
       {error ? <div className="kp-general-history-state"><ReceiptText size={28} /><p>{error}</p></div>
       : !transaction ? <div className="kp-transaction-loading" aria-label="Loading transaction details" aria-busy="true">
       <span className="kp-transaction-loading-logo"><Image src="/images/kizzpay-logo.png" alt="" width={34} height={34} priority /></span>
@@ -145,7 +149,7 @@ export default function TransactionDetailPage() {
     </div>
       : <>
         <span className="kp-transaction-detail-icon"><Image src="/images/kizzpay-logo.png" alt="KizzPay" width={40} height={40} /></span>
-        <h2>{label(transaction.description || transaction.type)}</h2>
+        <h2>{isFundingReceipt ? "Wallet funded" : label(transaction.description || transaction.type)}</h2>
         <strong className={transaction.direction}>{transaction.direction === "credit" ? "+" : "−"}{money(transaction.amountMinor, transaction.currency)}</strong>
         <span className="kp-transaction-status"><CheckCircle2 size={15} /> {label(transaction.status)}</span>
         <div className="kp-transaction-detail-rows">
@@ -153,7 +157,7 @@ export default function TransactionDetailPage() {
           <div><span>Date</span><b>{transactionDateLabel(transaction.createdAt)}</b></div>
           <div><span>Account</span><b>{label(transaction.walletType)} · {transaction.currency}</b></div>
           <div><span>Direction</span><b>{transaction.direction === "credit" ? "Money in" : "Money out"}</b></div>
-          <div><span>Reference</span><b>{transaction.id}</b></div>
+          <div><span>{isFundingReceipt ? "Payment reference" : "Reference"}</span><b>{transaction.reference || transaction.id}</b></div>
         </div>
         <div className="kp-transaction-actions">
           <button type="button" className="kp-transaction-share" onClick={shareTransaction} disabled={sharing}><Share2 size={16} /> {sharing ? "Preparing..." : "Share as image"}</button>

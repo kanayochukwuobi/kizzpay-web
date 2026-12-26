@@ -30,7 +30,11 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
       throw safePaymentError("Payment was not found.", "PAYMENT_NOT_FOUND");
     }
     if (current.status === "credited") {
-      return Object.freeze({ reference, status: "credited", credited: true, alreadyCredited: true });
+      return Object.freeze({
+        reference, status: "credited", credited: true, alreadyCredited: true,
+        amountMinor: current.amountMinor, currency: current.currency,
+        ledgerId: current.ledgerId, createdAt: current.createdAt,
+      });
     }
     if (["failed", "abandoned", "cancelled", "initialization_failed"].includes(current.status)) {
       return Object.freeze({ reference, status: current.status, credited: false, alreadyResolved: true });
@@ -90,7 +94,11 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
         throw safePaymentError("Payment was not found.", "PAYMENT_NOT_FOUND");
       }
       if (payment.status === "credited") {
-        return Object.freeze({ reference, status: "credited", alreadyCredited: true });
+        return Object.freeze({
+          reference, status: "credited", credited: true, alreadyCredited: true,
+          amountMinor: payment.amountMinor, currency: payment.currency,
+          ledgerId: payment.ledgerId, createdAt: payment.createdAt,
+        });
       }
       // Only a credited payment is final. Provider-terminal states are rechecked:
       // a later provider success must recover an earlier local terminal outcome.
@@ -172,6 +180,7 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
       return Object.freeze({
         reference, status: "credited", credited: true,
         amountMinor: payment.amountMinor, currency: PAYMENT_CURRENCY,
+        ledgerId: posted.ledgerId, createdAt: payment.createdAt,
         alreadyCredited: posted.status === "already_posted",
       });
     },

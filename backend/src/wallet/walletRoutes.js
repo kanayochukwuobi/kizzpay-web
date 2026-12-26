@@ -63,8 +63,13 @@ function safeUnifiedTransaction(record) {
     && typeof entry.currency === "string"
   );
   if (!walletEntry) return null;
+  const paymentReference = typeof record.idempotencyKey === "string"
+    && record.idempotencyKey.startsWith("payment:")
+    ? record.idempotencyKey.slice("payment:".length)
+    : null;
   return {
     id: record.id,
+    ...(paymentReference ? { reference: paymentReference } : {}),
     type: transaction.transactionType,
     description: transaction.transactionType.replaceAll("_", " "),
     walletType: walletEntry.walletType,

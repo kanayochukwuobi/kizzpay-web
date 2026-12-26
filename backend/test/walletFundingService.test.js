@@ -115,6 +115,10 @@ test("wallet funding posts one balanced ledger journal and atomically credits it
   assert.equal(ledgerCalls[0].record.transactionType, "wallet_funding");
   assert.equal(ledgerCalls[0].record.idempotencyKey, `payment:${initialized.reference}`);
   assert.equal(ledgerCalls[0].settlement.paymentReference, initialized.reference);
+  assert.equal(result.ledgerId, "ledger-entry-1");
+  assert.equal(result.amountMinor, 150050);
+  assert.equal(result.currency, "NGN");
+  assert.equal(result.createdAt, payments.get(initialized.reference).createdAt);
   assert.equal(payments.get(initialized.reference).status, "credited");
 });
 

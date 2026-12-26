@@ -178,6 +178,7 @@ test("reads ledger records using the authenticated owner UID", async () => {
   const page = await store.listOwnerTransactionsPage("customer-a", { limit: 50 });
   assert.equal(db.queriedOwner, "customer-a");
   assert.deepEqual(page.records.map((record) => record.id), ["one"]);
+  assert.equal(page.records[0].idempotencyKey, null);
 });
 
 test("rejects a missing owner UID before querying Firestore", async () => {
@@ -199,6 +200,7 @@ test("reads a single transaction directly and enforces its owner", async () => {
 
   const owned = await store.getOwnerTransaction("customer-a", "owned");
   assert.equal(owned.id, "owned");
+  assert.equal(owned.idempotencyKey, null);
   assert.equal(await store.getOwnerTransaction("customer-a", "private"), null);
   assert.equal(await store.getOwnerTransaction("customer-a", "missing"), null);
 });
