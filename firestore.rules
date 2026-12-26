@@ -186,6 +186,11 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Signed Paystack webhook events are persisted and processed only by the backend.
+    match /paystackWebhookEvents/{eventId} {
+      allow read, write: if false;
+    }
+
     // Migration state is trusted backend metadata and is never client-accessible.
     match /walletBalanceMigrations/{migrationId} {
       allow read, write: if false;
