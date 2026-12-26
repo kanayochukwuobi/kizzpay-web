@@ -7,6 +7,20 @@ function paymentDocumentId(reference) {
   return createHash("sha256").update(reference).digest("hex");
 }
 
+function idempotencyDocumentId(ownerUid, idempotencyKey) {
+  if (typeof ownerUid !== "string" || !ownerUid.trim()
+    || typeof idempotencyKey !== "string" || !/^[A-Za-z0-9_-]{20,128}$/.test(idempotencyKey)) {
+    throw new TypeError("A valid owner and wallet funding idempotency key are required.");
+  }
+  return createHash("sha256").update(ownerUid.trim() + "\0" + idempotencyKey).digest("hex");
+}
+
+function idempotencyError(message, code) {
+  const error = new Error(message);
+  error.code = code;
+  return error;
+}
+
 function validatePaymentRecord(record) {
   if (!record || typeof record !== "object" || Array.isArray(record)) {
     throw new TypeError("A payment record is required.");
@@ -42,6 +56,7 @@ export function createFirestorePaymentStore({ db, serverTimestamp }) {
   }
 
   const collection = db.collection("walletPayments");
+  const requestCollection = db.collection("walletFundingRequests");
 
   return Object.freeze({
     async create(record) {
@@ -56,6 +71,134 @@ export function createFirestorePaymentStore({ db, serverTimestamp }) {
       });
       return Object.freeze({ ...record });
     },
+
+    async reserveInitialization(record, idempotencyKey) {
+      validatePaymentRecord(record);
+      const requestId = idempotencyDocumentId(record.ownerUid, idempotencyKey);
+      const requestRef = requestCollection.doc(requestId);
+      const paymentRef = collection.doc(paymentDocumentId(record.reference));
+
+      return db.runTransaction(async (transaction) => {
+        const requestSnapshot = await transaction.get(requestRef);
+        if (requestSnapshot.exists) {
+          const request = requestSnapshot.data();
+          if (request.ownerUid !== record.ownerUid.trim()) {
+            throw idempotencyError("Payment request could not be recovered.", "PAYMENT_INITIALIZATION_CONFLICT");
+          }
+          if (request.amountMinor !== record.amountMinor || request.currency !== record.currency) {
+            throw idempotencyError("This request key was already used for a different amount.", "IDEMPOTENCY_KEY_REUSED");
+          }
+          const existingPaymentRef = collection.doc(paymentDocumentId(request.reference));
+          const existingPaymentSnapshot = await transaction.get(existingPaymentRef);
+          if (!existingPaymentSnapshot.exists) {
+            throw idempotencyError("The original funding request record is unavailable.", "PAYMENT_INITIALIZATION_CONFLICT");
+          }
+          return Object.freeze({
+            created: false,
+            payment: Object.freeze({ ...existingPaymentSnapshot.data() }),
+          });
+        }
+
+        const paymentData = {
+          ...record,
+          ownerUid: record.ownerUid.trim(),
+          idempotencyRequestId: requestId,
+          initializationStatus: "initializing",
+          createdAt: record.createdAt,
+          updatedAt: serverTimestamp(),
+          ledgerId: null,
+        };
+        transaction.create(requestRef, {
+          ownerUid: record.ownerUid.trim(),
+          reference: record.reference,
+          amountMinor: record.amountMinor,
+          currency: record.currency,
+          status: "initializing",
+          createdAt: record.createdAt,
+          updatedAt: serverTimestamp(),
+        });
+        transaction.create(paymentRef, paymentData);
+        return Object.freeze({ created: true, payment: Object.freeze({ ...paymentData }) });
+      });
+    },
+
+    async markInitializationReady(reference, ownerUid, checkout) {
+      if (typeof ownerUid !== "string" || !ownerUid.trim()
+        || !checkout || typeof checkout.authorizationUrl !== "string"
+        || typeof checkout.accessCode !== "string" || !checkout.accessCode.trim()) {
+        throw new TypeError("A valid owner and initialized checkout session are required.");
+      }
+      let checkoutUrl;
+      try {
+        checkoutUrl = new URL(checkout.authorizationUrl);
+      } catch {
+        throw new TypeError("A valid checkout URL is required.");
+      }
+      if (checkoutUrl.protocol !== "https:" || checkoutUrl.hostname !== "checkout.paystack.com"
+        || checkoutUrl.username || checkoutUrl.password) {
+        throw new TypeError("The checkout URL is not an approved secure payment URL.");
+      }
+
+      const paymentRef = collection.doc(paymentDocumentId(reference));
+      return db.runTransaction(async (transaction) => {
+        const paymentSnapshot = await transaction.get(paymentRef);
+        if (!paymentSnapshot.exists || paymentSnapshot.data().ownerUid !== ownerUid.trim()) {
+          throw idempotencyError("Payment was not found.", "PAYMENT_NOT_FOUND");
+        }
+        const payment = paymentSnapshot.data();
+        if (payment.status !== "pending" || !payment.idempotencyRequestId) {
+          throw idempotencyError("Payment initialization can no longer be completed.", "PAYMENT_STATE_CONFLICT");
+        }
+        const requestRef = requestCollection.doc(payment.idempotencyRequestId);
+        const requestSnapshot = await transaction.get(requestRef);
+        if (!requestSnapshot.exists || requestSnapshot.data().ownerUid !== ownerUid.trim()) {
+          throw idempotencyError("The original funding request record is unavailable.", "PAYMENT_INITIALIZATION_CONFLICT");
+        }
+        const request = requestSnapshot.data();
+        if (request.status === "ready") return Object.freeze({ status: "already_ready" });
+        if (request.status !== "initializing") {
+          throw idempotencyError("Payment initialization is already being reconciled.", "PAYMENT_STATE_CONFLICT");
+        }
+        transaction.update(paymentRef, {
+          initializationStatus: "ready",
+          checkoutAuthorizationUrl: checkoutUrl.toString(),
+          checkoutAccessCode: checkout.accessCode.trim(),
+          initializationCompletedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        transaction.update(requestRef, { status: "ready", updatedAt: serverTimestamp() });
+        return Object.freeze({ status: "ready" });
+      });
+    },
+
+    async markInitializationUncertain(reference, ownerUid) {
+      if (typeof ownerUid !== "string" || !ownerUid.trim()) {
+        throw new TypeError("A payment owner is required.");
+      }
+      const paymentRef = collection.doc(paymentDocumentId(reference));
+      return db.runTransaction(async (transaction) => {
+        const paymentSnapshot = await transaction.get(paymentRef);
+        if (!paymentSnapshot.exists || paymentSnapshot.data().ownerUid !== ownerUid.trim()) {
+          throw idempotencyError("Payment was not found.", "PAYMENT_NOT_FOUND");
+        }
+        const payment = paymentSnapshot.data();
+        if (!payment.idempotencyRequestId) {
+          throw idempotencyError("The original funding request record is unavailable.", "PAYMENT_INITIALIZATION_CONFLICT");
+        }
+        const requestRef = requestCollection.doc(payment.idempotencyRequestId);
+        const requestSnapshot = await transaction.get(requestRef);
+        if (!requestSnapshot.exists || requestSnapshot.data().ownerUid !== ownerUid.trim()) {
+          throw idempotencyError("The original funding request record is unavailable.", "PAYMENT_INITIALIZATION_CONFLICT");
+        }
+        if (requestSnapshot.data().status !== "initializing") {
+          return Object.freeze({ status: "already_resolved" });
+        }
+        transaction.update(paymentRef, { initializationStatus: "uncertain", updatedAt: serverTimestamp() });
+        transaction.update(requestRef, { status: "uncertain", updatedAt: serverTimestamp() });
+        return Object.freeze({ status: "uncertain" });
+      });
+    },
+
 
     async get(reference) {
       const ref = collection.doc(paymentDocumentId(reference));
@@ -137,6 +280,8 @@ export function createFirestorePaymentStore({ db, serverTimestamp }) {
         transaction.update(ref, {
           status,
           providerStatus: typeof providerStatus === "string" ? providerStatus.slice(0, 40) : null,
+          checkoutAuthorizationUrl: null,
+          checkoutAccessCode: null,
           resolvedAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
@@ -173,6 +318,8 @@ export function createFirestorePaymentStore({ db, serverTimestamp }) {
         transaction.update(ref, {
           status: "pending",
           providerStatus: typeof providerStatus === "string" ? providerStatus.slice(0, 40) : "pending",
+          checkoutAuthorizationUrl: null,
+          checkoutAccessCode: null,
           resolvedAt: null,
           updatedAt: serverTimestamp(),
         });
@@ -218,6 +365,8 @@ export function createFirestorePaymentStore({ db, serverTimestamp }) {
         transaction.update(ref, {
           status: "credited",
           ledgerId,
+          checkoutAuthorizationUrl: null,
+          checkoutAccessCode: null,
           creditedAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
