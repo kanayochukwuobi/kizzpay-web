@@ -155,6 +155,21 @@ test("stores and replays the same owner-bound checkout session", async () => {
   assert.equal(replay.payment.checkoutAccessCode, "test-access-code");
 });
 
+test("a late initialization error cannot mark an already-credited payment uncertain", async () => {
+  const { store, documents } = makeStore();
+  await store.reserveInitialization(payment(), "funding-intent-key-100005");
+  await store.markInitializationReady(payment().reference, "customer-a", {
+    authorizationUrl: "https://checkout.paystack.com/test-session",
+    accessCode: "test-access-code",
+  });
+  await store.markCredited(payment().reference, "customer-a", "ledger-credited-once");
+  const result = await store.markInitializationUncertain(payment().reference, "customer-a");
+  const stored = [...documents.values()].find((entry) => entry.reference === payment().reference);
+  assert.equal(result.status, "already_resolved");
+  assert.equal(stored.status, "credited");
+  assert.equal(stored.initializationStatus, "ready");
+});
+
 test("does not expose or alias another owner's idempotency reservation", async () => {
   const { store } = makeStore();
   const key = "funding-intent-key-100004";
