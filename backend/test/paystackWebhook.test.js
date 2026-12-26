@@ -253,3 +253,30 @@ test("acknowledges repeated and resent charge.success deliveries after idempoten
   assert.equal(resent.status, 200);
   assert.equal(verificationCalls, 2);
 });
+
+test("a delayed charge.success delivery succeeds when a later retry confirms settlement", async () => {
+  const reference = "kizzpay_0123456789abcdef0123456789abcdef";
+  let verificationCalls = 0;
+  const app = makeApp({
+    paymentStore: { async get() { return { ownerUid: "trusted-owner" }; } },
+    fundingService: {
+      async verify() {
+        verificationCalls += 1;
+        if (verificationCalls === 1) {
+          return { reference, status: "pending", credited: false };
+        }
+        return { reference, status: "credited", credited: true };
+      },
+    },
+  });
+  const event = { event: "charge.success", data: { reference } };
+  const rawBody = Buffer.from(JSON.stringify(event));
+  const signature = makeSignature(rawBody);
+
+  const earlyDelivery = await postEvent(app, event, { signature });
+  const laterRetry = await postEvent(app, event, { signature });
+
+  assert.equal(earlyDelivery.status, 503);
+  assert.equal(laterRetry.status, 200);
+  assert.equal(verificationCalls, 2);
+});
