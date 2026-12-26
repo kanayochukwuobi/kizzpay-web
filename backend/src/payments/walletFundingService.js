@@ -102,7 +102,7 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
           reference, amountMinor, currency: PAYMENT_CURRENCY,
           customerUid: payment.ownerUid, customerEmail,
         });
-        if (!initialized || initialized.reference !== reference) {
+        if (!initialized || (initialized.reference != null && initialized.reference !== reference)) {
           throw safePaymentError("The checkout session response was incomplete.", "PAYMENT_PROVIDER_RESPONSE_INVALID");
         }
         const authorizationUrl = typeof initialized.authorizationUrl === "string" ? initialized.authorizationUrl : null;
