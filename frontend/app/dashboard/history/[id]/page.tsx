@@ -130,10 +130,9 @@ export default function TransactionDetailPage() {
   }
 
   const isFundingReceipt = transaction?.type === "wallet_funding";
-  const pageHeader = <header className="kp-general-history-header">
+  const pageHeader = <header className="kp-general-history-header kp-customer-page-header">
     <Link href="/dashboard/history" aria-label="Back to history"><ArrowLeft size={17} /></Link>
     <div>
-      {isFundingReceipt && <span>SPENDING WALLET TOP-UP</span>}
       <h1>{isFundingReceipt ? "Payment Receipt" : "Transaction Details"}</h1>
     </div>
   </header>;

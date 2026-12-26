@@ -380,7 +380,7 @@ export default function FundWalletPage() {
     <Script src="https://js.paystack.co/v2/inline.js" strategy="afterInteractive" onReady={() => setPaystackReady(typeof window !== "undefined" && typeof (window as Window & { PaystackPop?: unknown }).PaystackPop === "function")} onError={() => { setPaystackReady(false); setStatus("error"); setMessage("Secure checkout could not load. Check your connection and refresh this page."); }} />
     <main className="kp-dashboard kp-wallet-flow-page kp-fund-page" data-theme={theme}>
     <div className="kp-wallet-flow-inner">
-      <header className="kp-wallet-page-header kp-fund-page-header">
+      <header className="kp-wallet-page-header kp-fund-page-header kp-customer-page-header">
         <button type="button" className="kp-wallet-flow-back" aria-label="Back to dashboard" onClick={requestLeaveFundingPage}><ArrowLeft size={23} /></button>
         <h1>Fund Wallet</h1>
       </header>

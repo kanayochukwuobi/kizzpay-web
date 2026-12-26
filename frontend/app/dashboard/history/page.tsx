@@ -234,7 +234,7 @@ export default function TransactionHistoryPage() {
 
   return (
     <main data-theme={theme} className="kp-general-history">
-      <header className="kp-history-topbar">
+      <header className="kp-history-topbar kp-customer-page-header">
         <Link href="/dashboard" aria-label="Back to dashboard"><ArrowLeft size={21} /></Link>
         <h1>Transactions</h1>
         <button className="kp-history-download" onClick={downloadCsv} disabled={busy || filtered.length === 0}><Download size={17} /> Download</button>
