@@ -507,6 +507,12 @@ const { user, loading } = useAuth();
               <h3>{checkoutClosed ? "Checkout closed" : "Payment awaiting confirmation"}</h3>
               <p>{checkoutClosed ? "No wallet credit has been confirmed. If you completed the payment before closing checkout, check its status below." : "KizzPay is confirming your payment. You can also check manually."}</p>
               <button type="button" onClick={() => void verifyPayment(false)} disabled={busy} className="kp-fund-submit">{busy ? "Checking payment..." : "Check payment status"} <ArrowRight size={17}/></button>
+              {!checkoutClosed && !checkoutActive && <button
+                type="button"
+                className="kp-fund-secondary-action"
+                onClick={() => void startCheckout()}
+                disabled={busy || !paystackReady}
+              >{busy ? "Restoring secure checkout..." : "Resume secure checkout"}</button>}
               {checkoutClosed && <button type="button" className="kp-fund-secondary-action" onClick={() => {
                 try {
                   sessionStorage.removeItem("kizzpay_pending_funding_reference");
