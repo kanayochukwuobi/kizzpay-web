@@ -424,8 +424,6 @@ export default function FundWalletPage() {
             <div className="kp-fund-success-summary">
               <div><span>Status</span><b>Successful</b></div>
               <div><span>Destination</span><b>Spending wallet · {successDetails.currency}</b></div>
-              <div><span>Date</span><b>{new Intl.DateTimeFormat("en-NG", { dateStyle: "medium", timeStyle: "short" }).format(new Date(successDetails.createdAt))}</b></div>
-              <div><span>Reference</span><b>{successDetails.reference}</b></div>
             </div>
             <Link href={`/dashboard/history/${encodeURIComponent(successDetails.ledgerId)}`} className="kp-fund-submit">View Receipt <ArrowRight size={17}/></Link>
           </div> : <>
