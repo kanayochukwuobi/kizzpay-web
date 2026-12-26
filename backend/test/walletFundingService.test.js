@@ -122,6 +122,55 @@ test("wallet funding initialization reuses one reference for the same idempotenc
   assert.equal(initializeCalls, 1);
 });
 
+test("replayed funding initialization restores the same checkout session", async () => {
+  let initializeCalls = 0;
+  const provider = {
+    async initialize({ reference }) {
+      initializeCalls += 1;
+      return {
+        reference,
+        status: "pending",
+        authorizationUrl: "https://checkout.paystack.com/test-session",
+        accessCode: "test-access-code",
+      };
+    },
+    async verify() { return { verified: false, status: "pending" }; },
+  };
+  const { service, payments } = makeHarness({ provider });
+  const input = { ownerUid: "customer-a", amount: "1500", idempotencyKey: "funding-intent-key-000005" };
+  const first = await service.initialize(input);
+  const replay = await service.initialize(input);
+  assert.equal(initializeCalls, 1);
+  assert.equal(replay.replayed, true);
+  assert.equal(replay.reference, first.reference);
+  assert.equal(replay.authorizationUrl, first.authorizationUrl);
+  assert.equal(replay.accessCode, first.accessCode);
+  assert.equal(payments.size, 1);
+});
+
+test("a frozen provider error still returns the reserved pending reference safely", async () => {
+  const frozenError = Object.freeze(Object.assign(new Error("provider response timed out"), {
+    code: "PAYMENT_PROVIDER_UNAVAILABLE",
+  }));
+  const provider = {
+    async initialize() { throw frozenError; },
+    async verify() { return { verified: false, status: "pending" }; },
+  };
+  const { service, payments } = makeHarness({ provider });
+  let resultError;
+  try {
+    await service.initialize({
+      ownerUid: "customer-a", amount: "1000", idempotencyKey: "funding-intent-key-000006",
+    });
+  } catch (error) {
+    resultError = error;
+  }
+  const [record] = payments.values();
+  assert.equal(resultError.paymentReference, record.reference);
+  assert.equal(resultError.code, "PAYMENT_PROVIDER_UNAVAILABLE");
+  assert.equal(record.initializationStatus, "uncertain");
+});
+
 test("wallet funding rejects reuse of an idempotency key with a different amount", async () => {
   const { service, payments } = makeHarness();
   const idempotencyKey = "funding-intent-key-000002";
