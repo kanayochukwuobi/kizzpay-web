@@ -94,6 +94,39 @@ jobs:
       - name: Run Firestore rules tests in the Emulator
         run: frontend/node_modules/.bin/firebase emulators:exec --only firestore --project demo-kizzpay-firestore "node --test frontend/test/firestore.rules.test.mjs"
 
+  firestore-transaction-integration:
+    name: Firestore transaction integration tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.12.0
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+
+      - name: Set up Java for the Firestore Emulator
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install backend dependencies
+        run: npm ci --prefix backend
+
+      - name: Install emulator tooling without changing lockfiles
+        run: |
+          npm ci --prefix frontend
+          npm install --no-save --package-lock=false --prefix frontend firebase-tools@14.12.1
+
+      - name: Run real Firestore transaction integration tests
+        run: frontend/node_modules/.bin/firebase emulators:exec --only firestore --project demo-kizzpay-firestore-transactions "npm run test:firestore-emulator --prefix backend"
+
   frontend-build:
     name: Frontend production build
     runs-on: ubuntu-latest
