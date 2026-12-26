@@ -18,7 +18,7 @@ import {
 
 type Overview = { services: number; activeServices: number; promotions: number; activePromotions: number };
 const modules = [
-  { href: "/admin/feature-controls", title: "Feature controls", description: "Control which platform areas customers can access.", icon: LockKeyhole, tag: "Available" },
+  { href: "/admin/feature-controls", title: "Feature controls", description: "Manage platform access, withdrawal availability and the customer withdrawal fee.", icon: LockKeyhole, tag: "Available" },
   { href: "/admin/services", title: "Service catalogue", description: "Add, organise and control the services customers see.", icon: Package, tag: "Available" },
   { href: "/admin/promotions", title: "Promotion banners", description: "Create campaigns and manage the dashboard carousel.", icon: Megaphone, tag: "Available" },
   { href: "/admin/airtime-networks", title: "Airtime networks", description: "Manage network names, logos, order and customer availability.", icon: RadioTower, tag: "Available" },
