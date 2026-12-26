@@ -10,6 +10,25 @@ import { useAuth } from "@/components/AuthProvider";
 
 const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
 
+function parseNairaAmount(value: string): number | null {
+  const cleaned = value.trim().replaceAll(",", "");
+  if (!/^\\d+(?:\\.\\d{1,2})?$/.test(cleaned)) return null;
+  const amount = Number(cleaned);
+  if (!Number.isFinite(amount) || amount < 0) return null;
+  const minor = Math.round(amount * 100);
+  return Number.isSafeInteger(minor) ? minor : null;
+}
+
+function formatNaira(amountMinor: number) {
+  return new Intl.NumberFormat("en-NG", {
+    style: "currency",
+    currency: "NGN",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(amountMinor / 100);
+}
+
+
 export default function AdminFeatureControlsPage() {
   const { user, loading } = useAuth();
   const router = useRouter();
@@ -17,6 +36,15 @@ export default function AdminFeatureControlsPage() {
   const [authorized, setAuthorized] = useState(false);
   const [walletComingSoon, setWalletAvailable] = useState(false);
   const [savedWalletComingSoon, setSavedWalletAvailable] = useState(false);
+
+  const [withdrawalEnabled, setWithdrawalEnabled] = useState(false);
+  const [savedWithdrawalEnabled, setSavedWithdrawalEnabled] = useState(false);
+  const [withdrawalFeeInput, setWithdrawalFeeInput] = useState("0.00");
+  const [savedWithdrawalFeeInput, setSavedWithdrawalFeeInput] = useState("0.00");
+  const [savingWithdrawal, setSavingWithdrawal] = useState(false);
+  const [withdrawalNotice, setWithdrawalNotice] = useState("");
+  const [withdrawalError, setWithdrawalError] = useState("");
+
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -30,6 +58,13 @@ export default function AdminFeatureControlsPage() {
       const available = data.walletComingSoon !== false;
       setWalletAvailable(available);
       setSavedWalletAvailable(available);
+      setWithdrawalEnabled(data.withdrawalEnabled === true);
+      setSavedWithdrawalEnabled(data.withdrawalEnabled === true);
+      const feeMinor = Number.isSafeInteger(data.withdrawalFeeMinor) && data.withdrawalFeeMinor >= 0
+        ? data.withdrawalFeeMinor : 0;
+      const feeInput = (feeMinor / 100).toFixed(2);
+      setWithdrawalFeeInput(feeInput);
+      setSavedWithdrawalFeeInput(feeInput);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load platform settings.");
     }
@@ -91,10 +126,48 @@ export default function AdminFeatureControlsPage() {
     }
   }
 
+
+  async function saveWithdrawalSettings() {
+    if (!user) return;
+    const feeMinor = parseNairaAmount(withdrawalFeeInput);
+    if (feeMinor === null) {
+      setWithdrawalError("Enter a valid fee amount with up to two decimal places.");
+      return;
+    }
+
+    setSavingWithdrawal(true);
+    setWithdrawalNotice("");
+    setWithdrawalError("");
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(`${apiBase}/api/admin/platform/features`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ withdrawalEnabled, withdrawalFeeMinor: feeMinor }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not save withdrawal settings.");
+      const savedEnabled = data.withdrawalEnabled === true;
+      const savedFeeMinor = Number.isSafeInteger(data.withdrawalFeeMinor) && data.withdrawalFeeMinor >= 0
+        ? data.withdrawalFeeMinor : feeMinor;
+      const savedFeeInput = (savedFeeMinor / 100).toFixed(2);
+      setWithdrawalEnabled(savedEnabled);
+      setSavedWithdrawalEnabled(savedEnabled);
+      setWithdrawalFeeInput(savedFeeInput);
+      setSavedWithdrawalFeeInput(savedFeeInput);
+      setWithdrawalNotice(`Withdrawal settings saved. Fee: ${formatNaira(savedFeeMinor)} per withdrawal.`);
+    } catch (err) {
+      setWithdrawalError(err instanceof Error ? err.message : "Could not save withdrawal settings.");
+    } finally {
+      setSavingWithdrawal(false);
+    }
+  }
+
   if (loading || checking) return <AppLoading message="Verifying secure administrator access..." />;
   if (!authorized) return <main className="kp-admin-loading"><p>{error || "Unable to verify administrator access."}</p><Link href="/admin">Return to admin overview</Link></main>;
 
   const dirty = walletComingSoon !== savedWalletComingSoon;
+  const withdrawalDirty = withdrawalEnabled !== savedWithdrawalEnabled || withdrawalFeeInput !== savedWithdrawalFeeInput;
 
   return (
     <main className="kp-admin-page">
@@ -142,6 +215,74 @@ export default function AdminFeatureControlsPage() {
             <button type="button" onClick={saveSettings} disabled={saving || !dirty}><Save size={16} /> {saving ? "Saving..." : "Save changes"}</button>
             <button type="button" className="kp-admin-secondary" disabled={saving || !dirty} onClick={() => { setWalletAvailable(savedWalletComingSoon); setNotice(""); }}>Discard</button>
           </div>
+        </section>
+
+        <section className="kp-admin-panel" style={{ maxWidth: 760, marginTop: 18 }}>
+          <div className="kp-admin-panel-heading">
+            <div>
+              <h2>Withdrawal controls</h2>
+              <p>Set customer withdrawal availability and the flat NGN fee shown on the withdrawal page.</p>
+            </div>
+            <span style={{ width: 46, height: 46, borderRadius: 14, display: "grid", placeItems: "center", color: "#075bff", background: "#edf3ff" }}>
+              <Wallet size={22} />
+            </span>
+          </div>
+
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 18, padding: "18px 0", borderTop: "1px solid var(--line,#e8ebf3)", borderBottom: "1px solid var(--line,#e8ebf3)" }}>
+            <div style={{ minWidth: 220, flex: 1 }}>
+              <b style={{ display: "block", fontSize: 15 }}>Allow customer withdrawals</b>
+              <p style={{ margin: "6px 0 0", color: "var(--muted,#69718a)", fontSize: 13, lineHeight: 1.6 }}>
+                {withdrawalEnabled ? "The withdrawal form is available to customers." : "The withdrawal form is disabled for customers."}
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={withdrawalEnabled}
+              onClick={() => { setWithdrawalEnabled((current) => !current); setWithdrawalNotice(""); }}
+              style={{ minWidth: 154, padding: "11px 15px", border: 0, borderRadius: 12, background: withdrawalEnabled ? "#eaf1ff" : "#f0f2f6", color: withdrawalEnabled ? "#175bd5" : "#596579", fontWeight: 800, cursor: "pointer" }}
+            >
+              {withdrawalEnabled ? "Withdrawals · On" : "Withdrawals · Off"}
+            </button>
+          </div>
+
+          <label style={{ display: "grid", gap: 8, maxWidth: 320, marginTop: 20 }}>
+            <span style={{ fontSize: 13, fontWeight: 800, color: "var(--text,#172033)" }}>Withdrawal fee (NGN)</span>
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              inputMode="decimal"
+              value={withdrawalFeeInput}
+              onChange={(event) => { setWithdrawalFeeInput(event.target.value); setWithdrawalNotice(""); }}
+              aria-label="Flat withdrawal fee in Nigerian naira"
+              style={{ width: "100%", minHeight: 44, padding: "10px 12px", border: "1px solid var(--line,#e5e9f2)", borderRadius: 11, background: "var(--panel,#fff)", color: "var(--text,#172033)", font: "inherit", fontWeight: 700 }}
+            />
+            <small style={{ color: "var(--muted,#69718a)", fontSize: 11 }}>A fixed charge applied to each withdrawal.</small>
+          </label>
+
+          {withdrawalError && <p className="kp-admin-notice" role="alert">{withdrawalError}</p>}
+          {withdrawalNotice && <p className="kp-admin-notice" role="status">{withdrawalNotice}</p>}
+
+          <div className="kp-admin-form-actions" style={{ marginTop: 22 }}>
+            <button type="button" onClick={saveWithdrawalSettings} disabled={savingWithdrawal || !withdrawalDirty}>
+              <Save size={16} /> {savingWithdrawal ? "Saving..." : "Save withdrawal settings"}
+            </button>
+            <button
+              type="button"
+              className="kp-admin-secondary"
+              disabled={savingWithdrawal || !withdrawalDirty}
+              onClick={() => {
+                setWithdrawalEnabled(savedWithdrawalEnabled);
+                setWithdrawalFeeInput(savedWithdrawalFeeInput);
+                setWithdrawalError("");
+                setWithdrawalNotice("");
+              }}
+            >Discard</button>
+          </div>
+          <p style={{ margin: "16px 0 0", color: "var(--muted,#69718a)", fontSize: 11, lineHeight: 1.6 }}>
+            These controls manage the customer form and displayed fee. They do not create or process payouts.
+          </p>
         </section>
 
         <section className="kp-portal-notice" style={{ marginTop: 18 }}>
