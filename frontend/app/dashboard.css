@@ -4292,3 +4292,77 @@ html[data-theme="dark"] .kp-app-loading__brand,body[data-theme="dark"] .kp-app-l
 .kp-fund-page .kp-customer-page-header{min-height:36px;margin-bottom:16px!important}
 .kp-general-history .kp-customer-page-header{margin-bottom:15px!important}
 }
+
+/* WITHDRAWAL PREVIEW — customer-only, local review flow; no payout integration. */
+.kp-withdraw-inner{max-width:1080px!important}
+.kp-withdraw-topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:25px}
+.kp-withdraw-preview-tag{display:inline-flex;align-items:center;gap:7px;padding:7px 10px;border:1px solid rgba(36,109,242,.24);border-radius:999px;background:rgba(36,109,242,.08);color:var(--kp-accent);font-size:10px;font-weight:850;letter-spacing:.08em}
+.kp-withdraw-heading{margin-bottom:24px}
+.kp-withdraw-heading .kp-wallet-flow-eyebrow{margin:0 0 8px}
+.kp-withdraw-heading h1{margin:0 0 8px;color:var(--kp-text);font-size:clamp(28px,4vw,36px);font-weight:850;letter-spacing:-.8px}
+.kp-withdraw-heading>p:last-child{margin:0;color:var(--kp-muted);font-size:13px;line-height:1.65}
+.kp-withdraw-layout{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(280px,.75fr);gap:18px;align-items:start}
+.kp-withdraw-main-panel,.kp-withdraw-side-panel{min-width:0;padding:clamp(20px,3vw,30px);border:1px solid var(--kp-border);border-radius:19px;background:var(--kp-surface);box-shadow:var(--kp-shadow)}
+.kp-withdraw-section-heading{display:flex;align-items:flex-start;gap:12px;margin-bottom:15px}
+.kp-withdraw-section-heading:not(:first-child){margin-top:27px}
+.kp-withdraw-step{flex:0 0 31px;width:31px;height:31px;display:grid;place-items:center;border:1px solid color-mix(in srgb,var(--kp-accent) 25%,var(--kp-border));border-radius:10px;background:var(--kp-soft);color:var(--kp-accent);font-size:10px;font-weight:850}
+.kp-withdraw-section-heading h2{margin:0 0 4px;color:var(--kp-text);font-size:14px;font-weight:800}
+.kp-withdraw-section-heading p{margin:0;color:var(--kp-muted);font-size:11px;line-height:1.5}
+.kp-withdraw-source-card{display:flex;align-items:center;gap:12px;padding:16px;border:1px solid var(--kp-border);border-radius:14px;background:var(--kp-surface-2)}
+.kp-withdraw-source-icon,.kp-withdraw-destination-icon{flex:0 0 42px;width:42px;height:42px;display:grid;place-items:center;border-radius:12px;background:var(--kp-soft);color:var(--kp-accent)}
+.kp-withdraw-source-copy,.kp-withdraw-balance{display:flex;flex-direction:column;gap:4px;min-width:0}
+.kp-withdraw-source-copy strong,.kp-withdraw-destination-card strong{color:var(--kp-text);font-size:13px;font-weight:800}
+.kp-withdraw-source-copy span,.kp-withdraw-destination-card span{color:var(--kp-muted);font-size:10px}
+.kp-withdraw-balance{margin-left:auto;align-items:flex-end;text-align:right}
+.kp-withdraw-balance small{color:var(--kp-muted);font-size:10px}
+.kp-withdraw-balance strong{color:var(--kp-text);font-size:15px;font-weight:850;font-variant-numeric:tabular-nums}
+.kp-withdraw-inline-error{display:flex;align-items:flex-start;gap:8px;margin-top:12px;padding:11px 12px;border:1px solid rgba(215,65,65,.25);border-radius:10px;background:rgba(215,65,65,.06);color:#c53e4a;font-size:11px;line-height:1.5}
+.kp-withdraw-inline-error svg{flex:0 0 auto}
+.kp-withdraw-field{display:block}
+.kp-withdraw-field>span{display:block;margin-bottom:8px;color:var(--kp-text);font-size:11px;font-weight:800}
+.kp-withdraw-amount-input{display:flex;align-items:center;gap:10px;padding:0 14px;border:1px solid var(--kp-border);border-radius:12px;background:var(--kp-surface-2);transition:border-color .15s,box-shadow .15s}
+.kp-withdraw-amount-input:focus-within{border-color:var(--kp-accent);box-shadow:0 0 0 3px rgba(36,109,242,.1)}
+.kp-withdraw-amount-input>span{color:var(--kp-muted);font-size:19px;font-weight:750}
+.kp-withdraw-amount-input input{width:100%;min-width:0;padding:14px 0;border:0;outline:0;background:transparent;color:var(--kp-text);font:inherit;font-size:22px;font-weight:800;font-variant-numeric:tabular-nums}
+.kp-withdraw-amount-input input::placeholder{color:var(--kp-muted);opacity:.6}
+.kp-withdraw-amount-input small{color:var(--kp-muted);font-size:10px;font-weight:800}
+.kp-withdraw-field-hint{min-height:15px;margin:7px 0 0;color:var(--kp-muted);font-size:10px;line-height:1.45}
+.kp-withdraw-destination-card{display:flex;align-items:center;gap:11px;padding:13px;border:1px dashed var(--kp-border);border-radius:13px;background:var(--kp-surface-2)}
+.kp-withdraw-destination-card>div{display:flex;flex:1;flex-direction:column;gap:5px;min-width:0}
+.kp-withdraw-pending,.kp-withdraw-config-status{flex:0 0 auto;padding:5px 8px;border-radius:999px;background:rgba(120,130,145,.11);color:var(--kp-muted);font-size:9px;font-weight:800}
+.kp-withdraw-review-button{width:100%;min-height:46px;display:inline-flex;align-items:center;justify-content:center;gap:9px;margin-top:22px;padding:12px 16px;border:0;border-radius:11px;background:var(--kp-accent);color:#fff;font:inherit;font-size:12px;font-weight:850;cursor:pointer;transition:filter .15s,transform .15s}
+.kp-withdraw-review-button:hover:not(:disabled){filter:brightness(1.06);transform:translateY(-1px)}
+.kp-withdraw-review-button:disabled{cursor:not-allowed;opacity:.45}
+.kp-withdraw-no-action{margin:9px 0 0;text-align:center;color:var(--kp-muted);font-size:9px}
+.kp-withdraw-side-panel{padding:22px}
+.kp-withdraw-side-title{display:flex;align-items:center;gap:11px;padding-bottom:17px;border-bottom:1px solid var(--kp-border)}
+.kp-withdraw-side-title>span{width:40px;height:40px;display:grid;place-items:center;border-radius:12px;background:var(--kp-soft);color:var(--kp-accent)}
+.kp-withdraw-side-title h2{margin:0 0 4px;color:var(--kp-text);font-size:14px;font-weight:850}
+.kp-withdraw-side-title p{margin:0;color:var(--kp-muted);font-size:10px}
+.kp-withdraw-overview-row{display:flex;align-items:flex-start;gap:10px;padding:16px 0;border-bottom:1px solid var(--kp-border)}
+.kp-withdraw-overview-number{flex:0 0 26px;width:26px;height:26px;display:grid;place-items:center;border-radius:8px;background:var(--kp-surface-2);color:var(--kp-muted);font-size:9px;font-weight:850}
+.kp-withdraw-overview-row>div{display:flex;flex:1;flex-direction:column;gap:5px;min-width:0}
+.kp-withdraw-overview-row strong{color:var(--kp-text);font-size:11px;font-weight:800}
+.kp-withdraw-overview-row small{color:var(--kp-muted);font-size:10px;line-height:1.5}
+.kp-withdraw-security-note{display:flex;align-items:flex-start;gap:10px;margin-top:17px;padding:13px;border:1px solid rgba(36,109,242,.18);border-radius:12px;background:rgba(36,109,242,.06);color:var(--kp-accent)}
+.kp-withdraw-security-note>svg{flex:0 0 auto}
+.kp-withdraw-security-note strong{display:block;margin-bottom:5px;color:var(--kp-text);font-size:10px;font-weight:850}
+.kp-withdraw-security-note p{margin:0;color:var(--kp-muted);font-size:10px;line-height:1.6}
+.kp-withdraw-policy-note{margin-top:13px;color:var(--kp-muted);font-size:10px;line-height:1.6}
+.kp-withdraw-review-overlay{position:fixed;z-index:1000;inset:0;display:grid;place-items:center;overflow:auto;padding:20px;background:rgba(6,14,29,.68);backdrop-filter:blur(5px)}
+.kp-withdraw-review-card{width:min(100%,460px);padding:26px;border:1px solid var(--kp-border);border-radius:19px;background:var(--kp-surface);color:var(--kp-text);box-shadow:0 24px 80px rgba(0,0,0,.25)}
+.kp-withdraw-review-icon{width:44px;height:44px;display:grid;place-items:center;border-radius:13px;background:var(--kp-soft);color:var(--kp-accent)}
+.kp-withdraw-review-card .kp-wallet-flow-eyebrow{margin:17px 0 7px}
+.kp-withdraw-review-card h2{margin:0 0 7px;color:var(--kp-text);font-size:22px;font-weight:850}
+.kp-withdraw-review-intro{margin:0 0 19px;color:var(--kp-muted);font-size:11px;line-height:1.6}
+.kp-withdraw-review-amount{display:flex;flex-direction:column;gap:7px;margin-bottom:15px;padding:15px;border-radius:12px;background:var(--kp-surface-2)}
+.kp-withdraw-review-amount small{color:var(--kp-muted);font-size:10px}
+.kp-withdraw-review-amount strong{color:var(--kp-text);font-size:25px;font-weight:900;font-variant-numeric:tabular-nums}
+.kp-withdraw-review-line{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 0;border-bottom:1px solid var(--kp-border);font-size:10px}
+.kp-withdraw-review-line span{color:var(--kp-muted)}
+.kp-withdraw-review-line strong{color:var(--kp-text);font-size:10px;font-weight:800;text-align:right}
+.kp-withdraw-review-alert{display:flex;align-items:flex-start;gap:8px;margin-top:17px;padding:12px;border:1px solid rgba(36,109,242,.2);border-radius:10px;background:rgba(36,109,242,.06);color:var(--kp-accent);font-size:10px;line-height:1.55}
+.kp-withdraw-review-alert svg{flex:0 0 auto}
+.kp-withdraw-review-card .kp-withdraw-review-button{margin-top:17px}
+@media(max-width:760px){.kp-withdraw-layout{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:520px){.kp-wallet-flow-page{padding:19px 13px 35px}.kp-withdraw-topbar{margin-bottom:20px}.kp-withdraw-main-panel,.kp-withdraw-side-panel{padding:18px;border-radius:15px}.kp-withdraw-source-card{gap:9px;padding:12px}.kp-withdraw-source-icon{flex-basis:36px;width:36px;height:36px}.kp-withdraw-balance strong{font-size:12px}.kp-withdraw-pending{font-size:8px;padding:5px 6px}.kp-withdraw-review-card{padding:21px}}
