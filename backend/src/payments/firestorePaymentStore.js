@@ -78,48 +78,59 @@ export function createFirestorePaymentStore({ db, serverTimestamp }) {
       const requestRef = requestCollection.doc(requestId);
       const paymentRef = collection.doc(paymentDocumentId(record.reference));
 
-      return db.runTransaction(async (transaction) => {
-        const requestSnapshot = await transaction.get(requestRef);
-        if (requestSnapshot.exists) {
-          const request = requestSnapshot.data();
-          if (request.ownerUid !== record.ownerUid.trim()) {
-            throw idempotencyError("Payment request could not be recovered.", "PAYMENT_INITIALIZATION_CONFLICT");
-          }
-          if (request.amountMinor !== record.amountMinor || request.currency !== record.currency) {
-            throw idempotencyError("This request key was already used for a different amount.", "IDEMPOTENCY_KEY_REUSED");
-          }
-          const existingPaymentRef = collection.doc(paymentDocumentId(request.reference));
-          const existingPaymentSnapshot = await transaction.get(existingPaymentRef);
-          if (!existingPaymentSnapshot.exists) {
-            throw idempotencyError("The original funding request record is unavailable.", "PAYMENT_INITIALIZATION_CONFLICT");
-          }
-          return Object.freeze({
-            created: false,
-            payment: Object.freeze({ ...existingPaymentSnapshot.data() }),
-          });
-        }
+      // Concurrent requests with the same key can both initially read a missing
+      // reservation. If another transaction wins the create race, re-read the
+      // winning reservation instead of returning a duplicate-create error.
+      for (let collisionAttempt = 0; collisionAttempt < 2; collisionAttempt += 1) {
+        try {
+          return await db.runTransaction(async (transaction) => {
+            const requestSnapshot = await transaction.get(requestRef);
+            if (requestSnapshot.exists) {
+              const request = requestSnapshot.data();
+              if (request.ownerUid !== record.ownerUid.trim()) {
+                throw idempotencyError("Payment request could not be recovered.", "PAYMENT_INITIALIZATION_CONFLICT");
+              }
+              if (request.amountMinor !== record.amountMinor || request.currency !== record.currency) {
+                throw idempotencyError("This request key was already used for a different amount.", "IDEMPOTENCY_KEY_REUSED");
+              }
+              const existingPaymentRef = collection.doc(paymentDocumentId(request.reference));
+              const existingPaymentSnapshot = await transaction.get(existingPaymentRef);
+              if (!existingPaymentSnapshot.exists) {
+                throw idempotencyError("The original funding request record is unavailable.", "PAYMENT_INITIALIZATION_CONFLICT");
+              }
+              return Object.freeze({
+                created: false,
+                payment: Object.freeze({ ...existingPaymentSnapshot.data() }),
+              });
+            }
 
-        const paymentData = {
-          ...record,
-          ownerUid: record.ownerUid.trim(),
-          idempotencyRequestId: requestId,
-          initializationStatus: "initializing",
-          createdAt: record.createdAt,
-          updatedAt: serverTimestamp(),
-          ledgerId: null,
-        };
-        transaction.create(requestRef, {
-          ownerUid: record.ownerUid.trim(),
-          reference: record.reference,
-          amountMinor: record.amountMinor,
-          currency: record.currency,
-          status: "initializing",
-          createdAt: record.createdAt,
-          updatedAt: serverTimestamp(),
-        });
-        transaction.create(paymentRef, paymentData);
-        return Object.freeze({ created: true, payment: Object.freeze({ ...paymentData }) });
-      });
+            const paymentData = {
+              ...record,
+              ownerUid: record.ownerUid.trim(),
+              idempotencyRequestId: requestId,
+              initializationStatus: "initializing",
+              createdAt: record.createdAt,
+              updatedAt: serverTimestamp(),
+              ledgerId: null,
+            };
+            transaction.create(requestRef, {
+              ownerUid: record.ownerUid.trim(),
+              reference: record.reference,
+              amountMinor: record.amountMinor,
+              currency: record.currency,
+              status: "initializing",
+              createdAt: record.createdAt,
+              updatedAt: serverTimestamp(),
+            });
+            transaction.create(paymentRef, paymentData);
+            return Object.freeze({ created: true, payment: Object.freeze({ ...paymentData }) });
+          });
+        } catch (error) {
+          const alreadyExists = error?.code === 6 || error?.code === "6" || error?.code === "already-exists";
+          if (!alreadyExists || collisionAttempt === 1) throw error;
+        }
+      }
+      throw idempotencyError("Payment request could not be reserved.", "PAYMENT_INITIALIZATION_CONFLICT");
     },
 
     async markInitializationReady(reference, ownerUid, checkout) {
