@@ -375,6 +375,13 @@ const { user, loading } = useAuth();
         void verifyPayment(false, result.reference);
         return;
       }
+      if (["failed", "abandoned", "cancelled", "initialization_failed"].includes(result.status)) {
+        setCheckoutActive(false);
+        setCheckoutClosed(true);
+        setStatus("warning");
+        setMessage("This funding request is already marked as " + result.status.replaceAll("_", " ") + ". Check its status before creating a new request.");
+        return;
+      }
       if (response.status === 202 || result.status === "pending" && !result.accessCode) {
         setCheckoutActive(false);
         setCheckoutClosed(false);
