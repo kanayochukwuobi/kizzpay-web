@@ -12,8 +12,9 @@ const payment = (overrides = {}) => ({
   ...overrides,
 });
 
-function makeFakeFirestore() {
+function makeFakeFirestore({ collideNextCreate = false } = {}) {
   const documents = new Map();
+  let collisionPending = collideNextCreate;
   const collections = new Map();
   function collectionFor(name) {
     if (collections.has(name)) return collections.get(name);
@@ -85,6 +86,15 @@ function makeFakeFirestore() {
         },
       };
       const result = await callback(transaction);
+      if (collisionPending) {
+        collisionPending = false;
+        // Model a concurrent request winning both deterministic document creates
+        // after this transaction read the reservations as missing.
+        for (const create of creates) documents.set(create.path, { ...create.value });
+        const error = new Error("Document already exists.");
+        error.code = 6;
+        throw error;
+      }
       for (const create of creates) {
         if (documents.has(create.path)) {
           const error = new Error("Document already exists.");
@@ -123,6 +133,19 @@ test("reserves one payment reference for a repeated owner idempotency key", asyn
   assert.equal(second.payment.reference, first.payment.reference);
   assert.equal(documents.size, 2);
   assert.ok([...documents.keys()].some((path) => path.startsWith("walletFundingRequests/")));
+});
+
+test("re-reads the winning reservation after a concurrent create collision", async () => {
+  const fake = makeFakeFirestore({ collideNextCreate: true });
+  const store = createFirestorePaymentStore({
+    db: fake.db,
+    serverTimestamp: () => "SERVER_TIMESTAMP",
+  });
+  const result = await store.reserveInitialization(payment(), "funding-intent-key-100007");
+  assert.equal(result.created, false);
+  assert.equal(result.payment.reference, payment().reference);
+  assert.equal([...fake.documents.keys()].filter((path) => path.startsWith("walletPayments/")).length, 1);
+  assert.equal([...fake.documents.keys()].filter((path) => path.startsWith("walletFundingRequests/")).length, 1);
 });
 
 test("rejects an idempotency key reused with a different amount", async () => {
