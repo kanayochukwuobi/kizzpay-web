@@ -123,12 +123,17 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
         }
         // A timeout or lost response is ambiguous: the provider may have created
         // the transaction. Preserve this same reference so it can be reconciled.
-        if (error && typeof error === "object") {
-          error.paymentReference = reference;
-          error.paymentAmountMinor = amountMinor;
-          error.paymentStatus = "pending";
-        }
-        throw error;
+        const pendingError = new Error(
+          error instanceof Error && error.message
+            ? error.message
+            : "The funding initialization response was interrupted.",
+          { cause: error },
+        );
+        if (typeof error?.code === "string") pendingError.code = error.code;
+        pendingError.paymentReference = reference;
+        pendingError.paymentAmountMinor = amountMinor;
+        pendingError.paymentStatus = "pending";
+        throw pendingError;
       }
       return Object.freeze({
         reference, amountMinor, currency: PAYMENT_CURRENCY, status: initialized.status,
