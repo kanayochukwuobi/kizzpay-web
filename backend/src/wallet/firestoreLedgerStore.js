@@ -154,7 +154,8 @@ export function createFirestoreLedgerStore({ db, serverTimestamp }) {
           }
           if (settlement && paymentSnapshot.data().status !== "credited") {
             firestoreTransaction.update(paymentRef, {
-              status: "credited", ledgerId, creditedAt: serverTimestamp(), updatedAt: serverTimestamp(),
+              status: "credited", ledgerId, checkoutAuthorizationUrl: null, checkoutAccessCode: null,
+              creditedAt: serverTimestamp(), updatedAt: serverTimestamp(),
             });
           }
           return Object.freeze({
@@ -207,7 +208,8 @@ export function createFirestoreLedgerStore({ db, serverTimestamp }) {
         }
         if (settlement) {
           firestoreTransaction.update(paymentRef, {
-            status: "credited", ledgerId, creditedAt: serverTimestamp(), updatedAt: serverTimestamp(),
+            status: "credited", ledgerId, checkoutAuthorizationUrl: null, checkoutAccessCode: null,
+            creditedAt: serverTimestamp(), updatedAt: serverTimestamp(),
           });
         }
         return Object.freeze({ status: "posted", ledgerId, transaction: storedRecord });
