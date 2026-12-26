@@ -55,6 +55,48 @@ const dateLabel = (value: string) => {
 };
 const iconFor = (_item: Transaction) => <Image src="/images/kizzpay-logo.png" alt="KizzPay" width={25} height={25} className="kp-transaction-brand-icon" />;
 
+
+const FUNDING_RECONCILE_COOLDOWN_MS = 60_000;
+const fundingReconcileCooldowns = new Map<string, number>();
+
+function fundingReconcileStorageKey(uid: string) {
+  return `kizzpay:funding-reconcile-until:${uid}`;
+}
+
+function claimFundingReconcileSlot(uid: string) {
+  const now = Date.now();
+  const key = fundingReconcileStorageKey(uid);
+  let storedUntil = 0;
+  try {
+    storedUntil = Number(window.localStorage.getItem(key) || 0);
+  } catch {
+    // Continue with the in-memory guard if browser storage is unavailable.
+  }
+  const cooldownUntil = Math.max(storedUntil, fundingReconcileCooldowns.get(uid) || 0);
+  if (cooldownUntil > now) return false;
+
+  const nextAllowedAt = now + FUNDING_RECONCILE_COOLDOWN_MS;
+  fundingReconcileCooldowns.set(uid, nextAllowedAt);
+  try {
+    window.localStorage.setItem(key, String(nextAllowedAt));
+  } catch {
+    // The in-memory guard still prevents duplicate requests in this runtime.
+  }
+  return true;
+}
+
+function extendFundingReconcileCooldown(uid: string, retryAfter: string | null) {
+  const seconds = Number(retryAfter);
+  if (!Number.isFinite(seconds) || seconds <= 0) return;
+  const nextAllowedAt = Date.now() + (Math.ceil(seconds) + 2) * 1000;
+  fundingReconcileCooldowns.set(uid, nextAllowedAt);
+  try {
+    window.localStorage.setItem(fundingReconcileStorageKey(uid), String(nextAllowedAt));
+  } catch {
+    // The in-memory guard remains active when browser storage is unavailable.
+  }
+}
+
 type HistoryOption = { value: string; label: string };
 function HistoryDropdown({ label, value, options, onChange }: { label: string; value: string; options: HistoryOption[]; onChange: (value: string) => void }) {
   const [open, setOpen] = useState(false);
@@ -133,13 +175,16 @@ export default function TransactionHistoryPage() {
                 && ["pending", "failed", "abandoned", "cancelled", "initialization_failed"].includes(attempt.status))
               .slice(0, 5)
               .map((attempt) => attempt.reference);
-            if (references.length) {
-              await fetch(`${api}/api/wallet-funding/reconcile`, {
+            if (references.length && claimFundingReconcileSlot(user!.uid)) {
+              const reconcileResponse = await fetch(`${api}/api/wallet-funding/reconcile`, {
                 method: "POST",
                 headers: { ...authHeaders, "Content-Type": "application/json" },
                 body: JSON.stringify({ references }),
                 cache: "no-store",
               });
+              if (reconcileResponse.status === 429) {
+                extendFundingReconcileCooldown(user!.uid, reconcileResponse.headers.get("Retry-After"));
+              }
             }
           }
         } catch { /* Show saved history if provider reconciliation is unavailable. */ }
