@@ -72,24 +72,20 @@ export function verifyPaystackWebhookSignature({
 }
 
 /**
- * Public Paystack webhook endpoint. A valid event is only a notification:
- * the payment is loaded from trusted storage and independently verified with
- * the provider before the funding service can post a wallet ledger entry.
+ * Public Paystack webhook endpoint. Signature validation happens synchronously;
+ * the signed event is durably enqueued before Paystack receives an acknowledgement.
+ * Provider verification and settlement are performed by the background worker.
  */
 export function createPaystackWebhookRouter({
   webhookSecret,
-  paymentStore,
-  fundingService,
+  eventStore,
   now,
 }) {
   if (typeof webhookSecret !== "string" || !webhookSecret.startsWith("whsec_")) {
     throw new TypeError("A Paystack webhook signing secret is required.");
   }
-  if (!paymentStore || typeof paymentStore.get !== "function") {
-    throw new TypeError("A trusted payment store is required.");
-  }
-  if (!fundingService || typeof fundingService.verify !== "function") {
-    throw new TypeError("A wallet funding verifier is required.");
+  if (!eventStore || typeof eventStore.enqueue !== "function") {
+    throw new TypeError("A durable webhook event store is required.");
   }
 
   const router = Router();
@@ -121,23 +117,19 @@ export function createPaystackWebhookRouter({
     }
 
     try {
-      const payment = await paymentStore.get(reference);
-      if (!payment) return res.sendStatus(200);
-
-      const result = await fundingService.verify({
-        ownerUid: payment.ownerUid,
+      const queued = await eventStore.enqueue({
+        rawBody: req.rawBody,
+        eventType: event.event,
         reference,
       });
-
-      if (result.status !== "credited" || result.credited !== true) {
-        // charge.success is not acknowledged until the owner-bound wallet
-        // settlement is complete. Paystack may retry while verification catches up.
-        return res.status(503).json({ error: "Payment settlement is not confirmed yet." });
-      }
-      return res.sendStatus(200);
+      return res.status(200).json({
+        received: true,
+        queued: queued.created === true || queued.requeued === true,
+        duplicate: queued.created !== true && queued.requeued !== true,
+      });
     } catch (error) {
-      console.error("Paystack webhook processing failed:", error?.code || "PAYMENT_WEBHOOK_ERROR");
-      return res.status(503).json({ error: "Webhook processing is temporarily unavailable." });
+      console.error("Paystack webhook enqueue failed:", error?.code || "WEBHOOK_ENQUEUE_FAILED");
+      return res.status(503).json({ error: "Webhook receipt is temporarily unavailable." });
     }
   });
 
