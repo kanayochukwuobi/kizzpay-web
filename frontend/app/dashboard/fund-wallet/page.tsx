@@ -8,8 +8,6 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, CheckCircle2, Clock3, LockKeyhole, ShieldCheck, Wallet, Zap } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 
-export default function FundWalletPage() {
-  
 function fundingIdempotencyStorageKey(uid: string) {
   return "kizzpay:funding-init:" + uid;
 }
@@ -52,6 +50,8 @@ function clearFundingIdempotencyKey(
   }
 }
 
+export default function FundWalletPage() {
+  
 const { user, loading } = useAuth();
   const router = useRouter();
   const [amount, setAmount] = useState("100");
