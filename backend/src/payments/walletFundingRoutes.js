@@ -55,6 +55,8 @@ function statusForFundingError(error) {
     case "PAYMENT_STATE_CONFLICT":
     case "PAYMENT_LEDGER_CONFLICT":
     case "LEDGER_IDEMPOTENCY_CONFLICT":
+    case "IDEMPOTENCY_KEY_REUSED":
+    case "PAYMENT_INITIALIZATION_CONFLICT":
       return 409;
     default:
       return error instanceof TypeError ? 400 : 500;
@@ -104,8 +106,14 @@ export function createWalletFundingRouter({ requireFirebaseAuth, fundingService,
 
   router.post("/initialize", createUserRateLimiter({ windowMs: 60_000, maxRequests: 10, operation: "funding-initialize" }), async (req, res) => {
     const amount = req.body?.amount;
+    const idempotencyKey = req.get("Idempotency-Key");
     if (typeof amount !== "string") {
       return res.status(400).json({ error: "Amount must be supplied as a decimal string." });
+    }
+    if (typeof idempotencyKey !== "string" || !/^[A-Za-z0-9_-]{20,128}$/.test(idempotencyKey)) {
+      return res.status(400).set("Cache-Control", "no-store").json({
+        error: "A valid Idempotency-Key header is required for wallet funding.",
+      });
     }
 
     try {
@@ -113,14 +121,19 @@ export function createWalletFundingRouter({ requireFirebaseAuth, fundingService,
         ownerUid: req.firebaseUser.uid,
         amount,
         customerEmail: req.firebaseUser.email,
+        idempotencyKey,
       });
-      return res.status(201).set("Cache-Control", "no-store").json({
+      const responseStatus = result.replayed
+        ? (result.accessCode ? 200 : 202)
+        : 201;
+      return res.status(responseStatus).set("Cache-Control", "no-store").json({
         reference: result.reference,
         amountMinor: result.amountMinor,
         currency: result.currency,
         status: result.status,
         authorizationUrl: result.authorizationUrl,
         accessCode: result.accessCode,
+        replayed: result.replayed === true,
         message: result.message,
       });
     } catch (error) {
