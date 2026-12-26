@@ -16,9 +16,11 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
   if (!provider || typeof provider.initialize !== "function" || typeof provider.verify !== "function") {
     throw new TypeError("A payment provider is required.");
   }
-  if (!paymentStore || typeof paymentStore.create !== "function"
+  if (!paymentStore || typeof paymentStore.reserveInitialization !== "function"
+    || typeof paymentStore.markInitializationReady !== "function"
+    || typeof paymentStore.markInitializationUncertain !== "function"
     || typeof paymentStore.get !== "function" || typeof paymentStore.markProviderStatus !== "function") {
-    throw new TypeError("A payment store is required.");
+    throw new TypeError("A payment store with initialization idempotency support is required.");
   }
   if (!ledgerStore || typeof ledgerStore.post !== "function") {
     throw new TypeError("A wallet ledger writer is required.");
@@ -43,31 +45,80 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
   }
 
   return Object.freeze({
-    async initialize({ ownerUid, amount, customerEmail }) {
+    async initialize({ ownerUid, amount, customerEmail, idempotencyKey = randomUUID() }) {
       if (typeof ownerUid !== "string" || !ownerUid.trim()) {
         throw new TypeError("An authenticated wallet owner is required.");
+      }
+      if (typeof idempotencyKey !== "string" || !/^[A-Za-z0-9_-]{20,128}$/.test(idempotencyKey)) {
+        throw new TypeError("A valid wallet funding idempotency key is required.");
       }
       const amountMinor = parseAmountToMinorUnits(amount, PAYMENT_CURRENCY);
       if (amountMinor < MIN_FUNDING_MINOR) {
         throw safePaymentError("The minimum wallet funding amount is ₦100.00.", "PAYMENT_AMOUNT_TOO_SMALL");
       }
+
       const reference = `kizzpay_${randomUUID().replaceAll("-", "")}`;
       const payment = {
         reference, ownerUid: ownerUid.trim(), amountMinor, currency: PAYMENT_CURRENCY,
         status: "pending", createdAt: now().toISOString(),
       };
-      await paymentStore.create(payment);
-      // A timeout or lost response is ambiguous: the provider may have created
-      // the transaction. Keep the reference pending so verification can reconcile it.
+      const reservation = await paymentStore.reserveInitialization(payment, idempotencyKey);
+      if (!reservation?.created) {
+        const existing = reservation?.payment;
+        if (!existing || existing.ownerUid !== payment.ownerUid) {
+          throw safePaymentError("Payment request could not be recovered.", "PAYMENT_INITIALIZATION_CONFLICT");
+        }
+        if (existing.amountMinor !== amountMinor || existing.currency !== PAYMENT_CURRENCY) {
+          throw safePaymentError("This request key was already used for a different amount. Start a new funding request.", "IDEMPOTENCY_KEY_REUSED");
+        }
+        if (existing.status === "credited") {
+          return Object.freeze({
+            reference: existing.reference, amountMinor: existing.amountMinor, currency: existing.currency,
+            status: "credited", authorizationUrl: null, accessCode: null, replayed: true,
+            message: "This funding request has already been completed.",
+          });
+        }
+        if (existing.initializationStatus === "ready"
+          && typeof existing.checkoutAuthorizationUrl === "string"
+          && typeof existing.checkoutAccessCode === "string") {
+          return Object.freeze({
+            reference: existing.reference, amountMinor: existing.amountMinor, currency: existing.currency,
+            status: existing.status, authorizationUrl: existing.checkoutAuthorizationUrl,
+            accessCode: existing.checkoutAccessCode, replayed: true,
+            message: "Your existing secure checkout session has been restored.",
+          });
+        }
+        return Object.freeze({
+          reference: existing.reference, amountMinor: existing.amountMinor, currency: existing.currency,
+          status: existing.status === "pending" ? "pending" : existing.status,
+          authorizationUrl: null, accessCode: null, replayed: true,
+          message: "This funding request is already being processed. Check its status before starting another request.",
+        });
+      }
+
       let initialized;
       try {
         initialized = await provider.initialize({
           reference, amountMinor, currency: PAYMENT_CURRENCY,
           customerUid: payment.ownerUid, customerEmail,
         });
+        if (!initialized || initialized.reference !== reference
+          || typeof initialized.accessCode !== "string" || !initialized.accessCode.trim()
+          || typeof initialized.authorizationUrl !== "string") {
+          throw safePaymentError("The checkout session response was incomplete.", "PAYMENT_PROVIDER_RESPONSE_INVALID");
+        }
+        await paymentStore.markInitializationReady(reference, payment.ownerUid, {
+          authorizationUrl: initialized.authorizationUrl,
+          accessCode: initialized.accessCode.trim(),
+        });
       } catch (error) {
-        // Return the owner-bound reference to the authenticated client. A lost
-        // provider response must remain reconcilable instead of becoming orphaned.
+        try {
+          await paymentStore.markInitializationUncertain(reference, payment.ownerUid);
+        } catch {
+          // Keep the original provider/store error; the reserved payment remains owner-bound.
+        }
+        // A timeout or lost response is ambiguous: the provider may have created
+        // the transaction. Preserve this same reference so it can be reconciled.
         if (error && typeof error === "object") {
           error.paymentReference = reference;
           error.paymentAmountMinor = amountMinor;
@@ -77,8 +128,8 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
       }
       return Object.freeze({
         reference, amountMinor, currency: PAYMENT_CURRENCY, status: initialized.status,
-        authorizationUrl: initialized.authorizationUrl ?? null,
-        accessCode: initialized.accessCode ?? null, message: initialized.message,
+        authorizationUrl: initialized.authorizationUrl,
+        accessCode: initialized.accessCode.trim(), replayed: false, message: initialized.message,
       });
     },
 
