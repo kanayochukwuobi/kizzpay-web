@@ -102,14 +102,18 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
           reference, amountMinor, currency: PAYMENT_CURRENCY,
           customerUid: payment.ownerUid, customerEmail,
         });
-        if (!initialized || initialized.reference !== reference
-          || typeof initialized.accessCode !== "string" || !initialized.accessCode.trim()
-          || typeof initialized.authorizationUrl !== "string") {
+        if (!initialized || initialized.reference !== reference) {
+          throw safePaymentError("The checkout session response was incomplete.", "PAYMENT_PROVIDER_RESPONSE_INVALID");
+        }
+        const authorizationUrl = typeof initialized.authorizationUrl === "string" ? initialized.authorizationUrl : null;
+        const accessCode = typeof initialized.accessCode === "string" && initialized.accessCode.trim()
+          ? initialized.accessCode.trim() : null;
+        if ((authorizationUrl === null) !== (accessCode === null)) {
           throw safePaymentError("The checkout session response was incomplete.", "PAYMENT_PROVIDER_RESPONSE_INVALID");
         }
         await paymentStore.markInitializationReady(reference, payment.ownerUid, {
-          authorizationUrl: initialized.authorizationUrl,
-          accessCode: initialized.accessCode.trim(),
+          authorizationUrl,
+          accessCode,
         });
       } catch (error) {
         try {
@@ -129,7 +133,7 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
       return Object.freeze({
         reference, amountMinor, currency: PAYMENT_CURRENCY, status: initialized.status,
         authorizationUrl: initialized.authorizationUrl,
-        accessCode: initialized.accessCode.trim(), replayed: false, message: initialized.message,
+        accessCode: typeof initialized.accessCode === "string" ? initialized.accessCode.trim() : null, replayed: false, message: initialized.message,
       });
     },
 
