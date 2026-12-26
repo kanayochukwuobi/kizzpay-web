@@ -11,6 +11,7 @@ import {
 const secret = "whsec_test_webhook_secret_1234567890";
 const nowMs = 1_800_000_000_000;
 const timestamp = Math.floor(nowMs / 1000);
+const reference = "kizzpay_0123456789abcdef0123456789abcdef";
 
 function makeSignature(rawBody, signedAt = timestamp, keyId = "whk_testkey") {
   const digest = createHmac("sha512", secret)
@@ -20,7 +21,7 @@ function makeSignature(rawBody, signedAt = timestamp, keyId = "whk_testkey") {
   return `t=${signedAt},v1=${keyId}:${digest}`;
 }
 
-function makeApp({ paymentStore, fundingService, webhookSecret = secret, now = () => nowMs }) {
+function makeApp({ eventStore, webhookSecret = secret, now = () => nowMs }) {
   const app = express();
   app.use(express.json({
     verify(req, _res, buffer) {
@@ -29,8 +30,7 @@ function makeApp({ paymentStore, fundingService, webhookSecret = secret, now = (
   }));
   app.use("/api/webhooks/paystack", createPaystackWebhookRouter({
     webhookSecret,
-    paymentStore,
-    fundingService,
+    eventStore,
     now,
   }));
   return app;
@@ -121,162 +121,79 @@ test("rejects a signature when the raw body has changed", () => {
   }), false);
 });
 
-test("rejects an invalid signature before reading a payment", async () => {
-  let reads = 0;
-  const app = makeApp({
-    paymentStore: { async get() { reads += 1; return null; } },
-    fundingService: { async verify() { throw new Error("must not run"); } },
-  });
-  const response = await postEvent(app, { event: "charge.success", data: {} }, { signature: "invalid" });
+test("rejects an invalid signature before writing to the durable inbox", async () => {
+  let enqueues = 0;
+  const app = makeApp({ eventStore: { async enqueue() { enqueues += 1; } } });
+  const response = await postEvent(app, { event: "charge.success", data: { reference } }, { signature: "invalid" });
   assert.equal(response.status, 401);
-  assert.equal(reads, 0);
+  assert.equal(enqueues, 0);
 });
 
-test("acknowledges unrelated signed events without touching wallet funding", async () => {
-  let reads = 0;
-  const app = makeApp({
-    paymentStore: { async get() { reads += 1; return null; } },
-    fundingService: { async verify() { throw new Error("must not run"); } },
-  });
+test("acknowledges unrelated signed events without enqueuing them", async () => {
+  let enqueues = 0;
+  const app = makeApp({ eventStore: { async enqueue() { enqueues += 1; } } });
   const event = { event: "transfer.success", data: {} };
   const rawBody = Buffer.from(JSON.stringify(event));
   const response = await postEvent(app, event, { signature: makeSignature(rawBody) });
   assert.equal(response.status, 200);
-  assert.equal(reads, 0);
+  assert.equal(enqueues, 0);
 });
 
-test("charge.success uses the stored owner and independently verifies the payment", async () => {
-  const reference = "kizzpay_0123456789abcdef0123456789abcdef";
+test("durably enqueues a signed charge.success event before acknowledging it", async () => {
   let received;
   const app = makeApp({
-    paymentStore: {
-      async get(value) {
-        assert.equal(value, reference);
-        return { ownerUid: "trusted-owner-from-firestore" };
-      },
-    },
-    fundingService: {
-      async verify(input) {
+    eventStore: {
+      async enqueue(input) {
         received = input;
-        return { status: "credited", credited: true };
+        return { created: true, eventId: "a".repeat(64) };
       },
     },
   });
-  const event = { event: "charge.success", data: { reference, metadata: { customer_uid: "attacker-value" } } };
+  const event = { event: "charge.success", data: { reference, metadata: { customer_uid: "untrusted-value" } } };
   const rawBody = Buffer.from(JSON.stringify(event));
   const response = await postEvent(app, event, { signature: makeSignature(rawBody) });
   assert.equal(response.status, 200);
-  assert.deepEqual(received, { ownerUid: "trusted-owner-from-firestore", reference });
+  assert.deepEqual(received.rawBody, rawBody);
+  assert.equal(received.eventType, "charge.success");
+  assert.equal(received.reference, reference);
+  const body = await response.json();
+  assert.equal(body.queued, true);
+  assert.equal(body.duplicate, false);
 });
 
-test("acknowledges a signed event for an unknown payment without crediting", async () => {
-  let verifies = 0;
+test("acknowledges duplicate delivery after the durable inbox identifies it", async () => {
+  let calls = 0;
   const app = makeApp({
-    paymentStore: { async get() { return null; } },
-    fundingService: { async verify() { verifies += 1; } },
-  });
-  const event = {
-    event: "charge.success",
-    data: { reference: "kizzpay_0123456789abcdef0123456789abcdef" },
-  };
-  const rawBody = Buffer.from(JSON.stringify(event));
-  const response = await postEvent(app, event, { signature: makeSignature(rawBody) });
-  assert.equal(response.status, 200);
-  assert.equal(verifies, 0);
-});
-
-test("returns a retryable error while independent provider verification is pending", async () => {
-  const reference = "kizzpay_0123456789abcdef0123456789abcdef";
-  const app = makeApp({
-    paymentStore: { async get() { return { ownerUid: "trusted-owner" }; } },
-    fundingService: { async verify() { return { status: "pending", credited: false }; } },
-  });
-  const event = { event: "charge.success", data: { reference } };
-  const rawBody = Buffer.from(JSON.stringify(event));
-  const response = await postEvent(app, event, { signature: makeSignature(rawBody) });
-  assert.equal(response.status, 503);
-});
-
-test("returns a retryable error for transient processing failures", async () => {
-  const reference = "kizzpay_0123456789abcdef0123456789abcdef";
-  const app = makeApp({
-    paymentStore: { async get() { return { ownerUid: "trusted-owner" }; } },
-    fundingService: { async verify() { throw new Error("private provider detail"); } },
-  });
-  const event = { event: "charge.success", data: { reference } };
-  const rawBody = Buffer.from(JSON.stringify(event));
-  const response = await postEvent(app, event, { signature: makeSignature(rawBody) });
-  assert.equal(response.status, 503);
-});
-
-
-test("keeps a charge.success webhook retryable when local status is still abandoned", async () => {
-  const reference = "kizzpay_0123456789abcdef0123456789abcdef";
-  const app = makeApp({
-    paymentStore: { async get() { return { ownerUid: "trusted-owner" }; } },
-    fundingService: { async verify() { return { status: "abandoned", credited: false }; } },
-  });
-  const event = { event: "charge.success", data: { reference } };
-  const rawBody = Buffer.from(JSON.stringify(event));
-  const response = await postEvent(app, event, { signature: makeSignature(rawBody) });
-  assert.equal(response.status, 503);
-});
-
-test("acknowledges repeated and resent charge.success deliveries after idempotent settlement", async () => {
-  const reference = "kizzpay_0123456789abcdef0123456789abcdef";
-  let verificationCalls = 0;
-  const app = makeApp({
-    paymentStore: { async get() { return { ownerUid: "trusted-owner" }; } },
-    fundingService: {
-      async verify(input) {
-        verificationCalls += 1;
-        assert.deepEqual(input, { ownerUid: "trusted-owner", reference });
-        // The real funding service returns this same credited result after its
-        // ledger idempotency check on both the original and duplicate delivery.
-        return {
-          reference,
-          status: "credited",
-          credited: true,
-          alreadyCredited: verificationCalls > 1,
-        };
+    eventStore: {
+      async enqueue() {
+        calls += 1;
+        return { created: calls === 1, eventId: "a".repeat(64) };
       },
     },
   });
   const event = { event: "charge.success", data: { reference } };
   const rawBody = Buffer.from(JSON.stringify(event));
   const signature = makeSignature(rawBody);
-
   const first = await postEvent(app, event, { signature });
   const resent = await postEvent(app, event, { signature });
-
   assert.equal(first.status, 200);
   assert.equal(resent.status, 200);
-  assert.equal(verificationCalls, 2);
+  assert.equal(calls, 2);
+  assert.equal((await resent.json()).duplicate, true);
 });
 
-test("a delayed charge.success delivery succeeds when a later retry confirms settlement", async () => {
-  const reference = "kizzpay_0123456789abcdef0123456789abcdef";
-  let verificationCalls = 0;
+test("returns a retryable response when durable event persistence fails", async () => {
   const app = makeApp({
-    paymentStore: { async get() { return { ownerUid: "trusted-owner" }; } },
-    fundingService: {
-      async verify() {
-        verificationCalls += 1;
-        if (verificationCalls === 1) {
-          return { reference, status: "pending", credited: false };
-        }
-        return { reference, status: "credited", credited: true };
+    eventStore: {
+      async enqueue() {
+        const error = new Error("private Firestore detail");
+        error.code = "UNAVAILABLE";
+        throw error;
       },
     },
   });
   const event = { event: "charge.success", data: { reference } };
   const rawBody = Buffer.from(JSON.stringify(event));
-  const signature = makeSignature(rawBody);
-
-  const earlyDelivery = await postEvent(app, event, { signature });
-  const laterRetry = await postEvent(app, event, { signature });
-
-  assert.equal(earlyDelivery.status, 503);
-  assert.equal(laterRetry.status, 200);
-  assert.equal(verificationCalls, 2);
+  const response = await postEvent(app, event, { signature: makeSignature(rawBody) });
+  assert.equal(response.status, 503);
 });
