@@ -4,8 +4,14 @@
       "collectionGroup": "paystackWebhookEvents",
       "queryScope": "COLLECTION",
       "fields": [
-        { "fieldPath": "status", "order": "ASCENDING" },
-        { "fieldPath": "nextAttemptAt", "order": "ASCENDING" }
+        {
+          "fieldPath": "status",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "nextAttemptAt",
+          "order": "ASCENDING"
+        }
       ]
     },
     {
@@ -255,7 +261,6 @@
     {
       "collectionGroup": "securityEvents",
       "fieldPath": "expiresAt",
-      "ttl": true,
       "indexes": []
     }
   ]
