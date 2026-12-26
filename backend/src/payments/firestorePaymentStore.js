@@ -123,20 +123,23 @@ export function createFirestorePaymentStore({ db, serverTimestamp }) {
     },
 
     async markInitializationReady(reference, ownerUid, checkout) {
-      if (typeof ownerUid !== "string" || !ownerUid.trim()
-        || !checkout || typeof checkout.authorizationUrl !== "string"
-        || typeof checkout.accessCode !== "string" || !checkout.accessCode.trim()) {
+      if (typeof ownerUid !== "string" || !ownerUid.trim() || !checkout
+        || !((checkout.authorizationUrl === null && checkout.accessCode === null)
+          || (typeof checkout.authorizationUrl === "string"
+            && typeof checkout.accessCode === "string" && checkout.accessCode.trim()))) {
         throw new TypeError("A valid owner and initialized checkout session are required.");
       }
-      let checkoutUrl;
-      try {
-        checkoutUrl = new URL(checkout.authorizationUrl);
-      } catch {
-        throw new TypeError("A valid checkout URL is required.");
-      }
-      if (checkoutUrl.protocol !== "https:" || checkoutUrl.hostname !== "checkout.paystack.com"
-        || checkoutUrl.username || checkoutUrl.password) {
-        throw new TypeError("The checkout URL is not an approved secure payment URL.");
+      let checkoutUrl = null;
+      if (typeof checkout.authorizationUrl === "string") {
+        try {
+          checkoutUrl = new URL(checkout.authorizationUrl);
+        } catch {
+          throw new TypeError("A valid checkout URL is required.");
+        }
+        if (checkoutUrl.protocol !== "https:" || checkoutUrl.hostname !== "checkout.paystack.com"
+          || checkoutUrl.username || checkoutUrl.password) {
+          throw new TypeError("The checkout URL is not an approved secure payment URL.");
+        }
       }
 
       const paymentRef = collection.doc(paymentDocumentId(reference));
@@ -161,8 +164,8 @@ export function createFirestorePaymentStore({ db, serverTimestamp }) {
         }
         transaction.update(paymentRef, {
           initializationStatus: "ready",
-          checkoutAuthorizationUrl: checkoutUrl.toString(),
-          checkoutAccessCode: checkout.accessCode.trim(),
+          checkoutAuthorizationUrl: checkoutUrl ? checkoutUrl.toString() : null,
+          checkoutAccessCode: checkoutUrl ? checkout.accessCode.trim() : null,
           initializationCompletedAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
