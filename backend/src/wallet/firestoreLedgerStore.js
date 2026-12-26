@@ -21,6 +21,8 @@ function validateTransactionRecord(record) {
   }
 }
 
+const RECOVERABLE_PAYMENT_STATUSES = new Set(["pending", "failed", "abandoned", "cancelled", "initialization_failed"]);
+
 function paymentConflict(message = "The payment has already been resolved.") {
   const error = new Error(message);
   error.code = "PAYMENT_STATE_CONFLICT";
@@ -29,7 +31,10 @@ function paymentConflict(message = "The payment has already been resolved.") {
 
 function validateSettlement(record, options) {
   if (options === undefined || options === null) return null;
-  const { paymentReference, paymentOwnerUid } = options;
+  const { paymentReference, paymentOwnerUid, providerVerified } = options;
+  if (providerVerified !== true) {
+    throw paymentConflict("A provider-verified payment is required before wallet settlement.");
+  }
   if (typeof paymentReference !== "string" || !/^kizzpay_[a-f0-9]{32}$/.test(paymentReference)
     || typeof paymentOwnerUid !== "string" || !paymentOwnerUid.trim()) {
     throw new TypeError("Valid payment settlement ownership details are required.");
@@ -135,7 +140,7 @@ export function createFirestoreLedgerStore({ db, serverTimestamp }) {
               || existingSnapshot.data().fingerprint !== fingerprint) {
               throw paymentConflict("The payment is linked to a different ledger transaction.");
             }
-          } else if (payment.status !== "pending") {
+          } else if (!RECOVERABLE_PAYMENT_STATUSES.has(payment.status)) {
             throw paymentConflict();
           }
         }
@@ -147,7 +152,7 @@ export function createFirestoreLedgerStore({ db, serverTimestamp }) {
             error.code = "LEDGER_IDEMPOTENCY_CONFLICT";
             throw error;
           }
-          if (settlement && paymentSnapshot.data().status === "pending") {
+          if (settlement && paymentSnapshot.data().status !== "credited") {
             firestoreTransaction.update(paymentRef, {
               status: "credited", ledgerId, creditedAt: serverTimestamp(), updatedAt: serverTimestamp(),
             });

@@ -182,3 +182,38 @@ test("funding attempts endpoint returns only records from the authenticated owne
   assert.equal(body.attempts[0].status, "pending");
   assert.equal(response.headers.get("cache-control"), "no-store");
 });
+
+
+test("reconciliation checks references only for the authenticated owner", async () => {
+  const received = [];
+  const service = {
+    async initialize() {},
+    async verify(input) {
+      received.push(input);
+      return { reference: input.reference, status: "credited", credited: true };
+    },
+  };
+  const references = [
+    "kizzpay_0123456789abcdef0123456789abcdef",
+    "kizzpay_abcdef0123456789abcdef0123456789",
+  ];
+  const response = await request(makeApp({ service }), "/api/wallet-funding/reconcile", { references });
+  assert.equal(response.status, 200);
+  assert.deepEqual(received, references.map((reference) => ({ ownerUid: "customer-a", reference })));
+  const body = await response.json();
+  assert.equal(body.results.length, 2);
+  assert.equal(body.results.every((result) => result.status === "credited"), true);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+});
+
+test("reconciliation rejects malformed and oversized reference batches", async () => {
+  const service = { async initialize() {}, async verify() { throw new Error("must not run"); } };
+  const malformed = await request(makeApp({ service }), "/api/wallet-funding/reconcile", {
+    references: ["not-a-payment-reference"],
+  });
+  assert.equal(malformed.status, 400);
+  const oversized = await request(makeApp({ service }), "/api/wallet-funding/reconcile", {
+    references: Array.from({ length: 6 }, (_, index) => "kizzpay_" + String(index).padStart(32, "0")),
+  });
+  assert.equal(oversized.status, 400);
+});

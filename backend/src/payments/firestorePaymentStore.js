@@ -28,8 +28,10 @@ function validatePaymentRecord(record) {
 
 /**
  * Trusted backend-only Firestore payment store.
- * Payment documents are immutable except for the one-way pending -> credited
- * transition. Client Firestore rules must deny all client access to payments.
+ * Provider-terminal statuses are observations, not irreversible outcomes.
+ * A later provider-pending result can reopen an attempt, and a later verified
+ * success can recover it through atomic ledger settlement. Credited is final.
+ * Client Firestore rules must deny all client access to payments.
  */
 export function createFirestorePaymentStore({ db, serverTimestamp }) {
   if (!db || typeof db.collection !== "function" || typeof db.runTransaction !== "function") {
@@ -139,6 +141,42 @@ export function createFirestorePaymentStore({ db, serverTimestamp }) {
           updatedAt: serverTimestamp(),
         });
         return Object.freeze({ status, paymentStatus: status });
+      });
+    },
+
+    async markPending(reference, ownerUid, providerStatus) {
+      if (typeof ownerUid !== "string" || !ownerUid.trim()) {
+        throw new TypeError("A payment owner is required.");
+      }
+      const ref = collection.doc(paymentDocumentId(reference));
+      return db.runTransaction(async (transaction) => {
+        const snapshot = await transaction.get(ref);
+        if (!snapshot.exists || snapshot.data().ownerUid !== ownerUid.trim()) {
+          const error = new Error("Payment was not found.");
+          error.code = "PAYMENT_NOT_FOUND";
+          throw error;
+        }
+        const payment = snapshot.data();
+        if (payment.status === "credited") {
+          const error = new Error("A credited payment cannot be reopened.");
+          error.code = "PAYMENT_STATE_CONFLICT";
+          throw error;
+        }
+        if (payment.status === "pending") {
+          return Object.freeze({ status: "already_pending", paymentStatus: "pending" });
+        }
+        if (!["failed", "abandoned", "cancelled", "initialization_failed"].includes(payment.status)) {
+          const error = new Error("Payment cannot be reopened from its current state.");
+          error.code = "PAYMENT_STATE_CONFLICT";
+          throw error;
+        }
+        transaction.update(ref, {
+          status: "pending",
+          providerStatus: typeof providerStatus === "string" ? providerStatus.slice(0, 40) : "pending",
+          resolvedAt: null,
+          updatedAt: serverTimestamp(),
+        });
+        return Object.freeze({ status: "pending", paymentStatus: "pending" });
       });
     },
 

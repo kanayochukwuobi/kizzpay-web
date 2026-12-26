@@ -4,6 +4,7 @@ import { parseAmountToMinorUnits } from "../wallet/walletModel.js";
 
 const PAYMENT_CURRENCY = "NGN";
 const MIN_FUNDING_MINOR = 10000; // ₦100.00
+const RECHECKABLE_PAYMENT_STATUSES = new Set(["pending", "failed", "abandoned", "cancelled", "initialization_failed"]);
 
 function safePaymentError(message, code) {
   const error = new Error(message);
@@ -91,10 +92,9 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
       if (payment.status === "credited") {
         return Object.freeze({ reference, status: "credited", alreadyCredited: true });
       }
-      if (["failed", "abandoned", "cancelled", "initialization_failed"].includes(payment.status)) {
-        return Object.freeze({ reference, status: payment.status, credited: false, alreadyResolved: true });
-      }
-      if (payment.status !== "pending") {
+      // Only a credited payment is final. Provider-terminal states are rechecked:
+      // a later provider success must recover an earlier local terminal outcome.
+      if (!RECHECKABLE_PAYMENT_STATUSES.has(payment.status)) {
         throw safePaymentError("This payment cannot be verified in its current state.", "PAYMENT_STATE_CONFLICT");
       }
 
@@ -126,6 +126,15 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
           return currentPaymentResult(reference, payment.ownerUid);
         }
       }
+      if (result.status === "pending" && typeof paymentStore.markPending === "function") {
+        try {
+          await paymentStore.markPending(reference, payment.ownerUid, result.providerStatus);
+        } catch (error) {
+          if (error?.code !== "PAYMENT_STATE_CONFLICT") throw error;
+          return currentPaymentResult(reference, payment.ownerUid);
+        }
+        return currentPaymentResult(reference, payment.ownerUid);
+      }
 
       if (result.verified !== true || !["successful", "success"].includes(result.status)) {
         return Object.freeze({
@@ -154,7 +163,7 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
       let posted;
       try {
         posted = await ledgerStore.post(ledgerRecord, {
-          paymentReference: reference, paymentOwnerUid: payment.ownerUid,
+          paymentReference: reference, paymentOwnerUid: payment.ownerUid, providerVerified: true,
         });
       } catch (error) {
         if (error?.code !== "PAYMENT_STATE_CONFLICT") throw error;

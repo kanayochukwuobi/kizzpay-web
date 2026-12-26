@@ -4172,3 +4172,59 @@ html[data-theme="dark"] .kp-app-loading__brand,body[data-theme="dark"] .kp-app-l
 @keyframes kp-app-loading-spin{to{transform:rotate(360deg)}}
 @keyframes kp-app-loading-progress{0%{transform:translateX(-115%)}100%{transform:translateX(355%)}}
 @media(prefers-reduced-motion:reduce){.kp-app-loading__mark:before,.kp-app-loading__track span{animation-duration:2.5s}}
+
+
+/* Funding-page leave confirmation; navigating away never cancels payment. */
+.kp-fund-leave-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(4, 13, 29, .68);
+  backdrop-filter: blur(7px);
+}
+.kp-fund-leave-dialog {
+  width: min(100%, 430px);
+  padding: 26px;
+  border: 1px solid var(--kp-border, rgba(120, 145, 180, .22));
+  border-radius: 20px;
+  background: var(--kp-card, #fff);
+  color: var(--kp-text, #14233d);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, .28);
+}
+.kp-fund-leave-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 15px;
+  border-radius: 14px;
+  color: #2475ed;
+  background: rgba(36, 117, 237, .11);
+}
+.kp-fund-leave-dialog h2 { margin: 0 0 9px; font-size: 19px; font-weight: 750; }
+.kp-fund-leave-dialog p { margin: 0; color: var(--kp-muted, #71809a); font-size: 13px; line-height: 1.65; }
+.kp-fund-leave-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 22px; }
+.kp-fund-leave-actions button {
+  min-height: 42px;
+  padding: 0 15px;
+  border-radius: 11px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.kp-fund-leave-stay { border: 1px solid var(--kp-border, #dce4ef); color: var(--kp-text, #14233d); background: transparent; }
+.kp-fund-leave-confirm { border: 1px solid #246fe5; color: #fff; background: #246fe5; }
+.kp-dashboard[data-theme="dark"] .kp-fund-leave-dialog,
+.kp-fund-page[data-theme="dark"] .kp-fund-leave-dialog {
+  --kp-card: #142541;
+  --kp-text: #f2f6ff;
+  --kp-muted: #a9b8d0;
+  --kp-border: #2b4162;
+}
+@media (prefers-reduced-motion: reduce) {
+  .kp-fund-leave-backdrop { backdrop-filter: none; }
+}

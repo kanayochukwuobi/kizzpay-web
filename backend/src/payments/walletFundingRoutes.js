@@ -146,6 +146,27 @@ export function createWalletFundingRouter({ requireFirebaseAuth, fundingService,
     }
   });
 
+  router.post("/reconcile", createUserRateLimiter({ windowMs: 60_000, maxRequests: 3, operation: "funding-reconcile" }), async (req, res) => {
+    const references = req.body?.references;
+    if (!Array.isArray(references) || references.length < 1 || references.length > 5
+      || references.some((reference) => typeof reference !== "string"
+        || !/^kizzpay_[a-f0-9]{32}$/.test(reference))) {
+      return res.status(400).set("Cache-Control", "no-store").json({
+        error: "Supply between 1 and 5 valid payment references.",
+      });
+    }
+
+    const uniqueReferences = [...new Set(references)];
+    const results = await Promise.all(uniqueReferences.map(async (reference) => {
+      try {
+        return await fundingService.verify({ ownerUid: req.firebaseUser.uid, reference });
+      } catch {
+        return { reference, status: "unavailable", credited: false };
+      }
+    }));
+    return res.set("Cache-Control", "no-store").json({ results });
+  });
+
   router.post("/verify", createUserRateLimiter({ windowMs: 60_000, maxRequests: 30, operation: "funding-verify" }), async (req, res) => {
     const reference = req.body?.reference;
     if (typeof reference !== "string") {

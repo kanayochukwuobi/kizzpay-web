@@ -230,6 +230,18 @@ test("provider status updates are owner-scoped and only accept terminal states",
   assert.equal([...documents.values()][0].status, "pending");
 });
 
+test("a provider-pending recheck reopens a prior terminal payment", async () => {
+  const { store, documents } = makeStore();
+  await store.create(payment());
+  await store.markProviderStatus(payment().reference, "customer-a", "abandoned", "abandoned");
+  const reopened = await store.markPending(payment().reference, "customer-a", "ongoing");
+  const [stored] = documents.values();
+  assert.equal(reopened.paymentStatus, "pending");
+  assert.equal(stored.status, "pending");
+  assert.equal(stored.providerStatus, "ongoing");
+  assert.equal(stored.resolvedAt, null);
+});
+
 
 test("lists the newest funding attempts for only the authenticated owner before applying the limit", async () => {
   const { store } = makeStore();

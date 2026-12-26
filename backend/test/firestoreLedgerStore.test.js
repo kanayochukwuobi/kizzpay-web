@@ -306,7 +306,7 @@ test("payment settlement commits the ledger, wallet balance, and payment status 
   });
   const store = createFirestoreLedgerStore({ db, serverTimestamp: () => "SERVER_TIMESTAMP" });
   const result = await store.post(makeFundingTransaction(reference), {
-    paymentReference: reference, paymentOwnerUid: "customer-1",
+    paymentReference: reference, paymentOwnerUid: "customer-1", providerVerified: true,
   });
   const paymentId = createHash("sha256").update(reference).digest("hex");
   const payment = documents.get(`walletPayments/${paymentId}`);
@@ -319,7 +319,7 @@ test("payment settlement commits the ledger, wallet balance, and payment status 
   assert.equal(documents.get(`walletLedger/${result.ledgerId}`).fingerprint.length, 64);
 });
 
-test("a terminal payment cannot be credited and leaves ledger and balance unchanged", async () => {
+test("a terminal payment cannot be recovered without provider verification", async () => {
   const reference = `kizzpay_${"b".repeat(32)}`;
   const { db, documents } = makeFakeFirestore({
     balanceMinor: 5000,
@@ -332,6 +332,25 @@ test("a terminal payment cannot be credited and leaves ledger and balance unchan
   );
   assert.equal(documents.get(`walletAccounts/${buildWalletBalanceDocumentId("customer-1", "spend", "NGN")}`).balanceMinor, 5000);
   assert.equal([...documents.keys()].some((key) => key.startsWith("walletLedger/")), false);
+});
+
+test("a provider-verified success recovers an abandoned payment atomically", async () => {
+  const reference = `kizzpay_${"e".repeat(32)}`;
+  const { db, documents } = makeFakeFirestore({
+    balanceMinor: 5000,
+    paymentRecord: { reference, ownerUid: "customer-1", amountMinor: 100000, currency: "NGN", status: "abandoned" },
+  });
+  const store = createFirestoreLedgerStore({ db, serverTimestamp: () => "SERVER_TIMESTAMP" });
+  const result = await store.post(makeFundingTransaction(reference), {
+    paymentReference: reference, paymentOwnerUid: "customer-1", providerVerified: true,
+  });
+  const paymentId = createHash("sha256").update(reference).digest("hex");
+  const payment = documents.get(`walletPayments/${paymentId}`);
+  const balance = documents.get(`walletAccounts/${buildWalletBalanceDocumentId("customer-1", "spend", "NGN")}`);
+  assert.equal(result.status, "posted");
+  assert.equal(payment.status, "credited");
+  assert.equal(payment.ledgerId, result.ledgerId);
+  assert.equal(balance.balanceMinor, 105000);
 });
 
 test("payment settlement rejects owner and amount mismatches without writing", async () => {

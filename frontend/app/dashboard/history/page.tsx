@@ -118,23 +118,48 @@ export default function TransactionHistoryPage() {
       try {
         const token = await user!.getIdToken();
         const api = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
-        const response = await fetch(`${api}/api/wallets/history?limit=50`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+        const authHeaders = { Authorization: `Bearer ${token}` };
+        let attempts: any[] = [];
+        // Reconcile a bounded batch of recent unresolved attempts before loading
+        // ledger history, so delayed success can repair stale local statuses.
+        try {
+          const initialAttemptsResponse = await fetch(`${api}/api/wallet-funding/attempts?limit=50`, { headers: authHeaders, cache: "no-store" });
+          if (initialAttemptsResponse.ok) {
+            const initialAttemptsData = await initialAttemptsResponse.json();
+            attempts = Array.isArray(initialAttemptsData.attempts) ? initialAttemptsData.attempts : [];
+            const references = attempts
+              .filter((attempt) => attempt && typeof attempt.reference === "string"
+                && /^kizzpay_[a-f0-9]{32}$/.test(attempt.reference)
+                && ["pending", "failed", "abandoned", "cancelled", "initialization_failed"].includes(attempt.status))
+              .slice(0, 5)
+              .map((attempt) => attempt.reference);
+            if (references.length) {
+              await fetch(`${api}/api/wallet-funding/reconcile`, {
+                method: "POST",
+                headers: { ...authHeaders, "Content-Type": "application/json" },
+                body: JSON.stringify({ references }),
+                cache: "no-store",
+              });
+            }
+          }
+        } catch { /* Show saved history if provider reconciliation is unavailable. */ }
+
+        const [response, refreshedAttemptsResponse] = await Promise.all([
+          fetch(`${api}/api/wallets/history?limit=50`, { headers: authHeaders, cache: "no-store" }),
+          fetch(`${api}/api/wallet-funding/attempts?limit=50`, { headers: authHeaders, cache: "no-store" }).catch(() => null),
+        ]);
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "Unable to load history.");
         const records = Array.isArray(data.transactions) ? data.transactions as Transaction[] : [];
-        // Merge unresolved payment attempts so pending and unsuccessful attempts appear before ledger posting.
-        try {
-          const attemptsResponse = await fetch(`${api}/api/wallet-funding/attempts?limit=50`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
-          if (attemptsResponse.ok) {
-            const attemptsData = await attemptsResponse.json();
-            const attempts = Array.isArray(attemptsData.attempts) ? attemptsData.attempts : [];
-            for (const attempt of attempts) {
-              if (!attempt || typeof attempt.reference !== "string" || !Number.isSafeInteger(attempt.amountMinor)
-                || !["pending", "failed", "abandoned", "cancelled", "initialization_failed"].includes(attempt.status)) continue;
-              records.push({ id: "payment_" + attempt.reference, paymentReference: attempt.reference, type: "wallet_funding", description: "Wallet Funding", walletType: "spend", currency: "NGN", direction: "credit", amountMinor: attempt.amountMinor, createdAt: attempt.createdAt, status: attempt.status === "initialization_failed" ? "failed" : attempt.status });
-            }
-          }
-        } catch { /* Keep ledger history visible if attempt history is unavailable. */ }
+        if (refreshedAttemptsResponse?.ok) {
+          const refreshedAttemptsData = await refreshedAttemptsResponse.json();
+          attempts = Array.isArray(refreshedAttemptsData.attempts) ? refreshedAttemptsData.attempts : attempts;
+        }
+        for (const attempt of attempts) {
+          if (!attempt || typeof attempt.reference !== "string" || !Number.isSafeInteger(attempt.amountMinor)
+            || !["pending", "failed", "abandoned", "cancelled", "initialization_failed"].includes(attempt.status)) continue;
+          records.push({ id: "payment_" + attempt.reference, paymentReference: attempt.reference, type: "wallet_funding", description: "Wallet Funding", walletType: "spend", currency: "NGN", direction: "credit", amountMinor: attempt.amountMinor, createdAt: attempt.createdAt, status: attempt.status === "initialization_failed" ? "failed" : attempt.status });
+        }
         records.sort((a, b) => (parseTransactionDate(b.createdAt)?.getTime() ?? 0) - (parseTransactionDate(a.createdAt)?.getTime() ?? 0));
         if (!cancelled) {
           setTransactions(records);

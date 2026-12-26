@@ -28,6 +28,14 @@ function makeHarness({ provider: suppliedProvider, now } = {}) {
       payments.set(reference, { ...record, status, providerStatus });
       return { status, paymentStatus: status };
     },
+    async markPending(reference, ownerUid, providerStatus) {
+      const record = payments.get(reference);
+      if (!record || record.ownerUid !== ownerUid) throw new Error("payment owner mismatch");
+      if (record.status === "credited") throw Object.assign(new Error("already credited"), { code: "PAYMENT_STATE_CONFLICT" });
+      if (record.status === "pending") return { status: "already_pending", paymentStatus: "pending" };
+      payments.set(reference, { ...record, status: "pending", providerStatus });
+      return { status: "pending", paymentStatus: "pending" };
+    },
   };
   const ledgerStore = {
     async post(record, settlement) {
@@ -48,9 +56,10 @@ function makeHarness({ provider: suppliedProvider, now } = {}) {
         }
         return { status: "already_posted", ledgerId: existing.ledgerId, transaction: record };
       }
-      if (payment.status !== "pending") {
+      if (!["pending", "failed", "abandoned", "cancelled", "initialization_failed"].includes(payment.status)) {
         throw Object.assign(new Error("payment already resolved"), { code: "PAYMENT_STATE_CONFLICT" });
       }
+      assert.equal(settlement.providerVerified, true);
       const ledgerId = existing?.ledgerId || "ledger-entry-1";
       // Simulate a single atomic commit for the payment and ledger journal.
       ledgerRecords.set(record.idempotencyKey, { fingerprint, ledgerId });
@@ -167,15 +176,59 @@ test("concurrent successful verification attempts settle one payment and one led
   assert.equal(ledgerCalls.every((call) => call.settlement.paymentOwnerUid === "customer-a"), true);
 });
 
-test("a terminal payment state wins over a later successful settlement attempt", async () => {
-  const { service, provider, payments } = makeHarness();
+test("a later verified success recovers an earlier abandoned payment exactly once", async () => {
+  let providerStatus = "abandoned";
+  const provider = {
+    async initialize() { return { status: "pending" }; },
+    async verify({ reference, expectedAmountMinor, expectedCurrency }) {
+      return {
+        verified: providerStatus === "success",
+        status: providerStatus === "success" ? "successful" : providerStatus,
+        providerStatus,
+        reference,
+        amountMinor: expectedAmountMinor,
+        currency: expectedCurrency,
+      };
+    },
+  };
+  const { service, payments, getLedgerPostCount } = makeHarness({ provider });
   const initialized = await service.initialize({ ownerUid: "customer-a", amount: "1000" });
-  // Resolve the payment as failed before the successful verification can settle.
-  await payments.set(initialized.reference, { ...payments.get(initialized.reference), status: "failed" });
-  await provider.completeForTest(initialized.reference);
-  const result = await service.verify({ ownerUid: "customer-a", reference: initialized.reference });
-  assert.equal(result.status, "failed");
-  assert.equal(result.credited, false);
+  const first = await service.verify({ ownerUid: "customer-a", reference: initialized.reference });
+  assert.equal(first.status, "abandoned");
+  assert.equal(payments.get(initialized.reference).status, "abandoned");
+
+  providerStatus = "success";
+  const recovered = await service.verify({ ownerUid: "customer-a", reference: initialized.reference });
+  const repeated = await service.verify({ ownerUid: "customer-a", reference: initialized.reference });
+  assert.equal(recovered.status, "credited");
+  assert.equal(recovered.credited, true);
+  assert.equal(repeated.alreadyCredited, true);
+  assert.equal(payments.get(initialized.reference).status, "credited");
+  assert.equal(getLedgerPostCount(), 1);
+});
+
+test("a later provider-pending result reopens a stale abandoned history status", async () => {
+  let providerStatus = "abandoned";
+  const provider = {
+    async initialize() { return { status: "pending" }; },
+    async verify({ reference, expectedAmountMinor, expectedCurrency }) {
+      return {
+        verified: false,
+        status: providerStatus,
+        providerStatus,
+        reference,
+        amountMinor: expectedAmountMinor,
+        currency: expectedCurrency,
+      };
+    },
+  };
+  const { service, payments } = makeHarness({ provider });
+  const initialized = await service.initialize({ ownerUid: "customer-a", amount: "1000" });
+  await service.verify({ ownerUid: "customer-a", reference: initialized.reference });
+  providerStatus = "pending";
+  const checked = await service.verify({ ownerUid: "customer-a", reference: initialized.reference });
+  assert.equal(checked.status, "pending");
+  assert.equal(payments.get(initialized.reference).status, "pending");
 });
 
 test("wallet funding rejects malformed references", async () => {

@@ -4,20 +4,20 @@ import AppLoading from "@/components/AppLoading";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Script from "next/script";
-import { useRouter, usePathname } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, CheckCircle2, Clock3, LockKeyhole, ShieldCheck, Wallet, Zap } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 
 export default function FundWalletPage() {
   const { user, loading } = useAuth();
   const router = useRouter();
-  const pathname = usePathname();
   const [amount, setAmount] = useState("100");
   const suggestedAmounts = ["500", "1000", "2000", "5000"];
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [reference, setReference] = useState("");
   const [busy, setBusy] = useState(false);
   const [checkoutClosed, setCheckoutClosed] = useState(false);
+  const [showLeaveDialog, setShowLeaveDialog] = useState(false);
   const [checkoutActive, setCheckoutActive] = useState(false);
   const [paystackReady, setPaystackReady] = useState(false);
   const [status, setStatus] = useState<"info" | "success" | "warning" | "error">("info");
@@ -148,13 +148,10 @@ export default function FundWalletPage() {
           setMessage("Payment was verified and credited. The latest balance could not be loaded; return to your dashboard or refresh to see it.");
         }
       } else if (["failed", "abandoned", "cancelled", "initialization_failed"].includes(result.status)) {
-        try {
-          sessionStorage.removeItem("kizzpay_pending_funding_reference");
-          sessionStorage.removeItem("kizzpay_pending_funding_amount");
-          sessionStorage.removeItem("kizzpay_funding_checkout_closed_reference");
-        } catch {}
-        setReference("");
-        setCheckoutClosed(false);
+        // Preserve the reference for later checks; provider success can arrive
+        // after an earlier terminal status was observed.
+        setCheckoutActive(false);
+        setCheckoutClosed(true);
         setStatus("warning");
         const terminalMessages: Record<string, string> = {
           failed: "Paystack reports that this payment was unsuccessful. Your wallet was not credited. You can try funding again.",
@@ -265,6 +262,25 @@ export default function FundWalletPage() {
     };
   }, [checkoutActive, reference]);
 
+  function requestLeaveFundingPage() {
+    if (reference) {
+      setShowLeaveDialog(true);
+      return;
+    }
+    router.push("/dashboard");
+  }
+
+  function confirmLeaveFundingPage() {
+    try {
+      if (reference) {
+        sessionStorage.setItem("kizzpay_pending_funding_reference", reference);
+        sessionStorage.setItem("kizzpay_pending_funding_amount", amount.replaceAll(",", ""));
+      }
+    } catch {}
+    setShowLeaveDialog(false);
+    router.push("/dashboard");
+  }
+
   async function startCheckout() {
     if (!user || busy || initializeLock.current) return;
     const clean = amount.replaceAll(",", "").trim();
@@ -359,7 +375,7 @@ export default function FundWalletPage() {
     <main className="kp-dashboard kp-wallet-flow-page kp-fund-page" data-theme={theme}>
     <div className="kp-wallet-flow-inner">
       <header className="kp-wallet-page-header kp-fund-page-header">
-        <Link href="/dashboard" className="kp-wallet-flow-back" aria-label="Back to dashboard"><ArrowLeft size={23} /></Link>
+        <button type="button" className="kp-wallet-flow-back" aria-label="Back to dashboard" onClick={requestLeaveFundingPage}><ArrowLeft size={23} /></button>
         <h1>Fund Wallet</h1>
       </header>
 
@@ -434,6 +450,17 @@ export default function FundWalletPage() {
           <div className="kp-fund-test-note"><span className="kp-fund-test-dot"/> Test Mode · Paystack</div>
         </section>
       </div>
+      {showLeaveDialog && <div className="kp-fund-leave-backdrop" role="presentation" onClick={() => setShowLeaveDialog(false)}>
+        <section className="kp-fund-leave-dialog" role="alertdialog" aria-modal="true" aria-labelledby="kp-fund-leave-title" aria-describedby="kp-fund-leave-description" onClick={(event) => event.stopPropagation()}>
+          <span className="kp-fund-leave-icon"><ShieldCheck size={22} /></span>
+          <h2 id="kp-fund-leave-title">Leave payment page?</h2>
+          <p id="kp-fund-leave-description">Your payment may already have been submitted. Leaving this page will not automatically cancel it. KizzPay will keep the funding request so its status can be checked safely. Your wallet is credited only after Paystack verification.</p>
+          <div className="kp-fund-leave-actions">
+            <button type="button" className="kp-fund-leave-stay" onClick={() => setShowLeaveDialog(false)}>Stay on page</button>
+            <button type="button" className="kp-fund-leave-confirm" onClick={confirmLeaveFundingPage}>Leave page</button>
+          </div>
+        </section>
+      </div>}
       {promotion && <section className="kp-fund-promotion" aria-label="KizzPay promotion">
         <span>{promotion.label || "KIZZPAY OFFER"}</span>
         <div><b>{promotion.title}</b>{promotion.description && <p>{promotion.description}</p>}</div>
