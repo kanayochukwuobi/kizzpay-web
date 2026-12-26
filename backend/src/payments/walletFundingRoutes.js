@@ -123,9 +123,11 @@ export function createWalletFundingRouter({ requireFirebaseAuth, fundingService,
         customerEmail: req.firebaseUser.email,
         idempotencyKey,
       });
-      const responseStatus = result.replayed
-        ? (result.accessCode ? 200 : 202)
-        : 201;
+      const responseStatus = result.status === "credited"
+        ? 200
+        : result.replayed
+          ? (result.accessCode ? 200 : 202)
+          : 201;
       return res.status(responseStatus).set("Cache-Control", "no-store").json({
         reference: result.reference,
         amountMinor: result.amountMinor,
