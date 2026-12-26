@@ -1,6 +1,14 @@
 {
   "indexes": [
     {
+      "collectionGroup": "paystackWebhookEvents",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "nextAttemptAt", "order": "ASCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "walletPayments",
       "queryScope": "COLLECTION",
       "fields": [
