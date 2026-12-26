@@ -302,7 +302,10 @@ test("payment settlement commits the ledger, wallet balance, and payment status 
   const reference = `kizzpay_${"a".repeat(32)}`;
   const { db, documents } = makeFakeFirestore({
     balanceMinor: 5000,
-    paymentRecord: { reference, ownerUid: "customer-1", amountMinor: 100000, currency: "NGN", status: "pending" },
+    paymentRecord: {
+      reference, ownerUid: "customer-1", amountMinor: 100000, currency: "NGN", status: "pending",
+      checkoutAuthorizationUrl: "https://checkout.paystack.com/test-session", checkoutAccessCode: "test-access-code",
+    },
   });
   const store = createFirestoreLedgerStore({ db, serverTimestamp: () => "SERVER_TIMESTAMP" });
   const result = await store.post(makeFundingTransaction(reference), {
@@ -315,6 +318,8 @@ test("payment settlement commits the ledger, wallet balance, and payment status 
   assert.equal(payment.status, "credited");
   assert.equal(payment.ledgerId, result.ledgerId);
   assert.equal(payment.creditedAt, "SERVER_TIMESTAMP");
+  assert.equal(payment.checkoutAuthorizationUrl, null);
+  assert.equal(payment.checkoutAccessCode, null);
   assert.equal(balance.balanceMinor, 105000);
   assert.equal(documents.get(`walletLedger/${result.ledgerId}`).fingerprint.length, 64);
 });
