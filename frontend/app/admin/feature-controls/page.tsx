@@ -12,7 +12,7 @@ const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
 
 function parseNairaAmount(value: string): number | null {
   const cleaned = value.trim().replaceAll(",", "");
-  if (!/^\\d+(?:\\.\\d{1,2})?$/.test(cleaned)) return null;
+  if (!/^\d+(?:\.\d{1,2})?$/.test(cleaned)) return null;
   const amount = Number(cleaned);
   if (!Number.isFinite(amount) || amount < 0) return null;
   const minor = Math.round(amount * 100);
