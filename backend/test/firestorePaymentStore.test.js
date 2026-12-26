@@ -187,7 +187,8 @@ test("a late initialization error cannot mark an already-credited payment uncert
   });
   await store.markCredited(payment().reference, "customer-a", "ledger-credited-once");
   const result = await store.markInitializationUncertain(payment().reference, "customer-a");
-  const stored = [...documents.values()].find((entry) => entry.reference === payment().reference);
+  const stored = [...documents.entries()]
+    .find(([path, entry]) => path.startsWith("walletPayments/") && entry.reference === payment().reference)?.[1];
   assert.equal(result.status, "already_resolved");
   assert.equal(stored.status, "credited");
   assert.equal(stored.initializationStatus, "ready");
