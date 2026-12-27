@@ -234,8 +234,16 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
       const snapshot = await requestCollection.where("status", "==", "pending").limit(limit).get();
       return Object.freeze(snapshot.docs
         .map((doc) => ({ id: doc.id, ...doc.data() }))
-        .filter((request) => ["otp", "unknown"].includes(request.providerStatus)
-          && validTransferCode(request.providerTransferCode))
+        .filter((request) => {
+          if (!validTransferCode(request.providerTransferCode)) return false;
+          if (["otp", "unknown"].includes(request.providerStatus)) return true;
+          if (request.providerStatus !== "otp_processing") return false;
+          const claimedAt = request.otpFinalizationClaimedAt;
+          const claimedAtMs = claimedAt instanceof Date ? claimedAt.getTime()
+            : typeof claimedAt?.toMillis === "function" ? claimedAt.toMillis()
+              : typeof claimedAt === "string" ? Date.parse(claimedAt) : NaN;
+          return Number.isFinite(claimedAtMs) && now() - claimedAtMs >= 120_000;
+        })
         .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))));
     },
 
