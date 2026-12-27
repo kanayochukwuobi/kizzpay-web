@@ -38,6 +38,35 @@ function assertRequestId(id) {
   }
 }
 
+function isoTimestamp(value) {
+  if (value instanceof Date && Number.isFinite(value.getTime())) return value.toISOString();
+  if (typeof value?.toDate === "function") {
+    const date = value.toDate();
+    return date instanceof Date && Number.isFinite(date.getTime()) ? date.toISOString() : null;
+  }
+  if (typeof value === "string" && Number.isFinite(Date.parse(value))) return new Date(value).toISOString();
+  return null;
+}
+
+function safeApprovalView(request) {
+  return Object.freeze({
+    id: request.id,
+    reference: request.reference,
+    amountMinor: request.amountMinor,
+    feeMinor: request.feeMinor,
+    transferAmountMinor: request.transferAmountMinor,
+    currency: "NGN",
+    status: request.status,
+    providerStatus: request.providerStatus || "unknown",
+    beneficiary: Object.freeze({
+      bankName: request.bankName,
+      accountName: request.accountName,
+      accountNumberLast4: request.accountNumberLast4,
+    }),
+    createdAt: isoTimestamp(request.createdAt),
+  });
+}
+
 function safeTransferResult(result, request) {
   const safeResult = { ...result };
   delete safeResult.ledgerId;
@@ -67,7 +96,9 @@ export function createWithdrawalService({ provider, withdrawalStore, getFeatureS
     || typeof provider.resolveBankAccount !== "function"
     || typeof provider.createTransferRecipient !== "function"
     || typeof provider.initiateTransfer !== "function"
-    || typeof provider.verifyTransfer !== "function") {
+    || typeof provider.verifyTransfer !== "function"
+    || typeof provider.finalizeTransfer !== "function"
+    || typeof provider.resendTransferOtp !== "function") {
     throw new TypeError("A Paystack Test Mode transfer provider is required.");
   }
   if (!withdrawalStore || typeof withdrawalStore.saveBeneficiary !== "function"
@@ -76,6 +107,10 @@ export function createWithdrawalService({ provider, withdrawalStore, getFeatureS
     || typeof withdrawalStore.reserve !== "function"
     || typeof withdrawalStore.getRequest !== "function"
     || typeof withdrawalStore.listRequests !== "function"
+    || typeof withdrawalStore.listOtpPendingRequests !== "function"
+    || typeof withdrawalStore.getRequestForAdmin !== "function"
+    || typeof withdrawalStore.claimOtpFinalization !== "function"
+    || typeof withdrawalStore.releaseOtpFinalization !== "function"
     || typeof withdrawalStore.markPending !== "function"
     || typeof withdrawalStore.settleSuccess !== "function"
     || typeof withdrawalStore.releaseReservation !== "function") {
@@ -367,5 +402,108 @@ export function createWithdrawalService({ provider, withdrawalStore, getFeatureS
         throw error;
       }
     },
+    async listPaystackTransferApprovals() {
+      const requests = await withdrawalStore.listOtpPendingRequests(100);
+      return Object.freeze(requests.map(safeApprovalView));
+    },
+
+    async verifyPaystackTransferApproval({ requestId }) {
+      assertRequestId(requestId);
+      const request = await withdrawalStore.getRequestForAdmin(requestId);
+      if (!request) throw serviceError("Withdrawal request was not found.", "WITHDRAWAL_NOT_FOUND");
+      if (["successful", "failed", "reversed"].includes(request.status)) {
+        return safeTransferResult({
+          status: request.status,
+          message: request.status === "successful"
+            ? "This Test Mode withdrawal has already completed."
+            : "This Test Mode withdrawal has already been resolved.",
+        }, request);
+      }
+      try {
+        return await verifyAndSettle(request.ownerUid, request);
+      } catch (error) {
+        if (error?.code === "TRANSFER_NOT_FOUND") {
+          return safeTransferResult({
+            status: "pending",
+            message: "Paystack has not returned this transfer yet. Its reserved wallet amount remains protected.",
+          }, request);
+        }
+        throw error;
+      }
+    },
+
+    async resendPaystackTransferOtp({ requestId }) {
+      assertRequestId(requestId);
+      const request = await withdrawalStore.getRequestForAdmin(requestId);
+      if (!request) throw serviceError("Withdrawal request was not found.", "WITHDRAWAL_NOT_FOUND");
+      if (request.status !== "pending" || request.providerStatus !== "otp"
+        || typeof request.providerTransferCode !== "string") {
+        throw serviceError("This transfer is not awaiting an OTP. Check its status first.", "WITHDRAWAL_OTP_NOT_PENDING");
+      }
+      try {
+        await provider.resendTransferOtp({ transferCode: request.providerTransferCode });
+        return Object.freeze({
+          status: "pending",
+          message: "A new Paystack Test Mode OTP has been requested for this transfer.",
+          request: safeApprovalView(request),
+        });
+      } catch {
+        // A transfer whose OTP expired may already be abandoned at Paystack.
+        // Verify before presenting another approval attempt or retaining a reservation.
+        const checked = await verifyAndSettle(request.ownerUid, request);
+        if (checked.status !== "pending") return checked;
+        throw serviceError(
+          "Paystack could not resend the OTP. Refresh the transfer status before trying again.",
+          "TRANSFER_OTP_RESEND_FAILED",
+        );
+      }
+    },
+
+    async finalizePaystackTransferOtp({ requestId, otp, operatorUid }) {
+      assertRequestId(requestId);
+      if (typeof operatorUid !== "string" || !operatorUid.trim()) {
+        throw new TypeError("An authenticated super administrator is required.");
+      }
+      if (typeof otp !== "string" || !/^\\d{6}$/.test(otp)) {
+        throw serviceError("Enter the six-digit Paystack transfer OTP.", "TRANSFER_OTP_INVALID");
+      }
+      const request = await withdrawalStore.claimOtpFinalization({
+        requestId,
+        operatorUid: operatorUid.trim(),
+      });
+      try {
+        await provider.finalizeTransfer({
+          transferCode: request.providerTransferCode,
+          otp,
+          expectedReference: request.reference,
+          expectedAmountMinor: request.transferAmountMinor,
+        });
+        return await verifyAndSettle(request.ownerUid, request);
+      } catch {
+        // The finalize request may have reached Paystack even if the HTTP
+        // response was interrupted. Verify the same reference before allowing
+        // another approval attempt; never initiate a second transfer here.
+        try {
+          const checked = await verifyAndSettle(request.ownerUid, request);
+          if (checked.status !== "pending") return checked;
+          return Object.freeze({
+            ...checked,
+            message: "Paystack has not confirmed this approval yet. Check the transfer status before entering another code.",
+          });
+        } catch {
+          throw serviceError(
+            "Paystack could not confirm this OTP approval. Refresh the status before retrying.",
+            "TRANSFER_OTP_FINALIZATION_FAILED",
+          );
+        }
+      } finally {
+        await withdrawalStore.releaseOtpFinalization({
+          ownerUid: request.ownerUid,
+          requestId,
+          restoreOtp: true,
+        }).catch(() => {});
+      }
+    },
+
   });
 }
