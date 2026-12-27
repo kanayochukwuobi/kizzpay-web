@@ -222,3 +222,10 @@ test("settings endpoints require Firebase authentication", async () => {
     assert.equal(response.status, 401);
   });
 });
+
+test("unmatched API routes are not intercepted by settings authentication middleware", async () => {
+  await withApi({}, async (base) => {
+    const response = await fetch(base + "/api/catalogue/public");
+    assert.equal(response.status, 404);
+  });
+});

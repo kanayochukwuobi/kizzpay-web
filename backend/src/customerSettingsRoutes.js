@@ -88,8 +88,6 @@ export function createCustomerSettingsRouter({
 
   const router = express.Router();
   const profileChanges = new Map();
-  router.use(requireFirebaseAuth);
-
   function profileRateLimit(req, res, next) {
     const uid = req.firebaseUser.uid;
     const currentTime = now();
@@ -114,7 +112,7 @@ export function createCustomerSettingsRouter({
     return next();
   }
 
-  router.get("/profile", async (req, res) => {
+  router.get("/profile", requireFirebaseAuth, async (req, res) => {
     try {
       const uid = req.firebaseUser.uid;
       const snapshot = await getDb().collection("users").doc(uid).get();
@@ -139,7 +137,7 @@ export function createCustomerSettingsRouter({
     }
   });
 
-  router.patch("/profile", profileRateLimit, async (req, res) => {
+  router.patch("/profile", requireFirebaseAuth, profileRateLimit, async (req, res) => {
     const body = req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : {};
     const allowedFields = ["fullName", "phone"];
     const suppliedFields = Object.keys(body);
@@ -186,7 +184,7 @@ export function createCustomerSettingsRouter({
     }
   });
 
-  router.get("/referrals/me", async (req, res) => {
+  router.get("/referrals/me", requireFirebaseAuth, async (req, res) => {
     try {
       const profile = await getOrCreateReferralProfile(getDb(), req.firebaseUser.uid, serverTimestamp);
       return res.set("Cache-Control", "no-store").json({
@@ -205,7 +203,7 @@ export function createCustomerSettingsRouter({
     }
   });
 
-  router.post("/customer-feedback", async (req, res) => {
+  router.post("/customer-feedback", requireFirebaseAuth, async (req, res) => {
     const category = req.body?.category;
     const message = typeof req.body?.message === "string" ? req.body.message.trim() : "";
     if (!FEEDBACK_CATEGORIES.has(category) || message.length < 10 || message.length > 1500
