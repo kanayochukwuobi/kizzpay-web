@@ -216,6 +216,7 @@ test("real Firestore withdrawal reservations serialize concurrent requests and s
   const beneficiary = await withdrawalStore.saveBeneficiary({
     ownerUid,
     recipientCode: "RCP_" + randomUUID().replaceAll("-", ""),
+    recipientId: 12345678,
     bankCode: "057",
     bankName: "Zenith Bank",
     accountName: "Paystack Test Beneficiary",
