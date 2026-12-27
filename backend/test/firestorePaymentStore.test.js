@@ -443,3 +443,45 @@ test("lists the newest funding attempts for only the authenticated owner before 
   assert.ok(records.every((record) => record.ownerUid === "customer-a"));
   await assert.rejects(() => store.listForOwner("customer-a", 101), /between 1 and 100/);
 });
+
+
+test("marks a customer checkout abandoned without changing provider payment status", async () => {
+  const { store, documents } = makeStore();
+  await store.reserveInitialization(payment(), "funding-intent-key-200001");
+  await store.markInitializationReady(payment().reference, "customer-a", {
+    authorizationUrl: "https://checkout.paystack.com/test-session",
+    accessCode: "test-access-code",
+  });
+
+  const result = await store.markCheckoutAbandoned(payment().reference, "customer-a");
+  const stored = [...documents.values()].find((entry) => entry.reference === payment().reference);
+  assert.equal(result.status, "abandoned");
+  assert.equal(result.paymentStatus, "pending");
+  assert.equal(stored.status, "pending");
+  assert.equal(stored.customerCheckoutState, "abandoned");
+  assert.equal(stored.customerCheckoutAbandonedAt, "SERVER_TIMESTAMP");
+  assert.equal(stored.checkoutAuthorizationUrl, null);
+  assert.equal(stored.checkoutAccessCode, null);
+});
+
+test("checkout abandonment cannot be requested by another owner", async () => {
+  const { store, documents } = makeStore();
+  await store.create(payment());
+  await assert.rejects(
+    () => store.markCheckoutAbandoned(payment().reference, "customer-b"),
+    { code: "PAYMENT_NOT_FOUND" },
+  );
+  assert.equal([...documents.values()][0].customerCheckoutState, undefined);
+});
+
+test("checkout abandonment never changes an already credited payment", async () => {
+  const { store, documents } = makeStore();
+  await store.create(payment());
+  await store.markCredited(payment().reference, "customer-a", "ledger-123");
+  const result = await store.markCheckoutAbandoned(payment().reference, "customer-a");
+  const stored = [...documents.values()][0];
+  assert.equal(result.status, "already_credited");
+  assert.equal(stored.status, "credited");
+  assert.equal(stored.customerCheckoutState, undefined);
+  assert.equal(stored.ledgerId, "ledger-123");
+});
