@@ -59,7 +59,17 @@ function statusForError(error) {
     case "WALLET_BALANCE_SUMMARY_MISSING":
     case "WALLET_BALANCE_SUMMARY_INVALID":
     case "WITHDRAWAL_SETTINGS_INVALID":
+    case "TRANSACTION_PIN_SERVICE_UNAVAILABLE":
       return 503;
+    case "TRANSACTION_PIN_LOCKED":
+      return 429;
+    case "TRANSACTION_PIN_NOT_SET":
+    case "TRANSACTION_PIN_ALREADY_SET":
+    case "TRANSACTION_PIN_STATE_CHANGED":
+      return 409;
+    case "TRANSACTION_PIN_INVALID":
+    case "TRANSACTION_PIN_CONFIRMATION_MISMATCH":
+      return 400;
     default:
       return error instanceof TypeError || error instanceof RangeError ? 400 : 500;
   }
@@ -67,9 +77,12 @@ function statusForError(error) {
 
 function sendError(res, error, fallback) {
   const status = statusForError(error);
-  const clientMessage = status === 400 || status === 404 || status === 403 || status === 409
+  const clientMessage = [400, 403, 404, 409, 429].includes(status)
     ? error.message
     : fallback;
+  if (status === 429 && Number.isInteger(error?.retryAfterSeconds)) {
+    res.set("Retry-After", String(error.retryAfterSeconds));
+  }
   console.error("Withdrawal request failed:", error?.code || "WITHDRAWAL_REQUEST_FAILED");
   return res.status(status).set("Cache-Control", "no-store").json({
     error: clientMessage,
@@ -77,7 +90,7 @@ function sendError(res, error, fallback) {
   });
 }
 
-export function createWithdrawalRouter({ requireFirebaseAuth, withdrawalService }) {
+export function createWithdrawalRouter({ requireFirebaseAuth, withdrawalService, verifyTransactionPin }) {
   if (typeof requireFirebaseAuth !== "function") {
     throw new TypeError("Withdrawal routes require Firebase authentication middleware.");
   }
@@ -85,7 +98,8 @@ export function createWithdrawalRouter({ requireFirebaseAuth, withdrawalService 
     || typeof withdrawalService.listBeneficiaries !== "function"
     || typeof withdrawalService.createRequest !== "function"
     || typeof withdrawalService.listRequests !== "function"
-    || typeof withdrawalService.verifyRequest !== "function") {
+    || typeof withdrawalService.verifyRequest !== "function"
+    || typeof verifyTransactionPin !== "function") {
     throw new TypeError("Withdrawal routes require the Test Mode withdrawal service.");
   }
 
@@ -141,7 +155,15 @@ export function createWithdrawalRouter({ requireFirebaseAuth, withdrawalService 
         code: "IDEMPOTENCY_KEY_REQUIRED",
       });
     }
+    const pin = req.body?.pin;
+    if (typeof pin !== "string" || !/^\d{4}$/.test(pin)) {
+      return res.status(400).set("Cache-Control", "no-store").json({
+        error: "Enter your four-digit transaction PIN.",
+        code: "TRANSACTION_PIN_INVALID",
+      });
+    }
     try {
+      await verifyTransactionPin({ uid: req.firebaseUser.uid, pin });
       const result = await withdrawalService.createRequest({
         ownerUid: req.firebaseUser.uid,
         amount: req.body?.amount,
