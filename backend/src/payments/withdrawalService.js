@@ -529,7 +529,17 @@ export function createWithdrawalService({
 
       const claimed = await withdrawalStore.claimOwnerApproval({ requestId, operatorUid });
       try {
-        const result = await initiateReserved(claimed.ownerUid, claimed);
+        let result;
+        if (claimed.ownerApprovalRecovered === true) {
+          try {
+            result = await verifyAndSettle(claimed.ownerUid, claimed);
+          } catch (error) {
+            if (error?.code !== "TRANSFER_NOT_FOUND") throw error;
+            result = await initiateReserved(claimed.ownerUid, claimed);
+          }
+        } else {
+          result = await initiateReserved(claimed.ownerUid, claimed);
+        }
         await withdrawalStore.completeOwnerApproval({ requestId, operatorUid });
         return Object.freeze({
           ...result,
