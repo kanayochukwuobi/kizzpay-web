@@ -227,6 +227,8 @@ test("funding attempts endpoint returns only records from the authenticated owne
         amountMinor: 250000,
         currency: "NGN",
         status: "pending",
+        customerCheckoutState: "abandoned",
+        providerStatus: "ongoing",
         createdAt: "2026-12-24T10:00:00.000Z",
       }];
     },
@@ -235,7 +237,9 @@ test("funding attempts endpoint returns only records from the authenticated owne
   assert.equal(response.status, 200);
   assert.deepEqual(owner, { uid: "customer-a", limit: 20 });
   const body = await response.json();
-  assert.equal(body.attempts[0].status, "pending");
+  assert.equal(body.attempts[0].status, "abandoned");
+  assert.equal(body.attempts[0].checkoutAbandoned, true);
+  assert.equal(body.attempts[0].providerStatus, "ongoing");
   assert.equal(response.headers.get("cache-control"), "no-store");
 });
 
