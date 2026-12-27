@@ -154,6 +154,9 @@ function makeHarness({
     },
     async claimOtpFinalization(input) {
       calls.push({ method: "claimOtpFinalization", input });
+      if (input.requestId !== requestId) {
+        throw Object.assign(new Error("Withdrawal request not found"), { code: "WITHDRAWAL_NOT_FOUND" });
+      }
       if (request.status !== "pending" || request.providerStatus !== "otp") {
         throw Object.assign(new Error("OTP not pending"), { code: "WITHDRAWAL_OTP_NOT_PENDING" });
       }
