@@ -423,11 +423,11 @@ export function createWithdrawalService({ provider, withdrawalStore, getFeatureS
       return Object.freeze({ found: true, status: result.status });
     },
 
-    async validatePaystackTransferApproval({ reference, amountMinor, recipientId, source }) {
+    async validatePaystackTransferApproval({ reference, amountMinor, recipientCode, source }) {
       if (typeof withdrawalStore.getRequestByReference !== "function"
         || typeof reference !== "string" || !/^kizzpay_wd_[a-f0-9]{32}$/.test(reference)
         || !Number.isSafeInteger(amountMinor) || amountMinor <= 0
-        || !Number.isSafeInteger(recipientId) || recipientId <= 0
+        || typeof recipientCode !== "string" || !/^RCP_[A-Za-z0-9_-]{4,100}$/.test(recipientCode)
         || source !== "balance") {
         return false;
       }
@@ -436,7 +436,7 @@ export function createWithdrawalService({ provider, withdrawalStore, getFeatureS
       return request.reference === reference
         && request.transferAmountMinor === amountMinor
         && request.currency === "NGN"
-        && request.recipientId === recipientId
+        && request.recipientCode === recipientCode
         && Number.isSafeInteger(request.amountMinor)
         && Number.isSafeInteger(request.feeMinor)
         && request.amountMinor === request.feeMinor + request.transferAmountMinor;
