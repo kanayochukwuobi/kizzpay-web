@@ -278,7 +278,7 @@ export default function WithdrawPage() {
     if (amountMinor === null) return "Enter a valid amount.";
     if (withdrawalMinimumMinor === null) return "The minimum withdrawal is not configured.";
     if (amountMinor < withdrawalMinimumMinor) {
-      return \`Minimum withdrawal is \${formatNaira(withdrawalMinimumMinor)}.\`;
+      return `Minimum withdrawal is ${formatNaira(withdrawalMinimumMinor)}.`;
     }
     if (withdrawalFeeMinor === null) return "Withdrawal fee is unavailable.";
     if (amountMinor <= withdrawalFeeMinor) {
@@ -383,7 +383,7 @@ export default function WithdrawPage() {
     try {
       const result = await apiRequest<WithdrawalActionResult>(
         user,
-        \`/api/withdrawals/requests/\${actionResult.request.id}/verify\`,
+        `/api/withdrawals/requests/${actionResult.request.id}/verify`,
         { method: "POST", body: JSON.stringify({}) },
       );
       setActionResult(result);
@@ -538,7 +538,7 @@ export default function WithdrawPage() {
         {actionResult ? (
           <section className="kp-withdraw-result" aria-live="polite">
             <div className="kp-withdraw-result-heading">
-              <span className={\`kp-withdraw-status-icon kp-withdraw-status-icon--\${actionResult.status}\`}>
+              <span className={`kp-withdraw-status-icon kp-withdraw-status-icon--${actionResult.status}`}>
                 {actionResult.status === "successful" ? <CheckCircle2 size={21} /> : <Clock3 size={21} />}
               </span>
               <div>
@@ -594,7 +594,7 @@ export default function WithdrawPage() {
                   </div>
                   <div>
                     <strong>{formatNaira(item.amountMinor)}</strong>
-                    <span className={\`kp-withdraw-history-status kp-withdraw-history-status--\${item.status}\`}>
+                    <span className={`kp-withdraw-history-status kp-withdraw-history-status--${item.status}`}>
                       {statusLabel(item.status)}
                     </span>
                   </div>
