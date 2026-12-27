@@ -54,6 +54,7 @@ type AdminWithdrawal = {
 type WithdrawalPage = {
   withdrawals: AdminWithdrawal[];
   nextCursor: string | null;
+  canApproveHighValue: boolean;
 };
 
 const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
@@ -100,6 +101,7 @@ export default function AdminWithdrawalsPage() {
   const [checking, setChecking] = useState(true);
   const [isDesktop, setIsDesktop] = useState(true);
   const [withdrawals, setWithdrawals] = useState<AdminWithdrawal[]>([]);
+  const [canApproveHighValue, setCanApproveHighValue] = useState(false);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loadingRows, setLoadingRows] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -148,6 +150,7 @@ export default function AdminWithdrawalsPage() {
         return [...current, ...incoming.filter((item) => !known.has(item.id))];
       });
       setNextCursor(typeof result.nextCursor === "string" ? result.nextCursor : null);
+      setCanApproveHighValue(result.canApproveHighValue === true);
     } finally {
       if (append) setLoadingMore(false);
       else setLoadingRows(false);
@@ -253,7 +256,7 @@ export default function AdminWithdrawalsPage() {
       <main className="kp-portal-loading">
         <ShieldCheck size={25} />
         <h2>Desktop access required</h2>
-        <p>The withdrawal register contains sensitive customer and payout information and is restricted to the owner's desktop portal.</p>
+        <p>The withdrawal register contains customer and payout information and is restricted to the administration portal on desktop.</p>
         <Link href="/admin">Return to admin overview</Link>
       </main>
     );
@@ -263,7 +266,7 @@ export default function AdminWithdrawalsPage() {
     <main className="kp-portal-subpage">
       <header className="kp-portal-sub-topbar">
         <Link href="/admin"><ArrowLeft size={18} /> Admin overview</Link>
-        <span><ShieldCheck size={17} /> Owner-only · Test Mode</span>
+        <span><ShieldCheck size={17} /> Admin register · Test Mode</span>
       </header>
 
       <div className="kp-portal-sub-content">
@@ -391,7 +394,12 @@ export default function AdminWithdrawalsPage() {
                       {item.ownerApprovedAt ? <span>Owner approved: {formatDate(item.ownerApprovedAt)}</span> : null}
                     </div>
 
-                    {needsOwnerApproval ? (
+                    {needsOwnerApproval && !canApproveHighValue ? (
+                      <div style={{ padding: 13, borderRadius: 11, background: "var(--panel-soft,#f5f7fb)", color: "var(--muted,#69718a)", fontSize: 11 }}>
+                        This high-value request is held for approval by the configured owner. The amount remains reserved until it is approved.
+                      </div>
+                    ) : null}
+                    {needsOwnerApproval && canApproveHighValue ? (
                       <form
                         onSubmit={(event) => {
                           event.preventDefault();
