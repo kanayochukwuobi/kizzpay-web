@@ -56,6 +56,38 @@ function withdrawalView(id, data) {
   };
 }
 
+function adminWithdrawalView(id, data) {
+  return Object.freeze({
+    id,
+    reference: data.reference,
+    customerFullName: typeof data.customerFullName === "string" && data.customerFullName
+      ? data.customerFullName : "Profile name unavailable",
+    customerPhone: typeof data.customerPhone === "string" ? data.customerPhone : "",
+    amountMinor: data.amountMinor,
+    feeMinor: data.feeMinor,
+    transferAmountMinor: data.transferAmountMinor,
+    currency: "NGN",
+    status: data.status === "reserved" && data.ownerApprovalStatus === "pending_owner"
+      ? "awaiting_owner_approval" : data.status,
+    internalStatus: data.status,
+    providerStatus: data.providerStatus || null,
+    riskTier: data.riskTier || "standard",
+    ownerApprovalRequired: data.ownerApprovalRequired === true,
+    ownerApprovalStatus: data.ownerApprovalStatus || "not_required",
+    ownerApprovedAt: data.ownerApprovedAt || null,
+    ownerApprovedBy: data.ownerApprovedBy || null,
+    beneficiary: Object.freeze({
+      bankName: data.bankName,
+      accountName: data.accountName,
+      accountNumberLast4: data.accountNumberLast4,
+    }),
+    createdAt: data.createdAt,
+    settledAt: data.settledAt || null,
+  });
+}
+
+
+
 export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () => Date.now() }) {
   if (!db || typeof db.collection !== "function" || typeof db.runTransaction !== "function"
     || typeof serverTimestamp !== "function" || typeof now !== "function") {
@@ -142,7 +174,13 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
         || !Number.isSafeInteger(input.transferAmountMinor) || input.transferAmountMinor <= 0
         || input.amountMinor !== input.feeMinor + input.transferAmountMinor
         || !Number.isSafeInteger(input.minimumMinor) || input.minimumMinor <= input.feeMinor
-        || input.amountMinor < input.minimumMinor) {
+        || input.amountMinor < input.minimumMinor
+        || (input.customerFullName != null
+          && (typeof input.customerFullName !== "string" || input.customerFullName.trim().length > 120))
+        || (input.customerPhone != null
+          && (typeof input.customerPhone !== "string" || input.customerPhone.length > 20))
+        || (input.riskTier != null && !["standard", "elevated", "high", "critical"].includes(input.riskTier))
+        || (input.ownerApprovalRequired != null && typeof input.ownerApprovalRequired !== "boolean")) {
         throw new TypeError("The withdrawal reservation details are invalid.");
       }
       const requestId = hash(ownerUid + "\0" + input.idempotencyKey);
@@ -195,6 +233,8 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           fingerprint,
           reference,
           beneficiaryId: input.beneficiaryId,
+          customerFullName: typeof input.customerFullName === "string" ? input.customerFullName.trim() : "",
+          customerPhone: typeof input.customerPhone === "string" ? input.customerPhone.trim() : "",
           recipientCode: beneficiary.recipientCode,
           recipientId: beneficiary.recipientId,
           bankCode: beneficiary.bankCode,
@@ -206,6 +246,12 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           transferAmountMinor: input.transferAmountMinor,
           currency: "NGN",
           status: "reserved",
+          riskTier: input.riskTier || "standard",
+          ownerApprovalRequired: input.ownerApprovalRequired === true,
+          ownerApprovalStatus: input.ownerApprovalRequired === true ? "pending_owner" : "not_required",
+          ownerApprovedBy: null,
+          ownerApprovedAt: null,
+          ownerApprovalProcessingAt: null,
           providerStatus: null,
           providerTransferCode: null,
           ledgerId: null,
@@ -243,6 +289,115 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
       return Object.freeze(snapshot.docs
         .map((doc) => withdrawalView(doc.id, doc.data()))
         .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))));
+    },
+
+    async listAllRequestsForAdmin({ limit = 50, cursor = null } = {}) {
+      if (!Number.isInteger(limit) || limit < 1 || limit > 100
+        || (cursor != null && !validId(cursor))) {
+        throw new TypeError("A valid withdrawal register page is required.");
+      }
+      let query = requestCollection.orderBy("createdAt", "desc");
+      if (cursor) {
+        const cursorSnapshot = await requestCollection.doc(cursor).get();
+        if (!cursorSnapshot.exists) {
+          throw fail("The withdrawal register cursor is no longer available.", "WITHDRAWAL_CURSOR_INVALID");
+        }
+        query = query.startAfter(cursorSnapshot);
+      }
+      const snapshot = await query.limit(limit + 1).get();
+      const hasMore = snapshot.docs.length > limit;
+      const pageDocs = hasMore ? snapshot.docs.slice(0, limit) : snapshot.docs;
+      const withdrawals = pageDocs.map((document) =>
+        adminWithdrawalView(document.id, document.data()));
+      return Object.freeze({
+        withdrawals: Object.freeze(withdrawals),
+        nextCursor: hasMore && pageDocs.length ? pageDocs[pageDocs.length - 1].id : null,
+      });
+    },
+
+    async claimOwnerApproval({ requestId, operatorUid }) {
+      if (!validId(requestId) || !validOwner(operatorUid)) {
+        throw new TypeError("A valid owner approval request is required.");
+      }
+      const ref = requestCollection.doc(requestId);
+      return db.runTransaction(async (transaction) => {
+        const snapshot = await transaction.get(ref);
+        if (!snapshot.exists) throw fail("Withdrawal request was not found.", "WITHDRAWAL_NOT_FOUND");
+        const current = snapshot.data();
+        if (current.status !== "reserved" || current.ownerApprovalRequired !== true) {
+          throw fail("This withdrawal is not awaiting owner approval.", "WITHDRAWAL_OWNER_APPROVAL_NOT_REQUIRED");
+        }
+        const claimedAt = current.ownerApprovalProcessingAt;
+        const claimedAtMs = claimedAt instanceof Date ? claimedAt.getTime()
+          : typeof claimedAt?.toMillis === "function" ? claimedAt.toMillis()
+            : typeof claimedAt === "string" ? Date.parse(claimedAt) : NaN;
+        if (current.ownerApprovalStatus === "approved"
+          && Number.isFinite(claimedAtMs) && now() - claimedAtMs < 120_000) {
+          throw fail("This withdrawal approval is already being processed.", "WITHDRAWAL_OWNER_APPROVAL_IN_PROGRESS");
+        }
+        if (!["pending_owner", "approved"].includes(current.ownerApprovalStatus)) {
+          throw fail("This withdrawal is not awaiting owner approval.", "WITHDRAWAL_OWNER_APPROVAL_NOT_REQUIRED");
+        }
+        const updated = {
+          ...current,
+          id: requestId,
+          ownerApprovalStatus: "approved",
+          ownerApprovedBy: operatorUid.trim(),
+          ownerApprovedAt: current.ownerApprovedAt || new Date(now()).toISOString(),
+          ownerApprovalProcessingAt: new Date(now()),
+        };
+        transaction.update(ref, {
+          ownerApprovalStatus: "approved",
+          ownerApprovedBy: operatorUid.trim(),
+          ownerApprovedAt: updated.ownerApprovedAt,
+          ownerApprovalProcessingAt: updated.ownerApprovalProcessingAt,
+          updatedAt: serverTimestamp(),
+        });
+        return Object.freeze(updated);
+      });
+    },
+
+    async completeOwnerApproval({ requestId, operatorUid }) {
+      if (!validId(requestId) || !validOwner(operatorUid)) {
+        throw new TypeError("A valid owner approval completion is required.");
+      }
+      const ref = requestCollection.doc(requestId);
+      return db.runTransaction(async (transaction) => {
+        const snapshot = await transaction.get(ref);
+        if (!snapshot.exists) throw fail("Withdrawal request was not found.", "WITHDRAWAL_NOT_FOUND");
+        const current = snapshot.data();
+        if (current.ownerApprovalStatus !== "approved" || current.ownerApprovedBy !== operatorUid.trim()) {
+          throw fail("Owner approval state changed. Refresh the withdrawal register.", "WITHDRAWAL_OWNER_APPROVAL_STATE_CHANGED");
+        }
+        transaction.update(ref, {
+          ownerApprovalProcessingAt: null,
+          ownerApprovalCompletedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        return Object.freeze({ status: "approved" });
+      });
+    },
+
+    async releaseOwnerApproval({ requestId, operatorUid }) {
+      if (!validId(requestId) || !validOwner(operatorUid)) {
+        throw new TypeError("A valid owner approval release is required.");
+      }
+      const ref = requestCollection.doc(requestId);
+      return db.runTransaction(async (transaction) => {
+        const snapshot = await transaction.get(ref);
+        if (!snapshot.exists) return Object.freeze({ released: false });
+        const current = snapshot.data();
+        if (current.ownerApprovalStatus !== "approved" || current.ownerApprovedBy !== operatorUid.trim()
+          || current.status !== "reserved") return Object.freeze({ released: false });
+        transaction.update(ref, {
+          ownerApprovalStatus: "pending_owner",
+          ownerApprovedBy: null,
+          ownerApprovedAt: null,
+          ownerApprovalProcessingAt: null,
+          updatedAt: serverTimestamp(),
+        });
+        return Object.freeze({ released: true });
+      });
     },
 
     async listOtpPendingRequests(limit = 50) {
