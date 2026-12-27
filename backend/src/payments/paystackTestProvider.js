@@ -71,6 +71,154 @@ export function createPaystackTestProvider({ secretKey, callbackUrl, fetchImpl =
   return Object.freeze({
     name: "paystack_test",
 
+    async listBanks() {
+      const data = await request("/bank?currency=NGN");
+      if (!Array.isArray(data)) throw providerError("PAYMENT_PROVIDER_RESPONSE_INVALID");
+      return Object.freeze(data
+        .filter((bank) => bank && bank.active === true
+          && typeof bank.code === "string" && /^[A-Za-z0-9_-]{1,16}$/.test(bank.code)
+          && typeof bank.name === "string" && bank.name.trim().length > 0)
+        .map((bank) => Object.freeze({
+          code: bank.code,
+          name: bank.name.trim().slice(0, 100),
+          longName: typeof bank.longname === "string" ? bank.longname.trim().slice(0, 120) : bank.name.trim().slice(0, 100),
+        })));
+    },
+
+    async resolveBankAccount({ accountNumber, bankCode }) {
+      if (typeof accountNumber !== "string" || !/^\\d{10}$/.test(accountNumber)
+        || typeof bankCode !== "string" || !/^[A-Za-z0-9_-]{1,16}$/.test(bankCode)) {
+        throw new TypeError("A valid ten-digit account number and bank code are required.");
+      }
+      const query = new URLSearchParams({ account_number: accountNumber, bank_code: bankCode });
+      const data = await request("/bank/resolve?" + query.toString());
+      if (data.account_number !== accountNumber
+        || typeof data.account_name !== "string" || data.account_name.trim().length < 2
+        || data.account_name.trim().length > 120) {
+        throw providerError("PAYMENT_PROVIDER_RESPONSE_INVALID");
+      }
+      return Object.freeze({
+        accountNumber,
+        accountName: data.account_name.trim(),
+      });
+    },
+
+    async createTransferRecipient({ accountNumber, bankCode, accountName, bankName }) {
+      if (typeof accountNumber !== "string" || !/^\\d{10}$/.test(accountNumber)
+        || typeof bankCode !== "string" || !/^[A-Za-z0-9_-]{1,16}$/.test(bankCode)
+        || typeof accountName !== "string" || accountName.trim().length < 2
+        || accountName.trim().length > 120
+        || typeof bankName !== "string" || bankName.trim().length < 2 || bankName.trim().length > 100) {
+        throw new TypeError("Verified Nigerian bank account details are required.");
+      }
+      const data = await request("/transferrecipient", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "nuban",
+          name: accountName.trim(),
+          account_number: accountNumber,
+          bank_code: bankCode,
+          currency: "NGN",
+        }),
+      });
+      const details = data.details && typeof data.details === "object" ? data.details : {};
+      if (data.domain !== "test"
+        || data.type !== "nuban" || data.currency !== "NGN"
+        || typeof data.recipient_code !== "string" || !/^RCP_[A-Za-z0-9_-]{4,100}$/.test(data.recipient_code)
+        || (typeof details.account_number === "string" && details.account_number !== accountNumber)
+        || (typeof details.bank_code === "string" && details.bank_code !== bankCode)
+        || (typeof data.name === "string" && data.name.trim().toLowerCase() !== accountName.trim().toLowerCase())) {
+        throw providerError("PAYMENT_PROVIDER_RESPONSE_INVALID");
+      }
+      return Object.freeze({
+        recipientCode: data.recipient_code,
+        accountName: accountName.trim(),
+        bankCode,
+        bankName: typeof details.bank_name === "string" && details.bank_name.trim()
+          ? details.bank_name.trim().slice(0, 100) : bankName.trim(),
+        accountNumberLast4: accountNumber.slice(-4),
+        domain: data.domain,
+      });
+    },
+
+    async initiateTransfer({ reference, amountMinor, recipientCode }) {
+      if (typeof reference !== "string" || !/^kizzpay_wd_[a-f0-9]{32}$/.test(reference)) {
+        throw new TypeError("A valid KizzPay withdrawal reference is required.");
+      }
+      if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0 || amountMinor > 2_000_000_000) {
+        throw new TypeError("A positive NGN transfer amount is required.");
+      }
+      if (typeof recipientCode !== "string" || !/^RCP_[A-Za-z0-9_-]{4,100}$/.test(recipientCode)) {
+        throw new TypeError("A valid saved transfer recipient is required.");
+      }
+      const data = await request("/transfer", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          source: "balance",
+          amount: amountMinor,
+          reference,
+          recipient: recipientCode,
+          reason: "KizzPay Test Mode withdrawal",
+        }),
+      });
+      const status = typeof data.status === "string" ? data.status.toLowerCase() : "";
+      if (data.domain !== "test" || data.reference !== reference
+        || data.amount !== amountMinor || data.currency !== "NGN"
+        || !["success", "pending", "otp", "failed", "reversed"].includes(status)) {
+        throw providerError("PAYMENT_PROVIDER_RESPONSE_INVALID");
+      }
+      return Object.freeze({
+        reference,
+        amountMinor,
+        currency: "NGN",
+        status,
+        transferCode: typeof data.transfer_code === "string"
+          && /^TRF_[A-Za-z0-9_-]{4,100}$/.test(data.transfer_code) ? data.transfer_code : null,
+        domain: data.domain,
+      });
+    },
+
+    async verifyTransfer({ reference, expectedAmountMinor, expectedRecipientCode }) {
+      if (typeof reference !== "string" || !/^kizzpay_wd_[a-f0-9]{32}$/.test(reference)) {
+        throw new TypeError("A valid KizzPay withdrawal reference is required.");
+      }
+      if (!Number.isSafeInteger(expectedAmountMinor) || expectedAmountMinor <= 0
+        || (expectedRecipientCode !== undefined
+          && (typeof expectedRecipientCode !== "string" || !/^RCP_[A-Za-z0-9_-]{4,100}$/.test(expectedRecipientCode)))) {
+        throw new TypeError("Valid expected transfer details are required.");
+      }
+      const data = await request("/transfer/verify/" + encodeURIComponent(reference));
+      const status = typeof data.status === "string" ? data.status.toLowerCase() : "unknown";
+      const recipient = data.recipient && typeof data.recipient === "object" ? data.recipient : null;
+      const recipientMismatch = expectedRecipientCode
+        && typeof recipient?.recipient_code === "string"
+        && recipient.recipient_code !== expectedRecipientCode;
+      const reason = data.domain !== "test" ? "wrong_provider_environment"
+        : data.reference !== reference ? "reference_mismatch"
+          : data.amount !== expectedAmountMinor ? "amount_mismatch"
+            : data.currency !== "NGN" ? "currency_mismatch"
+              : recipientMismatch ? "recipient_mismatch" : null;
+      const normalizedStatus = reason !== null ? "pending"
+        : status === "success" ? "successful"
+          : status === "failed" ? "failed"
+            : status === "reversed" ? "reversed"
+              : "pending";
+      return Object.freeze({
+        verified: normalizedStatus === "successful",
+        status: normalizedStatus,
+        providerStatus: status,
+        reason,
+        reference: typeof data.reference === "string" ? data.reference : null,
+        amountMinor: Number.isSafeInteger(data.amount) ? data.amount : null,
+        currency: typeof data.currency === "string" ? data.currency : null,
+        transferCode: typeof data.transfer_code === "string"
+          && /^TRF_[A-Za-z0-9_-]{4,100}$/.test(data.transfer_code) ? data.transfer_code : null,
+        domain: typeof data.domain === "string" ? data.domain : null,
+      });
+    },
+
     async initialize({ reference, amountMinor, currency, customerUid, customerEmail }) {
       if (typeof reference !== "string" || !/^kizzpay_[a-f0-9]{32}$/.test(reference)) {
         throw new TypeError("A valid KizzPay payment reference is required.");
