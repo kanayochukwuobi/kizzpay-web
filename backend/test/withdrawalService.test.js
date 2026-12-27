@@ -480,7 +480,6 @@ test("automatic approval accepts an exact reserved withdrawal reference, amount 
     reference,
     amountMinor: request.transferAmountMinor,
     recipientId: request.recipientId,
-    currency: "NGN",
     source: "balance",
   });
   assert.equal(approved, true);
@@ -493,14 +492,12 @@ test("automatic approval rejects an altered amount, recipient, or unresolved req
     reference,
     amountMinor: request.transferAmountMinor + 1,
     recipientId: request.recipientId,
-    currency: "NGN",
     source: "balance",
   }), false);
   assert.equal(await service.validatePaystackTransferApproval({
     reference,
     amountMinor: request.transferAmountMinor,
     recipientId: 98765432,
-    currency: "NGN",
     source: "balance",
   }), false);
   request.status = "pending";
