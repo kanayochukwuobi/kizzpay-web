@@ -168,6 +168,9 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci --prefix frontend
 
+      - name: Run frontend funding state regression tests
+        run: node --test frontend/test/fundingAttemptState.test.mjs
+
       - name: Build frontend
         run: npm run build --prefix frontend
 
