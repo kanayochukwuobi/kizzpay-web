@@ -30,13 +30,13 @@ export function createPaystackTransferApprovalCallbackRouter({ withdrawalService
     const payload = body.data && typeof body.data === "object" ? body.data : body;
     const reference = payload.reference;
     const amountMinor = Number(payload.amount);
-    const recipientCode = payload.recipient;
+    const recipientId = Number(payload.recipient);
     const currency = payload.currency || "NGN";
     const source = payload.source;
 
     if (typeof reference !== "string" || !REFERENCE_PATTERN.test(reference)
       || !Number.isSafeInteger(amountMinor) || amountMinor <= 0
-      || typeof recipientCode !== "string" || recipientCode.length < 1 || recipientCode.length > 128
+      || !Number.isSafeInteger(recipientId) || recipientId <= 0
       || currency !== "NGN" || source !== "balance"
       || (payload.domain !== undefined && payload.domain !== "test")) {
       return res.status(400).json({});
@@ -44,7 +44,7 @@ export function createPaystackTransferApprovalCallbackRouter({ withdrawalService
 
     try {
       const approved = await withdrawalService.validatePaystackTransferApproval({
-        reference, amountMinor, recipientCode, currency, source,
+        reference, amountMinor, recipientId, currency, source,
       });
       return res.status(approved === true ? 200 : 400).json({});
     } catch {
