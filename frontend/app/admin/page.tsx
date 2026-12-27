@@ -20,7 +20,7 @@ type Overview = { services: number; activeServices: number; promotions: number; 
 const modules = [
   { href: "/admin/feature-controls", title: "Feature controls", description: "Manage platform access, withdrawal availability and the customer withdrawal fee.", icon: LockKeyhole, tag: "Available" },
   { href: "/admin/paystack-transfers", title: "Paystack transfer approvals", description: "Review transfers that still require Paystack business-owner OTP approval.", icon: Banknote, tag: "Super admin" },
-  { href: "/admin/withdrawals", title: "Withdrawal register", description: "Review every withdrawal, customer details, transfer outcomes and high-value owner approvals.", icon: ClipboardList, tag: "Super admin" },
+  { href: "/admin/withdrawals", title: "Withdrawal register", description: "Review customer withdrawal requests, destinations, transfer outcomes and high-value holds.", icon: ClipboardList, tag: "Available" },
   { href: "/admin/services", title: "Service catalogue", description: "Add, organise and control the services customers see.", icon: Package, tag: "Available" },
   { href: "/admin/promotions", title: "Promotion banners", description: "Create campaigns and manage the dashboard carousel.", icon: Megaphone, tag: "Available" },
   { href: "/admin/airtime-networks", title: "Airtime networks", description: "Manage network names, logos, order and customer availability.", icon: RadioTower, tag: "Available" },
@@ -136,7 +136,7 @@ export default function AdminDashboardPage() {
         <Link href="/admin/electricity" className="kp-portal-nav-item"><Zap size={18} /> Electricity</Link>
         {superAdminAccess && <Link href="/admin/security" className="kp-portal-nav-item"><ShieldAlert size={18} /> Security activity</Link>}
         {superAdminAccess && <Link href="/admin/paystack-transfers" className="kp-portal-nav-item"><Banknote size={18} /> Paystack approvals</Link>}
-        {superAdminAccess && <Link href="/admin/withdrawals" className="kp-portal-nav-item"><ClipboardList size={18} /> Withdrawals</Link>}
+        <Link href="/admin/withdrawals" className="kp-portal-nav-item"><ClipboardList size={18} /> Withdrawals</Link>
         <div className="kp-portal-nav-label">PLATFORM</div>
         <span className="kp-portal-nav-item muted"><Users size={18} /> Users <small>SOON</small></span>
         <span className="kp-portal-nav-item muted"><WalletCards size={18} /> Transactions <small>SOON</small></span>
@@ -167,7 +167,7 @@ export default function AdminDashboardPage() {
 
           <div className="kp-portal-section-heading"><div><h2>Administration modules</h2><p>Choose an area to manage.</p></div><span><ShieldCheck size={15} /> Restricted access</span></div>
           <div className="kp-portal-module-grid">
-            {modules.filter((module) => !["/admin/security", "/admin/feature-controls", "/admin/paystack-transfers", "/admin/withdrawals"].includes(module.href) || superAdminAccess).map((module) => {
+            {modules.filter((module) => !["/admin/security", "/admin/feature-controls", "/admin/paystack-transfers"].includes(module.href) || superAdminAccess).map((module) => {
               const Icon = module.icon;
               const content = <><span className="kp-portal-module-icon"><Icon size={21} /></span><span className="kp-portal-module-tag">{module.tag}</span><h3>{module.title}</h3><p>{module.description}</p><span className="kp-portal-module-link">{module.disabled ? "In development" : "Open module"} <ChevronRight size={16} /></span></>;
               return module.disabled
