@@ -1,0 +1,402 @@
+import { createHash, randomUUID } from "node:crypto";
+import { createLedgerTransaction } from "../wallet/ledgerModel.js";
+import { buildWalletBalanceDocumentId, buildWalletBalanceMigrationDocumentId } from "../wallet/walletBalanceIds.js";
+import { buildLedgerDocumentId } from "../wallet/firestoreLedgerStore.js";
+
+const hash = (value) => createHash("sha256").update(value).digest("hex");
+const validOwner = (value) => typeof value === "string" && value.trim().length > 0 && value.length <= 128;
+const validId = (value) => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+const validTransferCode = (value) => typeof value === "string" && /^TRF_[A-Za-z0-9_-]{4,100}$/.test(value);
+
+function fail(message, code) {
+  const error = new Error(message);
+  error.code = code;
+  return error;
+}
+
+function balanceParts(data, ownerUid) {
+  const reservedMinor = data.reservedMinor === undefined ? 0 : data.reservedMinor;
+  if (data.ownerUid !== ownerUid || data.walletType !== "spend" || data.currency !== "NGN"
+    || !Number.isSafeInteger(data.balanceMinor) || data.balanceMinor < 0
+    || !Number.isSafeInteger(reservedMinor) || reservedMinor < 0 || reservedMinor > data.balanceMinor) {
+    throw fail("The stored Spend Wallet balance is invalid.", "WALLET_BALANCE_SUMMARY_INVALID");
+  }
+  return { balanceMinor: data.balanceMinor, reservedMinor };
+}
+
+function beneficiaryView(id, data) {
+  return {
+    id,
+    bankCode: data.bankCode,
+    bankName: data.bankName,
+    accountName: data.accountName,
+    accountNumberLast4: data.accountNumberLast4,
+    currency: "NGN",
+    createdAt: data.createdAt,
+  };
+}
+
+function withdrawalView(id, data) {
+  return {
+    id,
+    reference: data.reference,
+    amountMinor: data.amountMinor,
+    feeMinor: data.feeMinor,
+    transferAmountMinor: data.transferAmountMinor,
+    currency: "NGN",
+    status: data.status,
+    providerStatus: data.providerStatus || null,
+    beneficiary: {
+      bankName: data.bankName,
+      accountName: data.accountName,
+      accountNumberLast4: data.accountNumberLast4,
+    },
+    createdAt: data.createdAt,
+    settledAt: data.settledAt || null,
+  };
+}
+
+export function createFirestoreWithdrawalStore({ db, serverTimestamp }) {
+  if (!db || typeof db.collection !== "function" || typeof db.runTransaction !== "function"
+    || typeof serverTimestamp !== "function") {
+    throw new TypeError("A valid Firestore database and timestamp factory are required.");
+  }
+
+  const beneficiaryCollection = db.collection("withdrawalBeneficiaries");
+  const requestCollection = db.collection("withdrawalRequests");
+
+  return Object.freeze({
+    async saveBeneficiary(input) {
+      if (!validOwner(input?.ownerUid)
+        || typeof input.recipientCode !== "string" || !/^RCP_[A-Za-z0-9_-]{4,100}$/.test(input.recipientCode)
+        || typeof input.bankCode !== "string" || !/^[A-Za-z0-9_-]{1,16}$/.test(input.bankCode)
+        || typeof input.bankName !== "string" || input.bankName.trim().length < 2 || input.bankName.trim().length > 100
+        || typeof input.accountName !== "string" || input.accountName.trim().length < 2 || input.accountName.trim().length > 120
+        || typeof input.accountNumberLast4 !== "string" || !/^\d{4}$/.test(input.accountNumberLast4)) {
+        throw new TypeError("Verified beneficiary details are invalid.");
+      }
+      const ownerUid = input.ownerUid.trim();
+      const id = hash(ownerUid + "\0" + input.recipientCode);
+      const ref = beneficiaryCollection.doc(id);
+      const record = {
+        ownerUid,
+        recipientCode: input.recipientCode,
+        bankCode: input.bankCode,
+        bankName: input.bankName.trim(),
+        accountName: input.accountName.trim(),
+        accountNumberLast4: input.accountNumberLast4,
+        currency: "NGN",
+        status: "active",
+        createdAt: new Date().toISOString(),
+        updatedAt: serverTimestamp(),
+      };
+      const saved = await db.runTransaction(async (transaction) => {
+        const snapshot = await transaction.get(ref);
+        if (snapshot.exists) {
+          const old = snapshot.data();
+          if (old.ownerUid !== ownerUid || old.recipientCode !== record.recipientCode
+            || old.bankCode !== record.bankCode || old.accountNumberLast4 !== record.accountNumberLast4) {
+            throw fail("The beneficiary could not be saved.", "WITHDRAWAL_BENEFICIARY_CONFLICT");
+          }
+          return old;
+        }
+        transaction.create(ref, record);
+        return record;
+      });
+      return Object.freeze(beneficiaryView(id, saved));
+    },
+
+    async listBeneficiaries(ownerUid, limit = 50) {
+      if (!validOwner(ownerUid) || !Number.isInteger(limit) || limit < 1 || limit > 100) {
+        throw new TypeError("A valid beneficiary owner and page size are required.");
+      }
+      const snapshot = await beneficiaryCollection.where("ownerUid", "==", ownerUid.trim()).limit(limit).get();
+      return Object.freeze(snapshot.docs
+        .map((doc) => beneficiaryView(doc.id, doc.data()))
+        .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))));
+    },
+
+    async getBeneficiary(ownerUid, beneficiaryId) {
+      if (!validOwner(ownerUid) || !validId(beneficiaryId)) throw new TypeError("A valid beneficiary is required.");
+      const snapshot = await beneficiaryCollection.doc(beneficiaryId).get();
+      if (!snapshot.exists || snapshot.data()?.ownerUid !== ownerUid.trim()
+        || snapshot.data()?.status !== "active") return null;
+      return Object.freeze({ id: snapshot.id, ...snapshot.data() });
+    },
+
+    async reserve(input) {
+      const ownerUid = input?.ownerUid?.trim();
+      if (!validOwner(input?.ownerUid)
+        || typeof input.idempotencyKey !== "string" || !/^[A-Za-z0-9_-]{20,128}$/.test(input.idempotencyKey)
+        || !validId(input.beneficiaryId)
+        || !Number.isSafeInteger(input.amountMinor) || input.amountMinor <= 0
+        || !Number.isSafeInteger(input.feeMinor) || input.feeMinor < 0
+        || !Number.isSafeInteger(input.transferAmountMinor) || input.transferAmountMinor <= 0
+        || input.amountMinor !== input.feeMinor + input.transferAmountMinor
+        || !Number.isSafeInteger(input.minimumMinor) || input.minimumMinor <= input.feeMinor
+        || input.amountMinor < input.minimumMinor) {
+        throw new TypeError("The withdrawal reservation details are invalid.");
+      }
+      const requestId = hash(ownerUid + "\0" + input.idempotencyKey);
+      const requestRef = requestCollection.doc(requestId);
+      const beneficiaryRef = beneficiaryCollection.doc(input.beneficiaryId);
+      const balanceRef = db.collection("walletAccounts")
+        .doc(buildWalletBalanceDocumentId(ownerUid, "spend", "NGN"));
+      const migrationRef = db.collection("walletBalanceMigrations")
+        .doc(buildWalletBalanceMigrationDocumentId(ownerUid));
+      const fingerprint = hash(JSON.stringify([
+        ownerUid, input.amountMinor, input.feeMinor, input.transferAmountMinor,
+        input.minimumMinor, input.beneficiaryId,
+      ]));
+      const reference = "kizzpay_wd_" + randomUUID().replaceAll("-", "");
+
+      return db.runTransaction(async (transaction) => {
+        const existingSnapshot = await transaction.get(requestRef);
+        if (existingSnapshot.exists) {
+          const existing = existingSnapshot.data();
+          if (existing.ownerUid !== ownerUid || existing.fingerprint !== fingerprint) {
+            throw fail("This request key has already been used for a different withdrawal.", "IDEMPOTENCY_KEY_REUSED");
+          }
+          return Object.freeze({ created: false, request: Object.freeze({ id: requestId, ...existing }) });
+        }
+        const [beneficiarySnapshot, migrationSnapshot, balanceSnapshot] = await Promise.all([
+          transaction.get(beneficiaryRef),
+          transaction.get(migrationRef),
+          transaction.get(balanceRef),
+        ]);
+        if (!beneficiarySnapshot.exists || beneficiarySnapshot.data()?.ownerUid !== ownerUid
+          || beneficiarySnapshot.data()?.status !== "active") {
+          throw fail("The selected bank account was not found.", "WITHDRAWAL_BENEFICIARY_NOT_FOUND");
+        }
+        if (!migrationSnapshot.exists || migrationSnapshot.data()?.status !== "complete"
+          || migrationSnapshot.data()?.version !== 1 || !balanceSnapshot.exists) {
+          throw fail("Wallet balances are not ready for a withdrawal.", "WALLET_BALANCE_MIGRATION_REQUIRED");
+        }
+        const wallet = balanceParts(balanceSnapshot.data(), ownerUid);
+        const availableMinor = wallet.balanceMinor - wallet.reservedMinor;
+        if (input.amountMinor > availableMinor) {
+          throw fail("The withdrawal amount exceeds your available Spend Wallet balance.", "WALLET_INSUFFICIENT_FUNDS");
+        }
+        const nextReservedMinor = wallet.reservedMinor + input.amountMinor;
+        if (!Number.isSafeInteger(nextReservedMinor) || nextReservedMinor > wallet.balanceMinor) {
+          throw fail("The withdrawal amount exceeds your available Spend Wallet balance.", "WALLET_INSUFFICIENT_FUNDS");
+        }
+        const beneficiary = beneficiarySnapshot.data();
+        const request = {
+          ownerUid,
+          fingerprint,
+          reference,
+          beneficiaryId: input.beneficiaryId,
+          recipientCode: beneficiary.recipientCode,
+          bankCode: beneficiary.bankCode,
+          bankName: beneficiary.bankName,
+          accountName: beneficiary.accountName,
+          accountNumberLast4: beneficiary.accountNumberLast4,
+          amountMinor: input.amountMinor,
+          feeMinor: input.feeMinor,
+          transferAmountMinor: input.transferAmountMinor,
+          currency: "NGN",
+          status: "reserved",
+          providerStatus: null,
+          providerTransferCode: null,
+          ledgerId: null,
+          createdAt: new Date().toISOString(),
+          updatedAt: serverTimestamp(),
+          settledAt: null,
+        };
+        transaction.update(balanceRef, { reservedMinor: nextReservedMinor, updatedAt: serverTimestamp() });
+        transaction.create(requestRef, request);
+        return Object.freeze({ created: true, request: Object.freeze({ id: requestId, ...request }) });
+      });
+    },
+
+    async getRequest(ownerUid, requestId) {
+      if (!validOwner(ownerUid) || !validId(requestId)) throw new TypeError("A valid withdrawal request is required.");
+      const snapshot = await requestCollection.doc(requestId).get();
+      if (!snapshot.exists || snapshot.data()?.ownerUid !== ownerUid.trim()) return null;
+      return Object.freeze({ id: snapshot.id, ...snapshot.data() });
+    },
+
+    async listRequests(ownerUid, limit = 50) {
+      if (!validOwner(ownerUid) || !Number.isInteger(limit) || limit < 1 || limit > 100) {
+        throw new TypeError("A valid withdrawal owner and page size are required.");
+      }
+      const snapshot = await requestCollection.where("ownerUid", "==", ownerUid.trim()).limit(limit).get();
+      return Object.freeze(snapshot.docs
+        .map((doc) => withdrawalView(doc.id, doc.data()))
+        .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))));
+    },
+
+    async markPending({ ownerUid, requestId, providerStatus, transferCode }) {
+      if (!validOwner(ownerUid) || !validId(requestId)) throw new TypeError("A valid withdrawal request is required.");
+      const ref = requestCollection.doc(requestId);
+      return db.runTransaction(async (transaction) => {
+        const snapshot = await transaction.get(ref);
+        if (!snapshot.exists || snapshot.data()?.ownerUid !== ownerUid.trim()) {
+          throw fail("Withdrawal request was not found.", "WITHDRAWAL_NOT_FOUND");
+        }
+        const current = snapshot.data();
+        if (current.status === "successful" || ["failed", "reversed"].includes(current.status)) {
+          return Object.freeze({ status: current.status });
+        }
+        const safeStatus = ["pending", "otp", "success", "unknown"].includes(providerStatus)
+          ? providerStatus : "unknown";
+        transaction.update(ref, {
+          status: "pending",
+          providerStatus: safeStatus,
+          ...(validTransferCode(transferCode) ? { providerTransferCode: transferCode } : {}),
+          updatedAt: serverTimestamp(),
+        });
+        return Object.freeze({ status: "pending" });
+      });
+    },
+
+    async settleSuccess({
+      ownerUid, requestId, providerVerified, providerDomain, verifiedReference,
+      verifiedAmountMinor, verifiedCurrency, verifiedRecipientCode, transferCode,
+    }) {
+      if (!validOwner(ownerUid) || !validId(requestId) || providerVerified !== true
+        || providerDomain !== "test" || typeof verifiedReference !== "string"
+        || (transferCode != null && !validTransferCode(transferCode))) {
+        throw fail("A verified Paystack Test Mode transfer is required.", "WITHDRAWAL_PROVIDER_VERIFICATION_REQUIRED");
+      }
+      const normalizedOwner = ownerUid.trim();
+      const requestRef = requestCollection.doc(requestId);
+      const requestBefore = await requestRef.get();
+      if (!requestBefore.exists || requestBefore.data()?.ownerUid !== normalizedOwner) {
+        throw fail("Withdrawal request was not found.", "WITHDRAWAL_NOT_FOUND");
+      }
+      const initial = requestBefore.data();
+      if (verifiedReference !== initial.reference || verifiedAmountMinor !== initial.transferAmountMinor
+        || verifiedCurrency !== "NGN" || verifiedRecipientCode !== initial.recipientCode) {
+        throw fail("The provider transfer does not match this withdrawal.", "WITHDRAWAL_PROVIDER_MISMATCH");
+      }
+      const idempotencyKey = "withdrawal:" + requestId;
+      const ledgerId = buildLedgerDocumentId(normalizedOwner, idempotencyKey);
+      const ledgerRef = db.collection("walletLedger").doc(ledgerId);
+      const balanceRef = db.collection("walletAccounts")
+        .doc(buildWalletBalanceDocumentId(normalizedOwner, "spend", "NGN"));
+      const migrationRef = db.collection("walletBalanceMigrations")
+        .doc(buildWalletBalanceMigrationDocumentId(normalizedOwner));
+      const entries = [
+        {
+          accountKind: "wallet", accountId: "spend_NGN", ownerUid: normalizedOwner,
+          walletType: "spend", currency: "NGN", direction: "debit", amountMinor: initial.amountMinor,
+        },
+        {
+          accountKind: "system", systemAccount: "withdrawal_clearing",
+          currency: "NGN", direction: "credit", amountMinor: initial.transferAmountMinor,
+        },
+        ...(initial.feeMinor > 0 ? [{
+          accountKind: "system", systemAccount: "withdrawal_fee_revenue",
+          currency: "NGN", direction: "credit", amountMinor: initial.feeMinor,
+        }] : []),
+      ];
+      const ledgerRecord = createLedgerTransaction({
+        ownerUid: normalizedOwner, transactionType: "wallet_withdrawal", idempotencyKey,
+        currency: "NGN", createdAt: initial.createdAt, entries,
+      });
+      const fingerprint = hash(JSON.stringify(ledgerRecord));
+
+      return db.runTransaction(async (transaction) => {
+        const [requestSnapshot, ledgerSnapshot, migrationSnapshot, balanceSnapshot] = await Promise.all([
+          transaction.get(requestRef),
+          transaction.get(ledgerRef),
+          transaction.get(migrationRef),
+          transaction.get(balanceRef),
+        ]);
+        if (!requestSnapshot.exists || requestSnapshot.data()?.ownerUid !== normalizedOwner) {
+          throw fail("Withdrawal request was not found.", "WITHDRAWAL_NOT_FOUND");
+        }
+        const current = requestSnapshot.data();
+        if (current.reference !== verifiedReference || current.amountMinor !== initial.amountMinor
+          || current.feeMinor !== initial.feeMinor || current.transferAmountMinor !== initial.transferAmountMinor
+          || current.recipientCode !== initial.recipientCode) {
+          throw fail("The withdrawal changed during provider verification.", "WITHDRAWAL_PROVIDER_MISMATCH");
+        }
+        if (current.status === "successful") {
+          if (!ledgerSnapshot.exists || ledgerSnapshot.data()?.fingerprint !== fingerprint
+            || current.ledgerId !== ledgerId) {
+            throw fail("The withdrawal ledger is inconsistent.", "WITHDRAWAL_LEDGER_CONFLICT");
+          }
+          return Object.freeze({ status: "already_settled", request: withdrawalView(requestId, current), ledgerId });
+        }
+        if (!["reserved", "pending"].includes(current.status)) {
+          throw fail("This withdrawal cannot be settled from its current state.", "WITHDRAWAL_STATE_CONFLICT");
+        }
+        if (!migrationSnapshot.exists || migrationSnapshot.data()?.status !== "complete"
+          || migrationSnapshot.data()?.version !== 1 || !balanceSnapshot.exists || ledgerSnapshot.exists) {
+          throw fail("Wallet settlement records are unavailable or inconsistent.", "WITHDRAWAL_LEDGER_CONFLICT");
+        }
+        const wallet = balanceParts(balanceSnapshot.data(), normalizedOwner);
+        if (wallet.reservedMinor < current.amountMinor || wallet.balanceMinor < current.amountMinor) {
+          throw fail("The withdrawal reservation is inconsistent.", "WITHDRAWAL_RESERVATION_CONFLICT");
+        }
+        const nextBalanceMinor = wallet.balanceMinor - current.amountMinor;
+        const nextReservedMinor = wallet.reservedMinor - current.amountMinor;
+        transaction.create(ledgerRef, {
+          ownerUid: normalizedOwner, idempotencyKey, fingerprint,
+          transaction: ledgerRecord, postedAt: serverTimestamp(),
+        });
+        transaction.update(balanceRef, {
+          balanceMinor: nextBalanceMinor, reservedMinor: nextReservedMinor, updatedAt: serverTimestamp(),
+        });
+        transaction.update(requestRef, {
+          status: "successful", providerStatus: "success",
+          providerTransferCode: validTransferCode(transferCode) ? transferCode : current.providerTransferCode || null,
+          ledgerId, settledAt: serverTimestamp(), updatedAt: serverTimestamp(),
+        });
+        return Object.freeze({
+          status: "settled",
+          request: withdrawalView(requestId, {
+            ...current, status: "successful", providerStatus: "success", ledgerId,
+          }),
+          ledgerId,
+        });
+      });
+    },
+
+    async releaseReservation({ ownerUid, requestId, providerStatus = "failed" }) {
+      if (!validOwner(ownerUid) || !validId(requestId) || !["failed", "reversed"].includes(providerStatus)) {
+        throw new TypeError("A valid failed withdrawal state is required.");
+      }
+      const normalizedOwner = ownerUid.trim();
+      const requestRef = requestCollection.doc(requestId);
+      const balanceRef = db.collection("walletAccounts")
+        .doc(buildWalletBalanceDocumentId(normalizedOwner, "spend", "NGN"));
+      return db.runTransaction(async (transaction) => {
+        const [requestSnapshot, balanceSnapshot] = await Promise.all([
+          transaction.get(requestRef), transaction.get(balanceRef),
+        ]);
+        if (!requestSnapshot.exists || requestSnapshot.data()?.ownerUid !== normalizedOwner) {
+          throw fail("Withdrawal request was not found.", "WITHDRAWAL_NOT_FOUND");
+        }
+        const current = requestSnapshot.data();
+        if (["failed", "reversed"].includes(current.status)) {
+          return Object.freeze({ status: current.status, request: withdrawalView(requestId, current) });
+        }
+        if (current.status === "successful") {
+          throw fail("A completed transfer needs a separately verified reversal process.", "WITHDRAWAL_REVERSAL_REVIEW_REQUIRED");
+        }
+        if (!["reserved", "pending"].includes(current.status) || !balanceSnapshot.exists) {
+          throw fail("The withdrawal reservation cannot be released.", "WITHDRAWAL_RESERVATION_CONFLICT");
+        }
+        const wallet = balanceParts(balanceSnapshot.data(), normalizedOwner);
+        if (wallet.reservedMinor < current.amountMinor) {
+          throw fail("The withdrawal reservation is inconsistent.", "WITHDRAWAL_RESERVATION_CONFLICT");
+        }
+        const updated = {
+          status: providerStatus, providerStatus, updatedAt: serverTimestamp(),
+        };
+        transaction.update(balanceRef, {
+          reservedMinor: wallet.reservedMinor - current.amountMinor, updatedAt: serverTimestamp(),
+        });
+        transaction.update(requestRef, updated);
+        return Object.freeze({
+          status: providerStatus,
+          request: withdrawalView(requestId, { ...current, ...updated }),
+        });
+      });
+    },
+  });
+}
