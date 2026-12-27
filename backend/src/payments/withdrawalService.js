@@ -179,7 +179,7 @@ export function createWithdrawalService({ provider, withdrawalStore, getFeatureS
       });
 
       if (initiated.status === "success") {
-        return verifyAndSettle(ownerUid, request);
+        return await verifyAndSettle(ownerUid, request);
       }
       if (initiated.status === "failed" || initiated.status === "reversed") {
         const released = await withdrawalStore.releaseReservation({
