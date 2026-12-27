@@ -197,7 +197,10 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
         try {
           refundCheck = await provider.listRefundsForTransaction({
             transactionId: result.transactionId,
-            expectedAmountMinor: payment.amountMinor,
+            // Compare a refund with the amount Paystack actually charged,
+            // which can include a customer-paid processing fee.
+            expectedAmountMinor: Number.isSafeInteger(result.amountMinor)
+              ? result.amountMinor : payment.amountMinor,
             expectedCurrency: payment.currency,
           });
         } catch {

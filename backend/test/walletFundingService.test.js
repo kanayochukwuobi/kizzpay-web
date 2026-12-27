@@ -331,6 +331,31 @@ test("wallet funding records amount mismatch diagnostics but never credits", asy
   assert.equal(ledgerCalls.length, 0);
 });
 
+test("wallet funding compares full refunds with Paystack's gross transaction amount", async () => {
+  let checkedAmountMinor = null;
+  const provider = {
+    async initialize() { return { status: "pending" }; },
+    async verify({ reference, expectedAmountMinor, expectedCurrency }) {
+      return { verified: true, status: "successful", providerStatus: "success", reference,
+        transactionId: 123456, amountMinor: expectedAmountMinor + 2000,
+        requestedAmountMinor: expectedAmountMinor, feeMinor: 2000, amountMatches: true,
+        amountMatchMode: "customer_paid_fee", currency: expectedCurrency, domain: "test" };
+    },
+    async listRefundsForTransaction({ expectedAmountMinor }) {
+      checkedAmountMinor = expectedAmountMinor;
+      return { status: "partially_refunded", refundAmountMinor: 500000, refundReference: "refund_ref_123",
+        domain: "test", currency: "NGN" };
+    },
+  };
+  const { service, payments, ledgerCalls } = makeHarness({ provider });
+  const initialized = await service.initialize({ ownerUid: "customer-a", amount: "5000" });
+  const result = await service.verify({ ownerUid: "customer-a", reference: initialized.reference });
+  assert.equal(checkedAmountMinor, 502000);
+  assert.equal(result.status, "partially_refunded");
+  assert.equal(payments.get(initialized.reference).status, "partially_refunded");
+  assert.equal(ledgerCalls.length, 0);
+});
+
 test("wallet funding does not credit while a Paystack refund is pending", async () => {
   const provider = {
     async initialize() { return { status: "pending" }; },
