@@ -4,7 +4,7 @@ import express from "express";
 import { createServer } from "node:http";
 import { createAdminWithdrawalRouter } from "../src/payments/adminWithdrawalRoutes.js";
 
-async function withApi({ authenticated = true, owner = true, authAgeSeconds = 60, service } = {}, run) {
+async function withApi({ authenticated = true, admin = true, owner = true, authAgeSeconds = 60, service } = {}, run) {
   const app = express();
   app.use(express.json());
   app.use("/api", createAdminWithdrawalRouter({
@@ -14,8 +14,15 @@ async function withApi({ authenticated = true, owner = true, authAgeSeconds = 60
       }
       req.firebaseUser = {
         uid: "owner-uid",
+        email: "owner@example.com",
+        email_verified: true,
         auth_time: Math.floor(Date.now() / 1000) - authAgeSeconds,
       };
+      return next();
+    },
+    requireAdmin(req, res, next) {
+      if (!admin) return res.status(403).json({ error: "Administrator access is required." });
+      req.firebaseUserProfile = { role: "admin" };
       return next();
     },
     requireSuperAdmin(_req, res, next) {
@@ -40,16 +47,23 @@ async function withApi({ authenticated = true, owner = true, authAgeSeconds = 60
   }
 }
 
-test("withdrawal register requires the owner-only administrator session", async () => {
+test("withdrawal register requires an authenticated administrator", async () => {
   await withApi({ authenticated: false }, async (base) => {
     const response = await fetch(base + "/api/admin/withdrawals");
     assert.equal(response.status, 401);
+  });
+  await withApi({ admin: false }, async (base) => {
+    const response = await fetch(base + "/api/admin/withdrawals", {
+      headers: { Authorization: "Bearer valid-token" },
+    });
+    assert.equal(response.status, 403);
   });
   await withApi({ owner: false }, async (base) => {
     const response = await fetch(base + "/api/admin/withdrawals", {
       headers: { Authorization: "Bearer valid-token" },
     });
-    assert.equal(response.status, 403);
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).canApproveHighValue, false);
   });
 });
 
