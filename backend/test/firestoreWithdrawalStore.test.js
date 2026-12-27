@@ -518,7 +518,7 @@ test("owner approval claim is atomic and records the approving operator", async 
 
 
 test("a stale owner approval claim can recover without losing its request reference", async () => {
-  const { store, beneficiary } = await setup();
+  const { store, beneficiary, documents } = await setup();
   const reserved = await store.reserve(reservation({
     beneficiaryId: beneficiary.id,
     ownerApprovalRequired: true,
@@ -526,8 +526,8 @@ test("a stale owner approval claim can recover without losing its request refere
   }));
   await store.claimOwnerApproval({ requestId: reserved.request.id, operatorUid: "configured-owner" });
   const requestRef = "withdrawalRequests/" + reserved.request.id;
-  const saved = store.documents.get(requestRef);
-  store.documents.set(requestRef, {
+  const saved = documents.get(requestRef);
+  documents.set(requestRef, {
     ...saved,
     ownerApprovalProcessingAt: new Date(Date.now() - 180_000),
   });
