@@ -1,0 +1,335 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createWithdrawalService } from "../src/payments/withdrawalService.js";
+
+const beneficiaryId = "a".repeat(64);
+const requestId = "b".repeat(64);
+const reference = "kizzpay_wd_" + "c".repeat(32);
+const idempotencyKey = "withdrawal-test-key-1234567890";
+
+function makeHarness({
+  enabled = true,
+  initiatedStatus = "success",
+  verificationStatus = "successful",
+  verifyError = null,
+  reserveCreated = true,
+  recipientCode = "RCP_test12345",
+  providerDomain = "test",
+  verifiedAmountMinor,
+  verifiedRecipientCode,
+} = {}) {
+  const calls = [];
+  const beneficiary = {
+    id: beneficiaryId,
+    ownerUid: "customer-a",
+    recipientCode,
+    bankCode: "057",
+    bankName: "Zenith Bank",
+    accountName: "John Doe",
+    accountNumberLast4: "0001",
+    currency: "NGN",
+    status: "active",
+  };
+  const request = {
+    id: requestId,
+    ownerUid: "customer-a",
+    reference,
+    recipientCode,
+    beneficiaryId,
+    bankCode: "057",
+    bankName: "Zenith Bank",
+    accountName: "John Doe",
+    accountNumberLast4: "0001",
+    amountMinor: 200000,
+    feeMinor: 10000,
+    transferAmountMinor: 190000,
+    currency: "NGN",
+    status: reserveCreated ? "reserved" : "pending",
+    createdAt: "2026-12-27T10:00:00.000Z",
+  };
+
+  const provider = {
+    name: "paystack_test",
+    async listBanks() {
+      calls.push({ method: "listBanks" });
+      return [{ code: "057", name: "Zenith Bank", longName: "Zenith Bank Plc" }];
+    },
+    async resolveBankAccount(input) {
+      calls.push({ method: "resolveBankAccount", input });
+      return { accountNumber: input.accountNumber, accountName: "John Doe" };
+    },
+    async createTransferRecipient(input) {
+      calls.push({ method: "createTransferRecipient", input });
+      return {
+        domain: providerDomain,
+        recipientCode,
+        bankCode: input.bankCode,
+        bankName: input.bankName,
+        accountName: input.accountName,
+        accountNumberLast4: input.accountNumber.slice(-4),
+      };
+    },
+    async initiateTransfer(input) {
+      calls.push({ method: "initiateTransfer", input });
+      if (initiatedStatus === "network_error") throw new Error("private transfer error");
+      return {
+        status: initiatedStatus,
+        reference: input.reference,
+        amountMinor: input.amountMinor,
+        currency: "NGN",
+        domain: "test",
+        transferCode: "TRF_test12345",
+      };
+    },
+    async verifyTransfer(input) {
+      calls.push({ method: "verifyTransfer", input });
+      if (verifyError) throw verifyError;
+      return {
+        verified: verificationStatus === "successful",
+        status: verificationStatus,
+        providerStatus: verificationStatus === "successful" ? "success" : verificationStatus,
+        domain: providerDomain,
+        reference: request.reference,
+        amountMinor: verifiedAmountMinor ?? request.transferAmountMinor,
+        currency: "NGN",
+        recipientCode: verifiedRecipientCode ?? request.recipientCode,
+        transferCode: "TRF_test12345",
+      };
+    },
+  };
+
+  const withdrawalStore = {
+    async saveBeneficiary(input) {
+      calls.push({ method: "saveBeneficiary", input });
+      return { ...beneficiary, ...input, id: beneficiaryId };
+    },
+    async listBeneficiaries(ownerUid) {
+      calls.push({ method: "listBeneficiaries", ownerUid });
+      return [];
+    },
+    async getBeneficiary(ownerUid, id) {
+      calls.push({ method: "getBeneficiary", ownerUid, id });
+      return ownerUid === "customer-a" && id === beneficiaryId ? beneficiary : null;
+    },
+    async reserve(input) {
+      calls.push({ method: "reserve", input });
+      const reservedRequest = { ...request, ...input, id: requestId };
+      if (!reserveCreated) reservedRequest.status = "pending";
+      return { created: reserveCreated, request: reservedRequest };
+    },
+    async getRequest(ownerUid, id) {
+      calls.push({ method: "getRequest", ownerUid, id });
+      return ownerUid === "customer-a" && id === requestId ? request : null;
+    },
+    async listRequests(ownerUid) {
+      calls.push({ method: "listRequests", ownerUid });
+      return [];
+    },
+    async markPending(input) {
+      calls.push({ method: "markPending", input });
+      request.status = "pending";
+      request.providerStatus = input.providerStatus;
+      return { status: "pending" };
+    },
+    async settleSuccess(input) {
+      calls.push({ method: "settleSuccess", input });
+      request.status = "successful";
+      return { status: "settled", ledgerId: "internal-ledger-id" };
+    },
+    async releaseReservation(input) {
+      calls.push({ method: "releaseReservation", input });
+      request.status = input.providerStatus;
+      return {
+        status: input.providerStatus,
+        request: {
+          id: requestId,
+          reference,
+          amountMinor: request.amountMinor,
+          feeMinor: request.feeMinor,
+          transferAmountMinor: request.transferAmountMinor,
+          currency: "NGN",
+          status: input.providerStatus,
+          beneficiary: {
+            bankName: "Zenith Bank",
+            accountName: "John Doe",
+            accountNumberLast4: "0001",
+          },
+        },
+      };
+    },
+  };
+
+  const service = createWithdrawalService({
+    provider,
+    withdrawalStore,
+    getFeatureSnapshot: async () => ({
+      exists: true,
+      data: () => ({
+        withdrawalEnabled: enabled,
+        withdrawalFeeMinor: 10000,
+        withdrawalMinimumMinor: 100000,
+      }),
+    }),
+  });
+
+  return { service, provider, withdrawalStore, calls, beneficiary, request };
+}
+
+test("creates only Paystack's published Test Mode beneficiary and stores masked details", async () => {
+  const { service, calls } = makeHarness();
+  const result = await service.createTestBeneficiary({ ownerUid: "customer-a" });
+  const resolveCall = calls.find((call) => call.method === "resolveBankAccount");
+  const createCall = calls.find((call) => call.method === "createTransferRecipient");
+  const saveCall = calls.find((call) => call.method === "saveBeneficiary");
+
+  assert.equal(resolveCall.input.accountNumber, "1000000001");
+  assert.equal(resolveCall.input.bankCode, "057");
+  assert.equal(createCall.input.accountNumber, "1000000001");
+  assert.equal(saveCall.input.accountNumberLast4, "0001");
+  assert.equal(Object.hasOwn(saveCall.input, "accountNumber"), false);
+  assert.equal(result.beneficiary.accountName, "John Doe");
+  assert.equal(result.beneficiary.accountNumberLast4, "0001");
+});
+
+test("refuses to save a beneficiary unless Paystack confirms Test Mode", async () => {
+  const { service } = makeHarness({ providerDomain: "live" });
+  await assert.rejects(
+    () => service.createTestBeneficiary({ ownerUid: "customer-a" }),
+    (error) => error.code === "TEST_BENEFICIARY_VERIFICATION_FAILED",
+  );
+});
+
+test("withdrawal configuration must be enabled before a test beneficiary is created", async () => {
+  const { service, calls } = makeHarness({ enabled: false });
+  await assert.rejects(
+    () => service.createTestBeneficiary({ ownerUid: "customer-a" }),
+    (error) => error.code === "WITHDRAWALS_DISABLED",
+  );
+  assert.equal(calls.some((call) => call.method === "createTransferRecipient"), false);
+});
+
+test("requires the minimum amount and uses the fee to compute the net Test Mode transfer", async () => {
+  const { service, calls } = makeHarness();
+  await assert.rejects(
+    () => service.createRequest({
+      ownerUid: "customer-a",
+      amount: "999.99",
+      beneficiaryId,
+      idempotencyKey,
+    }),
+    (error) => error.code === "WITHDRAWAL_BELOW_MINIMUM",
+  );
+  const result = await service.createRequest({
+    ownerUid: "customer-a",
+    amount: "2000.00",
+    beneficiaryId,
+    idempotencyKey,
+  });
+  const reservation = calls.find((call) => call.method === "reserve");
+  const transfer = calls.find((call) => call.method === "initiateTransfer");
+  assert.equal(reservation.input.ownerUid, "customer-a");
+  assert.equal(reservation.input.amountMinor, 200000);
+  assert.equal(reservation.input.feeMinor, 10000);
+  assert.equal(reservation.input.transferAmountMinor, 190000);
+  assert.equal(transfer.input.amountMinor, 190000);
+  assert.equal(result.status, "successful");
+  assert.equal(result.request.transferAmountMinor, 190000);
+  assert.equal(Object.hasOwn(result, "ledgerId"), false);
+  assert.equal(calls.find((call) => call.method === "settleSuccess").input.providerDomain, "test");
+});
+
+test("only an owner-scoped saved Test Mode beneficiary can be used", async () => {
+  const { service } = makeHarness();
+  await assert.rejects(
+    () => service.createRequest({
+      ownerUid: "customer-b",
+      amount: "2000.00",
+      beneficiaryId,
+      idempotencyKey,
+    }),
+    (error) => error.code === "WITHDRAWAL_BENEFICIARY_NOT_FOUND",
+  );
+});
+
+test("keeps the reserved amount pending when Paystack transfer initiation is interrupted", async () => {
+  const { service, calls } = makeHarness({ initiatedStatus: "network_error" });
+  const result = await service.createRequest({
+    ownerUid: "customer-a",
+    amount: "2000.00",
+    beneficiaryId,
+    idempotencyKey,
+  });
+  assert.equal(result.status, "pending");
+  assert.equal(calls.some((call) => call.method === "markPending"
+    && call.input.providerStatus === "unknown"), true);
+  assert.equal(calls.some((call) => call.method === "releaseReservation"), false);
+  assert.equal(calls.some((call) => call.method === "settleSuccess"), false);
+});
+
+test("releases the reserved amount when Paystack explicitly reports failure", async () => {
+  const { service, calls } = makeHarness({ initiatedStatus: "failed" });
+  const result = await service.createRequest({
+    ownerUid: "customer-a",
+    amount: "2000.00",
+    beneficiaryId,
+    idempotencyKey,
+  });
+  assert.equal(result.status, "failed");
+  assert.equal(calls.some((call) => call.method === "releaseReservation"
+    && call.input.providerStatus === "failed"), true);
+  assert.equal(calls.some((call) => call.method === "settleSuccess"), false);
+});
+
+test("does not debit the wallet when a provider verification has a beneficiary mismatch", async () => {
+  const { service, calls } = makeHarness({ verifiedRecipientCode: "RCP_other99999" });
+  const result = await service.createRequest({
+    ownerUid: "customer-a",
+    amount: "2000.00",
+    beneficiaryId,
+    idempotencyKey,
+  });
+  assert.equal(result.status, "pending");
+  assert.equal(calls.some((call) => call.method === "settleSuccess"), false);
+  assert.equal(calls.some((call) => call.method === "markPending"), true);
+});
+
+test("an idempotent replay verifies the same transfer instead of creating another request", async () => {
+  const { service, calls } = makeHarness({ reserveCreated: false });
+  const result = await service.createRequest({
+    ownerUid: "customer-a",
+    amount: "2000.00",
+    beneficiaryId,
+    idempotencyKey,
+  });
+  assert.equal(result.status, "successful");
+  assert.equal(calls.filter((call) => call.method === "reserve").length, 1);
+  assert.equal(calls.filter((call) => call.method === "verifyTransfer").length, 1);
+  assert.equal(calls.some((call) => call.method === "initiateTransfer"), false);
+});
+
+test("retries the same provider reference only after Paystack says no transfer exists", async () => {
+  const { service, calls } = makeHarness({
+    reserveCreated: false,
+    verifyError: Object.assign(new Error("sanitized provider missing reference"), { code: "TRANSFER_NOT_FOUND" }),
+  });
+  const result = await service.createRequest({
+    ownerUid: "customer-a",
+    amount: "2000.00",
+    beneficiaryId,
+    idempotencyKey,
+  });
+  const verifyCall = calls.find((call) => call.method === "verifyTransfer");
+  const initCall = calls.find((call) => call.method === "initiateTransfer");
+  assert.equal(result.status, "successful");
+  assert.equal(verifyCall.input.reference, reference);
+  assert.equal(initCall.input.reference, reference);
+  assert.equal(initCall.input.amountMinor, 190000);
+});
+
+test("a different customer cannot verify another user's withdrawal request", async () => {
+  const { service } = makeHarness();
+  await assert.rejects(
+    () => service.verifyRequest({ ownerUid: "customer-b", requestId }),
+    (error) => error.code === "WITHDRAWAL_NOT_FOUND",
+  );
+});
