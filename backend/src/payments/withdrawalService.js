@@ -464,7 +464,7 @@ export function createWithdrawalService({ provider, withdrawalStore, getFeatureS
       if (typeof operatorUid !== "string" || !operatorUid.trim()) {
         throw new TypeError("An authenticated super administrator is required.");
       }
-      if (typeof otp !== "string" || !/^\\d{6}$/.test(otp)) {
+      if (typeof otp !== "string" || !/^\d{6}$/.test(otp)) {
         throw serviceError("Enter the six-digit Paystack transfer OTP.", "TRANSFER_OTP_INVALID");
       }
       const request = await withdrawalStore.claimOtpFinalization({
