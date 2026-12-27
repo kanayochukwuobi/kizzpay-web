@@ -245,8 +245,24 @@ service cloud.firestore {
 
     // Private provider configuration and internal notes.
     match /privateServiceProductConfig/{productId} {
-      allow read: if isVerifiedAdmin();
-      allow create, update, delete: if false;
+      // Internal configuration is read only through authenticated backend APIs.
+      allow read, write: if false;
+    }
+
+    match /customerReferralProfiles/{userId} {
+      allow read, write: if false;
+    }
+
+    match /customerReferralCodeOwners/{code} {
+      allow read, write: if false;
+    }
+
+    match /customerFeedback/{feedbackId} {
+      allow read, write: if false;
+    }
+
+    match /customerFeedbackQuotas/{userId} {
+      allow read, write: if false;
     }
 
     // Games catalogue.

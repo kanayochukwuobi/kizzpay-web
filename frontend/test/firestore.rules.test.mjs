@@ -44,6 +44,14 @@ before(async () => {
     await setDoc(doc(db, "privateServiceProductConfig/provider"), {
       providerSecret: "emulator-only-fixture",
     });
+    await setDoc(doc(db, "customerReferralProfiles/customer-user"), {
+      ownerUid: "customer-user", code: "KIZZABC123", status: "inactive",
+    });
+    await setDoc(doc(db, "customerReferralCodeOwners/KIZZABC123"), { ownerUid: "customer-user" });
+    await setDoc(doc(db, "customerFeedback/feedback-1"), {
+      ownerUid: "customer-user", category: "suggestion", message: "Emulator fixture", status: "new",
+    });
+    await setDoc(doc(db, "customerFeedbackQuotas/customer-user"), { dayKey: "2026-12-27", count: 1 });
     await setDoc(doc(db, "customerTransactionPins/customer-user"), {
       pinSalt: "emulator-test-salt",
       pinHash: "emulator-test-hash",
@@ -177,7 +185,7 @@ test("only a verified admin can read admin catalogue and private provider config
   await assertFails(getDoc(doc(unverifiedAdminDb, "dataPlans/plan-1")));
   await assertSucceeds(getDoc(doc(adminDb, "dataPlans/plan-1")));
   await assertFails(getDoc(doc(customerDb, "privateServiceProductConfig/provider")));
-  await assertSucceeds(getDoc(doc(adminDb, "privateServiceProductConfig/provider")));
+  await assertFails(getDoc(doc(adminDb, "privateServiceProductConfig/provider")));
 });
 
 test("catalogue mutations are backend-only and browser writes are denied", async () => {
@@ -257,6 +265,24 @@ test("admin catalogue reads remain available but all browser writes are denied",
   await assertFails(setDoc(doc(customerDb, "unlistedCollection/private-record"), {
     value: "no matching allow rule",
   }));
+});
+
+
+test("referral, feedback and quota documents are inaccessible to browser clients", async () => {
+  const customerDb = testEnv.authenticatedContext("customer-user").firestore();
+  const adminDb = testEnv.authenticatedContext("admin-user", { email_verified: true }).firestore();
+  for (const db of [customerDb, adminDb]) {
+    await assertFails(getDoc(doc(db, "customerReferralProfiles/customer-user")));
+    await assertFails(getDoc(doc(db, "customerReferralCodeOwners/KIZZABC123")));
+    await assertFails(getDoc(doc(db, "customerFeedback/feedback-1")));
+    await assertFails(getDoc(doc(db, "customerFeedbackQuotas/customer-user")));
+    await assertFails(setDoc(doc(db, "customerFeedback/forged"), {
+      ownerUid: "customer-user", category: "suggestion", message: "forged", status: "new",
+    }));
+    await assertFails(setDoc(doc(db, "customerReferralProfiles/forged"), {
+      ownerUid: "customer-user", code: "KIZZFORGED",
+    }));
+  }
 });
 
 test("security event records are inaccessible to all browser clients", async () => {

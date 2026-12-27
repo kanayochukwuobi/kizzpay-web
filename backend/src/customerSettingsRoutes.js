@@ -47,30 +47,30 @@ async function getOrCreateReferralProfile(db, uid, serverTimestamp) {
   throw settingsError("A referral code could not be prepared. Please try again.", "REFERRAL_CODE_UNAVAILABLE");
 }
 
-async function consumeFeedbackQuota(db, uid, now, serverTimestamp) {
-  const ref = db.collection("customerFeedbackQuotas").doc(uid);
-  const dayKey = new Date(now).toISOString().slice(0, 10);
+async function writeFeedbackWithQuota(db, uid, { category, message }, now, serverTimestamp) {
+  const currentTime = now;
+  const dayKey = new Date(currentTime).toISOString().slice(0, 10);
+  const quotaRef = db.collection("customerFeedbackQuotas").doc(uid);
+  const feedbackRef = db.collection("customerFeedback").doc(randomBytes(16).toString("hex"));
+  const timestamp = serverTimestamp();
   return db.runTransaction(async (transaction) => {
-    const snapshot = await transaction.get(ref);
+    const snapshot = await transaction.get(quotaRef);
     const current = snapshot.exists ? snapshot.data() : {};
     const count = current.dayKey === dayKey && Number.isSafeInteger(current.count) ? current.count : 0;
     if (count >= FEEDBACK_LIMIT_PER_DAY) {
       const nextDay = new Date(Date.UTC(
-        new Date(now).getUTCFullYear(),
-        new Date(now).getUTCMonth(),
-        new Date(now).getUTCDate() + 1,
+        new Date(currentTime).getUTCFullYear(),
+        new Date(currentTime).getUTCMonth(),
+        new Date(currentTime).getUTCDate() + 1,
       ));
       throw settingsError(
         "You've reached today's feedback limit. Please try again tomorrow.",
         "FEEDBACK_RATE_LIMITED",
-        { retryAfterSeconds: Math.max(1, Math.ceil((nextDay.getTime() - now) / 1000)) },
+        { retryAfterSeconds: Math.max(1, Math.ceil((nextDay.getTime() - currentTime) / 1000)) },
       );
     }
-    transaction.set(ref, {
-      dayKey,
-      count: count + 1,
-      updatedAt: serverTimestamp(),
-    }, { merge: true });
+    transaction.set(quotaRef, { dayKey, count: count + 1, updatedAt: timestamp }, { merge: true });
+    transaction.create(feedbackRef, { ownerUid: uid, category, message, status: "new", createdAt: timestamp });
     return { remainingToday: FEEDBACK_LIMIT_PER_DAY - count - 1 };
   });
 }
@@ -186,19 +186,28 @@ export function createCustomerSettingsRouter({
 
   router.get("/referrals/me", requireFirebaseAuth, async (req, res) => {
     try {
-      const profile = await getOrCreateReferralProfile(getDb(), req.firebaseUser.uid, serverTimestamp);
+      const snapshot = await getDb().collection("customerReferralProfiles").doc(req.firebaseUser.uid).get();
+      const profile = snapshot.exists ? snapshot.data() || {} : {};
       return res.set("Cache-Control", "no-store").json({
         referral: {
-          code: profile.code,
-          status: "inactive",
-          referralCount: 0,
-          earnedMinor: 0,
-          currency: "NGN",
-          rewardsActive: false,
+          code: typeof profile.code === "string" ? profile.code : null,
+          status: "inactive", referralCount: 0, earnedMinor: 0, currency: "NGN", rewardsActive: false,
         },
       });
     } catch (error) {
       console.error("Customer referral read failed:", error?.code || "REFERRAL_READ_FAILED");
+      return res.status(503).set("Cache-Control", "no-store").json({ error: "Your referral details are temporarily unavailable." });
+    }
+  });
+
+  router.post("/referrals/me", requireFirebaseAuth, async (req, res) => {
+    try {
+      const profile = await getOrCreateReferralProfile(getDb(), req.firebaseUser.uid, serverTimestamp);
+      return res.set("Cache-Control", "no-store").json({
+        referral: { code: profile.code, status: "inactive", referralCount: 0, earnedMinor: 0, currency: "NGN", rewardsActive: false },
+      });
+    } catch (error) {
+      console.error("Customer referral creation failed:", error?.code || "REFERRAL_CREATE_FAILED");
       return res.status(503).set("Cache-Control", "no-store").json({ error: "Your referral details are temporarily unavailable." });
     }
   });
@@ -213,16 +222,9 @@ export function createCustomerSettingsRouter({
       });
     }
     try {
-      const db = getDb();
-      const timestamp = serverTimestamp();
-      const quota = await consumeFeedbackQuota(db, req.firebaseUser.uid, now(), serverTimestamp);
-      await db.collection("customerFeedback").add({
-        ownerUid: req.firebaseUser.uid,
-        category,
-        message,
-        status: "new",
-        createdAt: timestamp,
-      });
+      const quota = await writeFeedbackWithQuota(
+        getDb(), req.firebaseUser.uid, { category, message }, now(), serverTimestamp,
+      );
       return res.status(201).set("Cache-Control", "no-store").json({
         submitted: true,
         remainingToday: quota.remainingToday,

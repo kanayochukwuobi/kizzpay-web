@@ -165,8 +165,8 @@ test("profile endpoint rejects untrusted fields and malformed Nigerian phone num
 test("referral code is generated once, owner-bound, and explicitly inactive until rewards launch", async () => {
   const db = createMemoryDb();
   await withApi({ db }, async (base) => {
-    const first = await fetch(base + "/api/referrals/me", { headers: authHeaders });
-    const second = await fetch(base + "/api/referrals/me", { headers: authHeaders });
+    const first = await fetch(base + "/api/referrals/me", { method: "POST", headers: authHeaders });
+    const second = await fetch(base + "/api/referrals/me", { method: "POST", headers: authHeaders });
     assert.equal(first.status, 200);
     const firstReferral = (await first.json()).referral;
     const secondReferral = (await second.json()).referral;
@@ -177,6 +177,17 @@ test("referral code is generated once, owner-bound, and explicitly inactive unti
     assert.equal(firstReferral.referralCount, 0);
     assert.equal(firstReferral.earnedMinor, 0);
     assert.equal(db.documents.get("customerReferralCodeOwners/" + firstReferral.code).ownerUid, "customer-a");
+  });
+});
+
+test("reading referral summary does not create a referral code", async () => {
+  const db = createMemoryDb();
+  await withApi({ db }, async (base) => {
+    const response = await fetch(base + "/api/referrals/me", { headers: authHeaders });
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.referral.code, null);
+    assert.equal(db.documents.size, 0);
   });
 });
 

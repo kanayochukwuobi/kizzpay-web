@@ -176,6 +176,7 @@ export default function CustomerSettingsPage() {
       try {
         const token = await getToken();
         const response = await fetch(API_BASE + "/api/referrals/me", {
+          method: "POST",
           headers: { Authorization: "Bearer " + token }, cache: "no-store",
         });
         const result = await response.json();
