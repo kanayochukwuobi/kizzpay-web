@@ -197,3 +197,24 @@ test("returns a retryable response when durable event persistence fails", async 
   const response = await postEvent(app, event, { signature: makeSignature(rawBody) });
   assert.equal(response.status, 503);
 });
+
+
+test("durably queues signed Paystack transfer outcomes with withdrawal references", async () => {
+  let received;
+  const app = makeApp({
+    eventStore: {
+      async enqueue(input) {
+        received = input;
+        return { created: true, eventId: "b".repeat(64) };
+      },
+    },
+  });
+  const transferReference = "kizzpay_wd_" + "c".repeat(32);
+  const event = { event: "transfer.success", data: { reference: transferReference, status: "success" } };
+  const rawBody = Buffer.from(JSON.stringify(event));
+  const response = await postEvent(app, event, { signature: makeSignature(rawBody) });
+  assert.equal(response.status, 200);
+  assert.equal(received.eventType, "transfer.success");
+  assert.equal(received.reference, transferReference);
+  assert.deepEqual(received.rawBody, rawBody);
+});
