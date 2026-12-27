@@ -21,6 +21,7 @@ type Transaction = {
   createdAt: string;
   status: string;
   paymentReference?: string;
+  reference?: string;
 };
 
 const title = (value: string) => (value || "transaction").replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
@@ -172,7 +173,8 @@ export default function TransactionHistoryPage() {
             const references = attempts
               .filter((attempt) => attempt && typeof attempt.reference === "string"
                 && /^kizzpay_[a-f0-9]{32}$/.test(attempt.reference)
-                && ["pending", "failed", "abandoned", "cancelled", "initialization_failed"].includes(attempt.status))
+                && (["pending", "failed", "abandoned", "cancelled", "initialization_failed"].includes(attempt.status)
+                  || ["pending", "processing", "needs_attention"].includes(attempt.refundStatus)))
               .slice(0, 5)
               .map((attempt) => attempt.reference);
             if (references.length && claimFundingReconcileSlot(user!.uid)) {
@@ -201,9 +203,35 @@ export default function TransactionHistoryPage() {
           attempts = Array.isArray(refreshedAttemptsData.attempts) ? refreshedAttemptsData.attempts : attempts;
         }
         for (const attempt of attempts) {
-          if (!attempt || typeof attempt.reference !== "string" || !Number.isSafeInteger(attempt.amountMinor)
-            || !["pending", "failed", "abandoned", "cancelled", "initialization_failed"].includes(attempt.status)) continue;
-          records.push({ id: "payment_" + attempt.reference, paymentReference: attempt.reference, type: "wallet_funding", description: "Wallet Funding", walletType: "spend", currency: "NGN", direction: "credit", amountMinor: attempt.amountMinor, createdAt: attempt.createdAt, status: attempt.status === "initialization_failed" ? "failed" : attempt.status });
+          if (!attempt || typeof attempt.reference !== "string" || !Number.isSafeInteger(attempt.amountMinor)) continue;
+          const refundStatus = typeof attempt.refundStatus === "string" ? attempt.refundStatus : null;
+          const displayStatus = attempt.refundSettlementRequired === true ? "refund_review"
+            : ["pending", "processing", "needs_attention"].includes(refundStatus || "") ? "refund_pending"
+              : refundStatus === "processed" ? (attempt.status === "credited" ? "refund_review" : "refunded")
+                : refundStatus === "partially_refunded" ? "partially_refunded"
+                  : attempt.status === "initialization_failed" ? "failed" : attempt.status;
+          const existingIndex = records.findIndex((record) =>
+            record.reference === attempt.reference || record.paymentReference === attempt.reference);
+          if (existingIndex >= 0) {
+            if (refundStatus && ["refund_pending", "refunded", "partially_refunded", "refund_review"].includes(displayStatus)) {
+              records[existingIndex] = { ...records[existingIndex], status: displayStatus, paymentReference: attempt.reference };
+            }
+            continue;
+          }
+          if (!["pending", "failed", "abandoned", "cancelled", "initialization_failed", "refunded", "partially_refunded", "refund_pending", "refund_review"].includes(displayStatus)) continue;
+          records.push({
+            id: "payment_" + attempt.reference,
+            paymentReference: attempt.reference,
+            reference: attempt.reference,
+            type: "wallet_funding",
+            description: "Wallet Funding",
+            walletType: "spend",
+            currency: "NGN",
+            direction: "credit",
+            amountMinor: attempt.amountMinor,
+            createdAt: attempt.createdAt,
+            status: displayStatus,
+          });
         }
         records.sort((a, b) => (parseTransactionDate(b.createdAt)?.getTime() ?? 0) - (parseTransactionDate(a.createdAt)?.getTime() ?? 0));
         if (!cancelled) {
@@ -261,8 +289,8 @@ export default function TransactionHistoryPage() {
       (maxAmount === "" || amount <= Number(maxAmount));
   }), [monthTransactions, typeFilter, statusFilter, walletFilter, startDate, endDate, minAmount, maxAmount]);
   const currency = monthTransactions[0]?.currency || "NGN";
-  const incoming = monthTransactions.filter((item) => item.direction === "credit" && item.currency === currency).reduce((sum, item) => sum + item.amountMinor, 0);
-  const outgoing = monthTransactions.filter((item) => item.direction === "debit" && item.currency === currency).reduce((sum, item) => sum + item.amountMinor, 0);
+  const incoming = monthTransactions.filter((item) => item.status === "successful" && item.direction === "credit" && item.currency === currency).reduce((sum, item) => sum + item.amountMinor, 0);
+  const outgoing = monthTransactions.filter((item) => item.status === "successful" && item.direction === "debit" && item.currency === currency).reduce((sum, item) => sum + item.amountMinor, 0);
 
   function downloadCsv() {
     const rows = [["Description", "Type", "Date", "Direction", "Amount", "Currency", "Status", "Account", "Reference"], ...filtered.map((item) => [
@@ -287,7 +315,7 @@ export default function TransactionHistoryPage() {
 
       <section className="kp-history-filters" aria-label="Transaction filters">
         <HistoryDropdown label="Transaction type" value={typeFilter} onChange={setTypeFilter} options={[{ value: "all", label: "All Types" }, ...types.map((type) => ({ value: type, label: title(type) }))]} />
-        <HistoryDropdown label="Transaction status" value={statusFilter} onChange={setStatusFilter} options={[{ value: "all", label: "All Status" }, { value: "successful", label: "Successful" }, { value: "pending", label: "Pending" }, { value: "failed", label: "Failed" }, { value: "reversed", label: "Reversed" }]} />
+        <HistoryDropdown label="Transaction status" value={statusFilter} onChange={setStatusFilter} options={[{ value: "all", label: "All Status" }, { value: "successful", label: "Successful" }, { value: "pending", label: "Pending" }, { value: "refund_pending", label: "Refund Pending" }, { value: "refunded", label: "Refunded" }, { value: "partially_refunded", label: "Partially Refunded" }, { value: "refund_review", label: "Refund Review" }, { value: "failed", label: "Failed" }, { value: "reversed", label: "Reversed" }]} />
         <button className={filterOpen ? "kp-history-filter-button active" : "kp-history-filter-button"} onClick={() => { setDraftType(typeFilter); setDraftStatus(statusFilter); setDraftWallet(walletFilter); setFilterOpen(true); }} aria-label="Open filters"><Filter size={21} /></button>
       </section>
 
@@ -301,7 +329,7 @@ export default function TransactionHistoryPage() {
               {types.length > 8 && <button onClick={() => setShowMoreFilters((value) => !value)}>{showMoreFilters ? "Show Less" : "Show More"} <ChevronDown size={14} /></button>}
             </div></section>
             <section className="kp-filter-section"><h3>Status</h3><div className="kp-filter-chips">
-              {[["all","All Status"],["successful","Successful"],["pending","Pending"],["failed","Failed"],["to_be_paid","To be paid"],["reversed","Reversed"]].map(([value,label]) => <button key={value} className={draftStatus === value ? "selected" : ""} onClick={() => setDraftStatus(value)}>{label}</button>)}
+              {[["all","All Status"],["successful","Successful"],["pending","Pending"],["refund_pending","Refund Pending"],["refunded","Refunded"],["partially_refunded","Partially Refunded"],["refund_review","Refund Review"],["failed","Failed"],["to_be_paid","To be paid"],["reversed","Reversed"]].map(([value,label]) => <button key={value} className={draftStatus === value ? "selected" : ""} onClick={() => setDraftStatus(value)}>{label}</button>)}
             </div></section>
             <section className="kp-filter-section"><h3>Time Range</h3><div className="kp-filter-range"><input aria-label="Start date" type="date" value={startDate} onChange={(event) => setStartDate(event.target.value)} /><span>–</span><input aria-label="End date" type="date" value={endDate} onChange={(event) => setEndDate(event.target.value)} /></div></section>
             <section className="kp-filter-section"><h3>Amount</h3><div className="kp-filter-range"><input aria-label="Minimum amount" type="number" min="0" placeholder="Min Amount" value={minAmount} onChange={(event) => setMinAmount(event.target.value)} /><span>–</span><input aria-label="Maximum amount" type="number" min="0" placeholder="Max Amount" value={maxAmount} onChange={(event) => setMaxAmount(event.target.value)} /></div></section>
@@ -326,7 +354,7 @@ export default function TransactionHistoryPage() {
             <Link className="kp-history-item" href={item.paymentReference ? `/dashboard/fund-wallet?reference=${encodeURIComponent(item.paymentReference)}&amount=${(item.amountMinor / 100).toFixed(2)}` : `/dashboard/history/${encodeURIComponent(item.id)}`} key={item.id}>
               <span className={`kp-history-icon ${item.type.toLowerCase().includes("interest") || item.type.toLowerCase().includes("bonus") ? "special" : ""} ${item.direction}`}>{iconFor(item)}</span>
               <span className="kp-history-copy"><b>{title(item.description || item.type)}</b><small>{dateLabel(item.createdAt)}</small></span>
-              <span className="kp-history-amount"><b className={item.direction}>{item.direction === "credit" ? "+" : "−"}{money(item.amountMinor, item.currency)}</b><small className={`kp-history-status ${item.status.toLowerCase()}`}>{item.status === "pending" ? <Clock3 size={11} /> : ["failed", "abandoned", "cancelled"].includes(item.status) ? <XCircle size={11} /> : <CheckCircle2 size={11} />} {title(item.status)}</small></span>
+              <span className="kp-history-amount"><b className={item.direction}>{item.direction === "credit" ? "+" : "−"}{money(item.amountMinor, item.currency)}</b><small className={`kp-history-status ${item.status.toLowerCase()}`}>{item.status === "pending" ? <Clock3 size={11} /> : ["failed", "abandoned", "cancelled", "refunded", "partially_refunded", "refund_review"].includes(item.status) ? <XCircle size={11} /> : ["refund_pending", "pending"].includes(item.status) ? <Clock3 size={11} /> : <CheckCircle2 size={11} />} {title(item.status)}</small></span>
             </Link>
           ))}</div>}
         {nextCursor && !busy && <div className="kp-history-state"><button onClick={loadMoreTransactions} disabled={loadingMore}>{loadingMore ? "Loading..." : "Load more transactions"}</button></div>}

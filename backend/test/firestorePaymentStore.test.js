@@ -377,6 +377,48 @@ test("refreshes provider fee diagnostics on an already-pending payment", async (
   assert.equal(stored.providerVerifiedAt, "SERVER_TIMESTAMP");
 });
 
+test("records a processed dashboard refund without converting it into a wallet credit", async () => {
+  const { store, documents } = makeStore();
+  await store.create(payment());
+  const result = await store.markRefundStatus(payment().reference, "customer-a", {
+    status: "processed", refundAmountMinor: 250000, refundReference: "refund_ref_123",
+    currency: "NGN", domain: "test",
+  });
+  const stored = [...documents.values()][0];
+  assert.equal(result.refundStatus, "processed");
+  assert.equal(stored.status, "refunded");
+  assert.equal(stored.refundStatus, "processed");
+  assert.equal(stored.refundAmountMinor, 250000);
+  assert.equal(stored.refundReference, "refund_ref_123");
+  assert.equal(stored.refundSettlementRequired, false);
+});
+
+test("a processed refund on an already-credited payment requires owner reconciliation", async () => {
+  const { store, documents } = makeStore();
+  await store.create(payment());
+  await store.markCredited(payment().reference, "customer-a", "ledger-123");
+  await store.markRefundStatus(payment().reference, "customer-a", {
+    status: "processed", refundAmountMinor: 250000, refundReference: "refund_ref_123",
+    currency: "NGN", domain: "test",
+  });
+  const stored = [...documents.values()][0];
+  assert.equal(stored.status, "credited");
+  assert.equal(stored.refundStatus, "processed");
+  assert.equal(stored.refundSettlementRequired, true);
+});
+
+test("a processed refund status cannot be overwritten by a later pending observation", async () => {
+  const { store, documents } = makeStore();
+  await store.create(payment());
+  await store.markRefundStatus(payment().reference, "customer-a", {
+    status: "processed", refundAmountMinor: 250000, currency: "NGN", domain: "test",
+  });
+  await store.markRefundStatus(payment().reference, "customer-a", {
+    status: "pending", refundAmountMinor: 250000, currency: "NGN", domain: "test",
+  });
+  assert.equal([...documents.values()][0].refundStatus, "processed");
+});
+
 test("lists the newest funding attempts for only the authenticated owner before applying the limit", async () => {
   const { store } = makeStore();
   await store.create(payment());

@@ -74,6 +74,26 @@ function makeHarness({ provider: suppliedProvider, now } = {}) {
       payments.set(reference, updated);
       return { status: record.status === "pending" ? "already_pending" : "pending", paymentStatus: "pending" };
     },
+    async markRefundStatus(reference, ownerUid, refund) {
+      const record = payments.get(reference);
+      if (!record || record.ownerUid !== ownerUid) throw new Error("payment owner mismatch");
+      if (["processed", "partially_refunded"].includes(record.refundStatus)
+        && !["processed", "partially_refunded"].includes(refund.status)) {
+        return { status: "unchanged", refundStatus: record.refundStatus };
+      }
+      const updated = {
+        ...record,
+        refundStatus: refund.status,
+        refundAmountMinor: refund.refundAmountMinor,
+        refundReference: refund.refundReference || null,
+      };
+      if (["processed", "partially_refunded"].includes(refund.status)) {
+        if (record.status === "credited") updated.refundSettlementRequired = true;
+        else updated.status = refund.status === "processed" ? "refunded" : "partially_refunded";
+      }
+      payments.set(reference, updated);
+      return { status: "updated", paymentStatus: updated.status, refundStatus: refund.status };
+    },
   };
   const ledgerStore = {
     async post(record, settlement) {
@@ -309,6 +329,78 @@ test("wallet funding records amount mismatch diagnostics but never credits", asy
   assert.equal(stored.providerRequestedAmountMinor, 500000);
   assert.equal(stored.providerFeeMinor, 1500);
   assert.equal(ledgerCalls.length, 0);
+});
+
+test("wallet funding does not credit while a Paystack refund is pending", async () => {
+  const provider = {
+    async initialize() { return { status: "pending" }; },
+    async verify({ reference, expectedAmountMinor, expectedCurrency }) {
+      return { verified: true, status: "successful", providerStatus: "success", reference,
+        transactionId: 123456, amountMinor: expectedAmountMinor, requestedAmountMinor: expectedAmountMinor,
+        feeMinor: 0, amountMatches: true, amountMatchMode: "exact_amount", currency: expectedCurrency, domain: "test" };
+    },
+    async listRefundsForTransaction() {
+      return { status: "pending", refundAmountMinor: 500000, refundReference: "refund_ref_123",
+        domain: "test", currency: "NGN" };
+    },
+  };
+  const { service, ledgerCalls, payments } = makeHarness({ provider });
+  const initialized = await service.initialize({ ownerUid: "customer-a", amount: "5000" });
+  const result = await service.verify({ ownerUid: "customer-a", reference: initialized.reference });
+  assert.equal(result.status, "refund_pending");
+  assert.equal(result.refundStatus, "pending");
+  assert.equal(payments.get(initialized.reference).status, "pending");
+  assert.equal(ledgerCalls.length, 0);
+});
+
+test("a processed Paystack refund marks an uncredited funding attempt refunded", async () => {
+  const provider = {
+    async initialize() { return { status: "pending" }; },
+    async verify({ reference, expectedAmountMinor, expectedCurrency }) {
+      return { verified: true, status: "successful", providerStatus: "success", reference,
+        transactionId: 123456, amountMinor: expectedAmountMinor, requestedAmountMinor: expectedAmountMinor,
+        feeMinor: 0, amountMatches: true, amountMatchMode: "exact_amount", currency: expectedCurrency, domain: "test" };
+    },
+    async listRefundsForTransaction() {
+      return { status: "processed", refundAmountMinor: 500000, refundReference: "refund_ref_123",
+        domain: "test", currency: "NGN" };
+    },
+  };
+  const { service, ledgerCalls, payments } = makeHarness({ provider });
+  const initialized = await service.initialize({ ownerUid: "customer-a", amount: "5000" });
+  const result = await service.verify({ ownerUid: "customer-a", reference: initialized.reference });
+  assert.equal(result.status, "refunded");
+  assert.equal(result.refundStatus, "processed");
+  assert.equal(payments.get(initialized.reference).status, "refunded");
+  assert.equal(ledgerCalls.length, 0);
+});
+
+test("a processed refund on a previously credited payment is flagged for wallet reconciliation", async () => {
+  let refundStatus = "none";
+  const provider = {
+    async initialize() { return { status: "pending" }; },
+    async verify({ reference, expectedAmountMinor, expectedCurrency }) {
+      return { verified: true, status: "successful", providerStatus: "success", reference,
+        transactionId: 123456, amountMinor: expectedAmountMinor, requestedAmountMinor: expectedAmountMinor,
+        feeMinor: 0, amountMatches: true, amountMatchMode: "exact_amount", currency: expectedCurrency, domain: "test" };
+    },
+    async listRefundsForTransaction() {
+      return refundStatus === "none"
+        ? { status: "none", refundAmountMinor: 0, domain: "test", currency: "NGN" }
+        : { status: "processed", refundAmountMinor: 500000, refundReference: "refund_ref_123", domain: "test", currency: "NGN" };
+    },
+  };
+  const { service, ledgerCalls, payments } = makeHarness({ provider });
+  const initialized = await service.initialize({ ownerUid: "customer-a", amount: "5000" });
+  const credited = await service.verify({ ownerUid: "customer-a", reference: initialized.reference });
+  assert.equal(credited.status, "credited");
+  refundStatus = "processed";
+  const refunded = await service.verify({ ownerUid: "customer-a", reference: initialized.reference });
+  assert.equal(refunded.status, "refund_processed_wallet_review_required");
+  assert.equal(refunded.walletReconciliationRequired, true);
+  assert.equal(payments.get(initialized.reference).status, "credited");
+  assert.equal(payments.get(initialized.reference).refundSettlementRequired, true);
+  assert.equal(ledgerCalls.length, 2);
 });
 
 test("wallet funding prevents another customer from verifying the payment", async () => {

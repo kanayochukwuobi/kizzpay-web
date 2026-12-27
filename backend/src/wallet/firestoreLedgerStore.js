@@ -135,6 +135,10 @@ export function createFirestoreLedgerStore({ db, serverTimestamp }) {
             || payment.reference !== settlement.paymentReference) {
             throw paymentConflict("The payment record does not match this wallet credit.");
           }
+          if (["pending", "processing", "needs_attention", "processed", "partially_refunded"].includes(payment.refundStatus)
+            || ["refunded", "partially_refunded"].includes(payment.status)) {
+            throw paymentConflict("This payment has a refund in progress or has already been refunded.");
+          }
           if (payment.status === "credited") {
             if (payment.ledgerId !== ledgerId || !existingSnapshot.exists
               || existingSnapshot.data().fingerprint !== fingerprint) {

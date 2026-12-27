@@ -133,6 +133,24 @@ test("worker logs a sanitized diagnostic for Firestore polling failures", async 
 
 
 
+test("worker completes refund notifications after recording the refund status", async () => {
+  const refundEvent = { id: "9".repeat(64), eventType: "refund.pending", reference: event.reference, attemptCount: 1 };
+  const completed = [];
+  const worker = createPaystackWebhookWorker({
+    eventStore: {
+      async listDue() { return [refundEvent]; },
+      async claim(id, leaseToken) { return { claimed: true, event: { ...refundEvent, leaseToken } }; },
+      async complete(id, leaseToken, outcome) { completed.push(outcome); return { status: "completed" }; },
+      async reschedule() { throw new Error("a recorded refund should not be rescheduled"); },
+    },
+    paymentStore: { async get() { return { ownerUid: "trusted-owner" }; } },
+    fundingService: { async verify() { return { status: "refund_pending", refundStatus: "pending" }; } },
+  });
+  const result = await worker.runOnce();
+  assert.equal(result.completed, 1);
+  assert.deepEqual(completed, ["refund_status_recorded"]);
+});
+
 test("worker reconciles transfer outcomes with Paystack before completing the webhook", async () => {
   const transferEvent = {
     id: "d".repeat(64),

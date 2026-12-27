@@ -26,6 +26,28 @@ function validEmail(email) {
     && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
 
+function parseTransactionMetadata(value) {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    return { metadata: value, malformed: false };
+  }
+  if (typeof value === "string" && value.trim()) {
+    try {
+      const parsed = JSON.parse(value);
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? { metadata: parsed, malformed: false }
+        : { metadata: {}, malformed: true };
+    } catch {
+      return { metadata: {}, malformed: true };
+    }
+  }
+  return { metadata: {}, malformed: false };
+}
+
+function safeMinorUnits(value) {
+  const parsed = typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value;
+  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
+}
+
 async function readPaystackResponse(response, { allowNoData = false } = {}) {
   let payload;
   try {
@@ -337,22 +359,62 @@ export function createPaystackTestProvider({ secretKey, callbackUrl, fetchImpl =
       });
     },
 
+    async listRefundsForTransaction({ transactionId, expectedAmountMinor, expectedCurrency = "NGN" }) {
+      if (!Number.isSafeInteger(transactionId) || transactionId <= 0
+        || !Number.isSafeInteger(expectedAmountMinor) || expectedAmountMinor <= 0 || expectedCurrency !== "NGN") {
+        throw new TypeError("Valid Test Mode transaction details are required for refund lookup.");
+      }
+      const data = await request(`/refund?transaction=${encodeURIComponent(String(transactionId))}&perPage=100&page=1`);
+      if (!Array.isArray(data)) throw providerError("PAYMENT_PROVIDER_RESPONSE_INVALID");
+      const refunds = data.filter((item) => {
+        const transaction = item && item.transaction && typeof item.transaction === "object"
+          ? item.transaction.id : item?.transaction;
+        return item && item.domain === "test" && Number(transaction) === transactionId
+          && item.currency === expectedCurrency && safeMinorUnits(item.amount) !== null
+          && ["pending", "processing", "needs-attention", "failed", "processed"].includes(String(item.status || "").toLowerCase());
+      });
+      const processed = refunds.filter((item) => String(item.status).toLowerCase() === "processed");
+      const active = refunds.filter((item) => ["pending", "processing", "needs-attention"].includes(String(item.status).toLowerCase()));
+      const failed = refunds.filter((item) => String(item.status).toLowerCase() === "failed");
+      const processedAmountMinor = processed.reduce((sum, item) => sum + safeMinorUnits(item.amount), 0);
+      const activeAmountMinor = active.reduce((sum, item) => sum + safeMinorUnits(item.amount), 0);
+      const latest = [...refunds].sort((a, b) => {
+        const dateA = Date.parse(a.updatedAt || a.createdAt || "") || 0;
+        const dateB = Date.parse(b.updatedAt || b.createdAt || "") || 0;
+        return dateB - dateA;
+      })[0] || null;
+      const status = active.some((item) => item.status === "needs-attention") ? "needs_attention"
+        : active.some((item) => item.status === "processing") ? "processing"
+          : active.length ? "pending"
+            : processedAmountMinor >= expectedAmountMinor ? "processed"
+              : processedAmountMinor > 0 ? "partially_refunded"
+                : failed.length ? "failed" : "none";
+      return Object.freeze({
+        status,
+        refundAmountMinor: processedAmountMinor + activeAmountMinor,
+        processedAmountMinor,
+        refundReference: latest && typeof latest.reference === "string"
+          && /^[A-Za-z0-9_-]{8,64}$/.test(latest.reference) ? latest.reference : null,
+        refundCount: refunds.length,
+        domain: "test",
+        currency: expectedCurrency,
+      });
+    },
+
     async verify({ reference, expectedAmountMinor, expectedCurrency, expectedCustomerUid }) {
       if (typeof reference !== "string" || !/^kizzpay_[a-f0-9]{32}$/.test(reference)) {
         throw new TypeError("A valid KizzPay payment reference is required.");
       }
 
       const data = await request(`/transaction/verify/${encodeURIComponent(reference)}`);
-      const metadata = data.metadata && typeof data.metadata === "object" ? data.metadata : {};
-      const amountMinor = Number.isSafeInteger(data.amount) && data.amount >= 0 ? data.amount : null;
-      const requestedAmountMinor = Number.isSafeInteger(data.requested_amount) && data.requested_amount >= 0
-        ? data.requested_amount : null;
-      const feeMinor = Number.isSafeInteger(data.fees) && data.fees >= 0 ? data.fees : null;
+      const { metadata, malformed: metadataMalformed } = parseTransactionMetadata(data.metadata);
+      const amountMinor = safeMinorUnits(data.amount);
+      const requestedAmountMinor = safeMinorUnits(data.requested_amount);
+      const feeMinor = safeMinorUnits(data.fees);
       const requestedAmountMatches = requestedAmountMinor === null || requestedAmountMinor === expectedAmountMinor;
       const exactAmountMatch = amountMinor === expectedAmountMinor && requestedAmountMatches;
       const customerPaidFeeMatch = amountMinor !== null && amountMinor > expectedAmountMinor
-        && requestedAmountMinor === expectedAmountMinor
-        && feeMinor !== null
+        && requestedAmountMinor === expectedAmountMinor && feeMinor !== null
         && amountMinor - feeMinor === expectedAmountMinor;
       const amountMatches = exactAmountMatch || customerPaidFeeMatch;
       const amountMatchMode = exactAmountMatch ? "exact_amount"
@@ -362,17 +424,17 @@ export function createPaystackTestProvider({ secretKey, callbackUrl, fetchImpl =
       else if (data.domain !== "test") reason = "wrong_provider_environment";
       else if (!amountMatches) reason = "amount_mismatch";
       else if (data.currency !== expectedCurrency || expectedCurrency !== "NGN") reason = "currency_mismatch";
-      else if (metadata.customer_uid !== expectedCustomerUid) reason = "owner_metadata_mismatch";
-      else if (metadata.kizzpay_reference !== reference) reason = "kizzpay_reference_mismatch";
-      else if (data.status !== "success") reason = "transaction_not_successful";
+      else if (metadataMalformed) reason = "provider_metadata_invalid";
+      else if (typeof metadata.customer_uid === "string" && metadata.customer_uid !== expectedCustomerUid) reason = "owner_metadata_mismatch";
+      else if (typeof metadata.kizzpay_reference === "string" && metadata.kizzpay_reference !== reference) reason = "kizzpay_reference_mismatch";
+      else if (data.status !== "success") reason = data.status === "reversed" ? "transaction_reversed" : "transaction_not_successful";
 
       const providerStatus = typeof data.status === "string" ? data.status.toLowerCase() : "unknown";
-      // Only terminal provider outcomes become terminal KizzPay states.
-      // Unknown/in-progress states remain pending until Paystack confirms.
       const terminalStatus = providerStatus === "failed" ? "failed"
         : providerStatus === "abandoned" ? "abandoned"
-          : providerStatus === "success" && reason === null ? "successful"
-            : "pending";
+          : providerStatus === "reversed" && reason === "transaction_reversed" ? "reversed"
+            : providerStatus === "success" && reason === null ? "successful"
+              : "pending";
 
       return Object.freeze({
         verified: terminalStatus === "successful",
@@ -380,6 +442,7 @@ export function createPaystackTestProvider({ secretKey, callbackUrl, fetchImpl =
         providerStatus,
         reason,
         reference: typeof data.reference === "string" ? data.reference : null,
+        transactionId: Number.isSafeInteger(data.id) && data.id > 0 ? data.id : null,
         amountMinor,
         requestedAmountMinor,
         feeMinor,

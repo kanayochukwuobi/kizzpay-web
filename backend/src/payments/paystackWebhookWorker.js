@@ -128,6 +128,10 @@ export function createPaystackWebhookWorker({
         await eventStore.complete(event.id, leaseToken, "credited");
         return "completed";
       }
+      if (["refund_pending", "refunded", "partially_refunded", "refund_processed_wallet_review_required"].includes(result?.status)) {
+        await eventStore.complete(event.id, leaseToken, "refund_status_recorded");
+        return "completed";
+      }
 
       const errorCode = typeof result?.verificationReason === "string"
         && /^[A-Z0-9_]{1,80}$/.test(result.verificationReason)

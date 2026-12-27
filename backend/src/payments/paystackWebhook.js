@@ -108,12 +108,18 @@ export function createPaystackWebhookRouter({
     }
 
     const eventType = event?.event;
-    const reference = event?.data?.reference;
+    const chargeReference = event?.data?.reference;
+    const refundTransactionReference = event?.data?.transaction_reference
+      || event?.data?.transaction?.reference;
+    const refundEvents = ["refund.pending", "refund.processing", "refund.needs-attention", "refund.failed", "refund.processed"];
+    const isRefundEvent = refundEvents.includes(eventType) && event?.data?.domain === "test"
+      && typeof refundTransactionReference === "string" && /^kizzpay_[a-f0-9]{32}$/.test(refundTransactionReference);
+    const reference = isRefundEvent ? refundTransactionReference : chargeReference;
     const supportedCharge = eventType === "charge.success"
-      && typeof reference === "string" && /^kizzpay_[a-f0-9]{32}$/.test(reference);
+      && typeof chargeReference === "string" && /^kizzpay_[a-f0-9]{32}$/.test(chargeReference);
     const supportedTransfer = ["transfer.success", "transfer.failed", "transfer.reversed"].includes(eventType)
-      && typeof reference === "string" && /^kizzpay_wd_[a-f0-9]{32}$/.test(reference);
-    if (!supportedCharge && !supportedTransfer) return res.sendStatus(200);
+      && typeof chargeReference === "string" && /^kizzpay_wd_[a-f0-9]{32}$/.test(chargeReference);
+    if (!supportedCharge && !supportedTransfer && !isRefundEvent) return res.sendStatus(200);
 
     try {
       const queued = await eventStore.enqueue({

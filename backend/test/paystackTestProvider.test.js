@@ -181,6 +181,47 @@ test("Paystack verification requires successful status and exact owner, referenc
   assert.equal(result.currency, "NGN");
 });
 
+test("Paystack verification accepts blank optional metadata when the unique Test Mode reference and amount match", async () => {
+  const provider = createPaystackTestProvider({
+    secretKey: "sk_test_example123",
+    fetchImpl: async () => jsonResponse({
+      id: 987654, reference: payment.reference, domain: "test",
+      amount: payment.amountMinor, requested_amount: payment.amountMinor, fees: 0,
+      currency: "NGN", status: "success", metadata: "",
+    }),
+  });
+  const result = await provider.verify({
+    reference: payment.reference, expectedAmountMinor: payment.amountMinor,
+    expectedCurrency: "NGN", expectedCustomerUid: payment.customerUid,
+  });
+  assert.equal(result.verified, true);
+  assert.equal(result.transactionId, 987654);
+  assert.equal(result.amountMatchMode, "exact_amount");
+});
+
+test("Paystack Test Mode refund lookup identifies processed and pending refunds by transaction ID", async () => {
+  let refundStatus = "processed";
+  const provider = createPaystackTestProvider({
+    secretKey: "sk_test_example123",
+    fetchImpl: async (url) => {
+      assert.equal(url, "https://api.paystack.co/refund?transaction=987654&perPage=100&page=1");
+      return jsonResponse([{
+        id: 123, transaction: 987654, domain: "test", currency: "NGN",
+        amount: 250000, status: refundStatus, reference: "refund_ref_123",
+      }]);
+    },
+  });
+  const expected = { transactionId: 987654, expectedAmountMinor: 250000, expectedCurrency: "NGN" };
+  const processed = await provider.listRefundsForTransaction(expected);
+  assert.equal(processed.status, "processed");
+  assert.equal(processed.refundAmountMinor, 250000);
+  assert.equal(processed.refundReference, "refund_ref_123");
+  refundStatus = "pending";
+  const pending = await provider.listRefundsForTransaction(expected);
+  assert.equal(pending.status, "pending");
+  assert.equal(pending.refundAmountMinor, 250000);
+});
+
 test("Paystack verification accepts customer-paid fees while matching the original requested amount", async () => {
   const provider = createPaystackTestProvider({
     secretKey: "sk_test_example123",

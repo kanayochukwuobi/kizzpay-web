@@ -361,6 +361,58 @@ export function createFirestorePaymentStore({ db, serverTimestamp }) {
       });
     },
 
+    async markRefundStatus(reference, ownerUid, refund) {
+      if (typeof ownerUid !== "string" || !ownerUid.trim() || !refund || typeof refund !== "object") {
+        throw new TypeError("A valid payment owner and refund status are required.");
+      }
+      const allowedStatuses = new Set(["pending", "processing", "needs_attention", "failed", "processed", "partially_refunded"]);
+      if (!allowedStatuses.has(refund.status) || refund.domain !== "test" || refund.currency !== "NGN"
+        || !Number.isSafeInteger(refund.refundAmountMinor) || refund.refundAmountMinor < 0) {
+        throw new TypeError("The Test Mode refund details are invalid.");
+      }
+      if (refund.refundReference !== null && refund.refundReference !== undefined
+        && (typeof refund.refundReference !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(refund.refundReference))) {
+        throw new TypeError("The refund reference is invalid.");
+      }
+      const ref = collection.doc(paymentDocumentId(reference));
+      return db.runTransaction(async (transaction) => {
+        const snapshot = await transaction.get(ref);
+        if (!snapshot.exists || snapshot.data().ownerUid !== ownerUid.trim()) {
+          const error = new Error("Payment was not found.");
+          error.code = "PAYMENT_NOT_FOUND";
+          throw error;
+        }
+        const payment = snapshot.data();
+        if (["processed", "partially_refunded"].includes(payment.refundStatus)
+          && !["processed", "partially_refunded"].includes(refund.status)) {
+          return Object.freeze({ status: "unchanged", refundStatus: payment.refundStatus });
+        }
+        const patch = {
+          refundStatus: refund.status,
+          refundAmountMinor: refund.refundAmountMinor,
+          refundReference: refund.refundReference || null,
+          refundCurrency: "NGN",
+          refundDomain: "test",
+          refundUpdatedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        };
+        if (["processed", "partially_refunded"].includes(refund.status)) {
+          if (payment.status === "credited") {
+            patch.refundSettlementRequired = true;
+          } else if (!["refunded", "partially_refunded"].includes(payment.status)) {
+            patch.status = refund.status === "processed" ? "refunded" : "partially_refunded";
+            patch.checkoutAuthorizationUrl = null;
+            patch.checkoutAccessCode = null;
+            patch.resolvedAt = serverTimestamp();
+            patch.refundSettlementRequired = false;
+          }
+          patch.refundProcessedAt = serverTimestamp();
+        }
+        transaction.update(ref, patch);
+        return Object.freeze({ status: "updated", paymentStatus: patch.status || payment.status, refundStatus: refund.status });
+      });
+    },
+
     async markCredited(reference, ownerUid, ledgerId) {
       if (typeof ownerUid !== "string" || !ownerUid.trim()
         || typeof ledgerId !== "string" || !ledgerId.trim()) {

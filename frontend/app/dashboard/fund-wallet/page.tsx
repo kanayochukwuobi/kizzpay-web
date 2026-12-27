@@ -65,6 +65,16 @@ const { user, loading } = useAuth();
   const [paystackReady, setPaystackReady] = useState(false);
   const [status, setStatus] = useState<"info" | "success" | "warning" | "error">("info");
   const [message, setMessage] = useState("");
+  const [paymentHeading, setPaymentHeading] = useState("Payment awaiting confirmation");
+  const [mayStartNewPayment, setMayStartNewPayment] = useState(false);
+  const [verificationDetails, setVerificationDetails] = useState<{
+    verificationReason: string | null;
+    providerReportedAmountMinor: number | null;
+    providerRequestedAmountMinor: number | null;
+    providerFeeMinor: number | null;
+    refundStatus: string | null;
+    refundAmountMinor: number | null;
+  } | null>(null);
   const [successDetails, setSuccessDetails] = useState<{ reference: string; ledgerId: string; amountMinor: number; currency: string; createdAt: string } | null>(null);
   const lock = useRef(false);
   const initializeLock = useRef(false);
@@ -157,6 +167,21 @@ const { user, loading } = useAuth();
         signal: controller.signal
       });
       const result = await response.json();
+      const verificationSnapshot = {
+        verificationReason: typeof result.verificationReason === "string" ? result.verificationReason : null,
+        providerReportedAmountMinor: Number.isSafeInteger(result.providerReportedAmountMinor)
+          ? result.providerReportedAmountMinor
+          : Number.isSafeInteger(result.amountMinor) ? result.amountMinor : null,
+        providerRequestedAmountMinor: Number.isSafeInteger(result.providerRequestedAmountMinor)
+          ? result.providerRequestedAmountMinor
+          : Number.isSafeInteger(result.requestedAmountMinor) ? result.requestedAmountMinor : null,
+        providerFeeMinor: Number.isSafeInteger(result.providerFeeMinor)
+          ? result.providerFeeMinor
+          : Number.isSafeInteger(result.feeMinor) ? result.feeMinor : null,
+        refundStatus: typeof result.refundStatus === "string" ? result.refundStatus : null,
+        refundAmountMinor: Number.isSafeInteger(result.refundAmountMinor) ? result.refundAmountMinor : null,
+      };
+      setVerificationDetails(Object.values(verificationSnapshot).some((value) => value !== null) ? verificationSnapshot : null);
       if (response.status === 404 && result.code === "PAYMENT_NOT_FOUND") {
         // A missing local payment record is not proof that the provider payment failed.
         // Stop retrying this unusable reference and let the customer start a fresh attempt.
@@ -168,6 +193,8 @@ const { user, loading } = useAuth();
         setReference("");
         setCheckoutClosed(false);
         setCheckoutActive(false);
+        setMayStartNewPayment(false);
+        setPaymentHeading("Payment request not found");
         setStatus("error");
         setMessage("KizzPay could not find this funding request, so automatic checks have stopped. No wallet credit was made by this check. If you already completed the transfer, contact support before starting another payment.");
         return;
@@ -184,6 +211,9 @@ const { user, loading } = useAuth();
           sessionStorage.removeItem("kizzpay_funding_checkout_closed_reference");
         } catch {}
         clearFundingIdempotencyKey(user.uid, fundingIdempotencyFallback);
+        setVerificationDetails(null);
+        setMayStartNewPayment(false);
+        setPaymentHeading("Payment successful");
         setSuccessDetails({
           reference: targetReference,
           ledgerId,
@@ -196,11 +226,47 @@ const { user, loading } = useAuth();
         setCheckoutActive(false);
         setStatus("success");
         setMessage("KizzPay verified your payment and has credited your spending wallet.");
-      } else if (["failed", "abandoned", "cancelled", "initialization_failed"].includes(result.status)) {
-        // Preserve the reference for later checks; provider success can arrive
-        // after an earlier terminal status was observed.
+      } else if (result.status === "refund_pending") {
+        setCheckoutActive(false);
+        setCheckoutClosed(false);
+        setMayStartNewPayment(false);
+        setPaymentHeading("Refund in progress");
+        setStatus("warning");
+        setMessage("Paystack has recorded a refund request, but it has not been marked as processed yet. KizzPay will not credit this funding request while the refund is pending.");
+      } else if (result.status === "refunded") {
         setCheckoutActive(false);
         setCheckoutClosed(true);
+        setMayStartNewPayment(true);
+        setPaymentHeading("Payment refunded");
+        setStatus("success");
+        setMessage("Paystack confirms this payment has been refunded. The original amount will not be credited to your KizzPay wallet.");
+      } else if (result.status === "partially_refunded") {
+        setCheckoutActive(false);
+        setCheckoutClosed(false);
+        setMayStartNewPayment(false);
+        setPaymentHeading("Partial refund recorded");
+        setStatus("warning");
+        setMessage("Paystack confirms a partial refund. This funding request is being held for reconciliation; your wallet has not been credited.");
+      } else if (result.status === "refund_processed_wallet_review_required") {
+        setCheckoutActive(false);
+        setCheckoutClosed(false);
+        setMayStartNewPayment(false);
+        setPaymentHeading("Refund requires account review");
+        setStatus("warning");
+        setMessage("Paystack has processed a refund for a payment KizzPay had already credited. The wallet entry needs account reconciliation; no automatic wallet debit has been made.");
+      } else if (result.status === "reversal_review") {
+        setCheckoutActive(false);
+        setCheckoutClosed(false);
+        setMayStartNewPayment(false);
+        setPaymentHeading("Transaction reversal under review");
+        setStatus("warning");
+        setMessage("Paystack reports that this transaction was reversed. KizzPay is checking the related refund or reversal record before changing your wallet.");
+      } else if (["failed", "abandoned", "cancelled", "initialization_failed"].includes(result.status)) {
+        // A new request is allowed only after a confirmed failed/cancelled result.
+        setCheckoutActive(false);
+        setCheckoutClosed(true);
+        setMayStartNewPayment(["failed", "cancelled"].includes(result.status));
+        setPaymentHeading(["failed", "cancelled"].includes(result.status) ? "Payment not completed" : "Payment awaiting final status");
         setStatus("warning");
         const terminalMessages: Record<string, string> = {
           failed: "This payment is currently marked as unsuccessful. Your wallet has not been credited.",
@@ -218,10 +284,18 @@ const { user, loading } = useAuth();
           reference_mismatch: "The payment service returned a different transaction reference.",
           owner_metadata_mismatch: "The payment owner could not be matched securely.",
           kizzpay_reference_mismatch: "The payment reference could not be matched securely.",
+          provider_metadata_invalid: "Paystack returned unreadable metadata. The payment cannot be credited until its details are reconciled.",
+          wrong_provider_environment: "The transaction was not returned from Paystack Test Mode.",
+          refund_lookup_unavailable: "KizzPay could not confirm whether Paystack has an active refund for this transaction.",
+          refund_status_storage_unavailable: "Paystack returned refund details, but KizzPay could not safely record that refund status.",
+          transaction_reversed: "Paystack reports a reversal. The transaction needs review before wallet credit.",
           provider_verification_incomplete: "The payment service has not returned all the details needed to confirm this payment.",
         };
         const reason = typeof result.verificationReason === "string" ? result.verificationReason : "";
-        setMessage((reasons[reason] || "Payment is not confirmed yet.") + " Your wallet has not been credited. You can check again manually.");
+        setPaymentHeading(result.status === "credited" ? "Payment credited" : "Payment awaiting confirmation");
+        setMayStartNewPayment(false);
+        const reasonMessage = reasons[reason] || "Paystack has not yet returned a complete, matching confirmation.";
+        setMessage(reasonMessage + " Your wallet has not been credited. The verification details below show what KizzPay received. You can check again manually.");
       }
     } catch (error) {
       if (!controller.signal.aborted) {
@@ -287,7 +361,7 @@ const { user, loading } = useAuth();
       setCheckoutClosed(true);
       setBusy(false);
       setStatus("warning");
-      setMessage("Checkout was left before completion. No wallet credit has been confirmed. You can start another payment.");
+      setMessage("Checkout was left before completion. No wallet credit has been confirmed. Check this transaction before starting another payment.");
     };
     const handleBackNavigation = () => {
       markCheckoutLeft();
@@ -342,6 +416,9 @@ const { user, loading } = useAuth();
     }
     initializeLock.current = true;
     setSuccessDetails(null);
+    setVerificationDetails(null);
+    setMayStartNewPayment(false);
+    setPaymentHeading("Payment awaiting confirmation");
     setCheckoutClosed(false);
     setCheckoutActive(false);
     setBusy(true); setStatus("info"); setMessage("Preparing secure checkout...");
@@ -504,16 +581,18 @@ const { user, loading } = useAuth();
               <button type="button" onClick={startCheckout} disabled={busy || !paystackReady} className="kp-fund-submit">{busy ? "Preparing secure checkout..." : !paystackReady ? "Loading secure checkout..." : "Continue to payment"} <ArrowRight size={17}/></button>
             </> : <div className="kp-fund-result kp-fund-result-pending">
               <span className="kp-fund-result-icon"><Clock3 size={25}/></span>
-              <h3>{checkoutClosed ? "Checkout closed" : "Payment awaiting confirmation"}</h3>
-              <p>{checkoutClosed ? "No wallet credit has been confirmed. If you completed the payment before closing checkout, check its status below." : "KizzPay is confirming your payment. You can also check manually."}</p>
+              <h3>{paymentHeading}</h3>
+              <p>{checkoutClosed && !mayStartNewPayment ? "This checkout is no longer active. Check the existing transaction status before creating another funding request." : "KizzPay is checking the existing Paystack transaction. You can also check manually."}</p>
               <button type="button" onClick={() => void verifyPayment(false)} disabled={busy} className="kp-fund-submit">{busy ? "Checking payment..." : "Check payment status"} <ArrowRight size={17}/></button>
-              {!checkoutClosed && !checkoutActive && <button
-                type="button"
-                className="kp-fund-secondary-action"
-                onClick={() => void startCheckout()}
-                disabled={busy || !paystackReady}
-              >{busy ? "Restoring secure checkout..." : "Resume secure checkout"}</button>}
-              {checkoutClosed && <button type="button" className="kp-fund-secondary-action" onClick={() => {
+              {verificationDetails && <div className="kp-fund-success-summary" aria-label="Provider verification details">
+                {verificationDetails.providerReportedAmountMinor !== null && <div><span>Paystack reported total</span><b>{new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN" }).format(verificationDetails.providerReportedAmountMinor / 100)}</b></div>}
+                {verificationDetails.providerRequestedAmountMinor !== null && <div><span>Paystack requested amount</span><b>{new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN" }).format(verificationDetails.providerRequestedAmountMinor / 100)}</b></div>}
+                {verificationDetails.providerFeeMinor !== null && <div><span>Processing fee</span><b>{new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN" }).format(verificationDetails.providerFeeMinor / 100)}</b></div>}
+                {verificationDetails.refundStatus && <div><span>Refund status</span><b>{verificationDetails.refundStatus.replaceAll("_", " ")}</b></div>}
+                {verificationDetails.refundAmountMinor !== null && <div><span>Refund amount</span><b>{new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN" }).format(verificationDetails.refundAmountMinor / 100)}</b></div>}
+                {verificationDetails.verificationReason && <div><span>Verification reason</span><b>{verificationDetails.verificationReason.replaceAll("_", " ")}</b></div>}
+              </div>}
+              {checkoutClosed && mayStartNewPayment && <button type="button" className="kp-fund-secondary-action" onClick={() => {
                 try {
                   sessionStorage.removeItem("kizzpay_pending_funding_reference");
                   sessionStorage.removeItem("kizzpay_pending_funding_amount");
@@ -523,6 +602,9 @@ const { user, loading } = useAuth();
                 setReference("");
                 setCheckoutClosed(false);
                 setCheckoutActive(false);
+                setMayStartNewPayment(false);
+                setPaymentHeading("Payment awaiting confirmation");
+                setVerificationDetails(null);
                 setStatus("info");
                 setMessage("");
                 setBusy(false);

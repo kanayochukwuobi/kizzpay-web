@@ -338,6 +338,21 @@ test("payment settlement commits the ledger, wallet balance, and payment status 
   assert.equal(documents.get(`walletLedger/${result.ledgerId}`).fingerprint.length, 64);
 });
 
+test("a payment with an active refund cannot be credited by a concurrent ledger settlement", async () => {
+  const reference = `kizzpay_${"f".repeat(32)}`;
+  const { db, documents } = makeFakeFirestore({
+    balanceMinor: 5000,
+    paymentRecord: { reference, ownerUid: "customer-1", amountMinor: 100000, currency: "NGN", status: "pending", refundStatus: "processing" },
+  });
+  const store = createFirestoreLedgerStore({ db, serverTimestamp: () => "SERVER_TIMESTAMP" });
+  await assert.rejects(
+    () => store.post(makeFundingTransaction(reference), { paymentReference: reference, paymentOwnerUid: "customer-1", providerVerified: true }),
+    (error) => error.code === "PAYMENT_STATE_CONFLICT",
+  );
+  assert.equal(documents.get(`walletAccounts/${buildWalletBalanceDocumentId("customer-1", "spend", "NGN")}`).balanceMinor, 5000);
+  assert.equal([...documents.keys()].some((key) => key.startsWith("walletLedger/")), false);
+});
+
 test("a terminal payment cannot be recovered without provider verification", async () => {
   const reference = `kizzpay_${"b".repeat(32)}`;
   const { db, documents } = makeFakeFirestore({

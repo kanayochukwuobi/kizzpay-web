@@ -203,6 +203,17 @@ test("a new signed delivery can requeue a previously failed event but never a co
 });
 
 
+test("durably accepts refund notifications and records that the refund status was reconciled", async () => {
+  const { store, documents } = makeStore();
+  const refundBody = Buffer.from(JSON.stringify({ event: "refund.processed", data: { transaction_reference: event.reference } }));
+  const queued = await store.enqueue({ rawBody: refundBody, eventType: "refund.processed", reference: event.reference });
+  const claimed = await store.claim(queued.eventId, "worker-refund-token-00001", 10_000);
+  assert.equal(claimed.claimed, true);
+  assert.equal(claimed.event.eventType, "refund.processed");
+  assert.equal((await store.complete(queued.eventId, "worker-refund-token-00001", "refund_status_recorded")).status, "completed");
+  assert.equal([...documents.values()][0].outcome, "refund_status_recorded");
+});
+
 test("durably stores transfer outcome events and marks the transfer reconciliation outcome", async () => {
   const { store, documents } = makeStore();
   const transferReference = "kizzpay_wd_" + "b".repeat(32);

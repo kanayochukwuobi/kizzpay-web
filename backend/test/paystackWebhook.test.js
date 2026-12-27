@@ -199,6 +199,19 @@ test("returns a retryable response when durable event persistence fails", async 
 });
 
 
+test("durably queues signed refund lifecycle events using the original transaction reference", async () => {
+  let received;
+  const app = makeApp({
+    eventStore: { async enqueue(input) { received = input; return { created: true, eventId: "c".repeat(64) }; } },
+  });
+  const event = { event: "refund.pending", data: { transaction_reference: reference, domain: "test", amount: "250000", status: "pending" } };
+  const rawBody = Buffer.from(JSON.stringify(event));
+  const response = await postEvent(app, event, { signature: makeSignature(rawBody) });
+  assert.equal(response.status, 200);
+  assert.equal(received.eventType, "refund.pending");
+  assert.equal(received.reference, reference);
+});
+
 test("durably queues signed Paystack transfer outcomes with withdrawal references", async () => {
   let received;
   const app = makeApp({
