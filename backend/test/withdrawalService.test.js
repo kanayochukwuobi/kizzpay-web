@@ -135,7 +135,9 @@ function makeHarness({
     },
     async reserve(input) {
       calls.push({ method: "reserve", input });
-      Object.assign(request, input);
+      Object.assign(request, input, {
+        ownerApprovalStatus: input.ownerApprovalRequired === true ? "pending_owner" : "not_required",
+      });
       const reservedRequest = { ...request, ...input, id: requestId };
       if (!reserveCreated) reservedRequest.status = "pending";
       return { created: reserveCreated, request: reservedRequest };
