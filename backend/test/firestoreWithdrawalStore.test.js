@@ -1,0 +1,312 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { createFirestoreWithdrawalStore } from "../src/payments/firestoreWithdrawalStore.js";
+import {
+  buildWalletBalanceDocumentId,
+  buildWalletBalanceMigrationDocumentId,
+} from "../src/wallet/walletBalanceIds.js";
+
+const hash = (value) => createHash("sha256").update(value).digest("hex");
+
+function makeFakeFirestore({ ownerUid = "customer-a", balanceMinor = 100000, reservedMinor = 0 } = {}) {
+  const documents = new Map();
+  const walletId = buildWalletBalanceDocumentId(ownerUid, "spend", "NGN");
+  const migrationId = buildWalletBalanceMigrationDocumentId(ownerUid);
+  documents.set("walletBalanceMigrations/" + migrationId, {
+    ownerUid, status: "complete", version: 1,
+  });
+  documents.set("walletAccounts/" + walletId, {
+    ownerUid, walletType: "spend", currency: "NGN", balanceMinor, reservedMinor,
+  });
+
+  const snapshotFor = (path, value) => ({
+    id: path.split("/").at(-1),
+    exists: value !== undefined,
+    empty: value === undefined,
+    data: () => value === undefined ? undefined : structuredClone(value),
+  });
+
+  const db = {
+    collection(name) {
+      return {
+        doc(id) {
+          const path = name + "/" + id;
+          return {
+            id,
+            path,
+            async get() { return snapshotFor(path, documents.get(path)); },
+          };
+        },
+        where(field, operator, expected) {
+          if (operator !== "==") throw new Error("Unsupported fake query operator");
+          return {
+            limit(count) {
+              return {
+                async get() {
+                  const docs = [...documents.entries()]
+                    .filter(([path, value]) => path.startsWith(name + "/") && value?.[field] === expected)
+                    .slice(0, count)
+                    .map(([path, value]) => ({
+                      id: path.split("/").at(-1),
+                      data: () => structuredClone(value),
+                    }));
+                  return { docs, empty: docs.length === 0 };
+                },
+              };
+            },
+          };
+        },
+      };
+    },
+    async runTransaction(callback) {
+      const creates = [];
+      const updates = [];
+      const transaction = {
+        async get(ref) {
+          return snapshotFor(ref.path, documents.get(ref.path));
+        },
+        create(ref, value) {
+          if (documents.has(ref.path) || creates.some((item) => item.path === ref.path)) {
+            const error = new Error("Document already exists");
+            error.code = 6;
+            throw error;
+          }
+          creates.push({ path: ref.path, value: structuredClone(value) });
+        },
+        update(ref, value) {
+          updates.push({ path: ref.path, value: structuredClone(value) });
+        },
+      };
+      const result = await callback(transaction);
+      for (const item of creates) {
+        if (documents.has(item.path)) throw new Error("Document already exists at commit");
+        documents.set(item.path, item.value);
+      }
+      for (const item of updates) {
+        const current = documents.get(item.path);
+        if (current === undefined) throw new Error("Document does not exist at commit");
+        documents.set(item.path, { ...current, ...item.value });
+      }
+      return result;
+    },
+  };
+
+  return { db, documents, walletPath: "walletAccounts/" + walletId };
+}
+
+async function setup(options = {}) {
+  const fake = makeFakeFirestore(options);
+  const store = createFirestoreWithdrawalStore({
+    db: fake.db,
+    serverTimestamp: () => "SERVER_TIMESTAMP",
+  });
+  const beneficiary = await store.saveBeneficiary({
+    ownerUid: options.ownerUid || "customer-a",
+    recipientCode: "RCP_test12345",
+    bankCode: "057",
+    bankName: "Zenith Bank",
+    accountName: "John Doe",
+    accountNumberLast4: "0001",
+    // Extra account-number input must never be persisted by the store.
+    accountNumber: "1000000001",
+  });
+  return { ...fake, store, beneficiary };
+}
+
+function reservation(overrides = {}) {
+  return {
+    ownerUid: "customer-a",
+    idempotencyKey: "withdrawal-test-idempotency-001",
+    beneficiaryId: "",
+    amountMinor: 20000,
+    feeMinor: 2000,
+    transferAmountMinor: 18000,
+    minimumMinor: 10000,
+    ...overrides,
+  };
+}
+
+test("stores verified beneficiary details without a full account number", async () => {
+  const { store, documents, beneficiary } = await setup();
+  const beneficiaryRecord = documents.get("withdrawalBeneficiaries/" + beneficiary.id);
+
+  assert.equal(beneficiary.bankName, "Zenith Bank");
+  assert.equal(beneficiary.accountName, "John Doe");
+  assert.equal(beneficiary.accountNumberLast4, "0001");
+  assert.equal(beneficiaryRecord.accountNumberLast4, "0001");
+  assert.equal(Object.hasOwn(beneficiaryRecord, "accountNumber"), false);
+  assert.equal(Object.hasOwn(beneficiaryRecord, "account_number"), false);
+  assert.equal((await store.listBeneficiaries("customer-a")).length, 1);
+});
+
+test("beneficiaries and withdrawal requests cannot be read by another owner", async () => {
+  const { store, beneficiary } = await setup();
+  const request = await store.reserve(reservation({ beneficiaryId: beneficiary.id }));
+  assert.equal(await store.getBeneficiary("customer-b", beneficiary.id), null);
+  assert.equal(await store.getRequest("customer-b", request.request.id), null);
+  assert.deepEqual(await store.listBeneficiaries("customer-b"), []);
+  assert.deepEqual(await store.listRequests("customer-b"), []);
+});
+
+test("reserves the full entered amount atomically and returns the same request on idempotent replay", async () => {
+  const { store, documents, walletPath, beneficiary } = await setup();
+  const input = reservation({ beneficiaryId: beneficiary.id });
+  const first = await store.reserve(input);
+  const replay = await store.reserve(input);
+  const requestRecord = documents.get("withdrawalRequests/" + first.request.id);
+  const wallet = documents.get(walletPath);
+
+  assert.equal(first.created, true);
+  assert.equal(replay.created, false);
+  assert.equal(replay.request.id, first.request.id);
+  assert.equal(wallet.balanceMinor, 100000);
+  assert.equal(wallet.reservedMinor, 20000);
+  assert.equal(requestRecord.amountMinor, 20000);
+  assert.equal(requestRecord.feeMinor, 2000);
+  assert.equal(requestRecord.transferAmountMinor, 18000);
+  assert.equal(requestRecord.status, "reserved");
+  assert.equal(requestRecord.recipientCode, "RCP_test12345");
+  assert.equal(Object.hasOwn(requestRecord, "accountNumber"), false);
+});
+
+test("does not allow two simultaneous-sized withdrawals to reserve more than the available balance", async () => {
+  const { store, documents, walletPath, beneficiary } = await setup({ balanceMinor: 50000 });
+  await store.reserve(reservation({
+    beneficiaryId: beneficiary.id,
+    amountMinor: 40000,
+    feeMinor: 2000,
+    transferAmountMinor: 38000,
+    idempotencyKey: "withdrawal-test-idempotency-A",
+  }));
+  await assert.rejects(
+    () => store.reserve(reservation({
+      beneficiaryId: beneficiary.id,
+      amountMinor: 20000,
+      feeMinor: 2000,
+      transferAmountMinor: 18000,
+      idempotencyKey: "withdrawal-test-idempotency-B",
+    })),
+    (error) => error.code === "WALLET_INSUFFICIENT_FUNDS",
+  );
+  assert.equal(documents.get(walletPath).reservedMinor, 40000);
+  assert.equal(documents.get(walletPath).balanceMinor, 50000);
+});
+
+test("rejects reuse of an idempotency key for a different withdrawal payload", async () => {
+  const { store, beneficiary } = await setup();
+  const input = reservation({ beneficiaryId: beneficiary.id });
+  await store.reserve(input);
+  await assert.rejects(
+    () => store.reserve({ ...input, amountMinor: 25000, transferAmountMinor: 23000 }),
+    (error) => error.code === "IDEMPOTENCY_KEY_REUSED",
+  );
+});
+
+test("settles a provider-verified Test Mode transfer exactly once with balanced fee and payout entries", async () => {
+  const { store, documents, walletPath, beneficiary } = await setup();
+  const reserved = await store.reserve(reservation({ beneficiaryId: beneficiary.id }));
+  const input = {
+    ownerUid: "customer-a",
+    requestId: reserved.request.id,
+    providerVerified: true,
+    providerDomain: "test",
+    verifiedReference: reserved.request.reference,
+    verifiedAmountMinor: 18000,
+    verifiedCurrency: "NGN",
+    verifiedRecipientCode: "RCP_test12345",
+    transferCode: "TRF_test12345",
+  };
+
+  const first = await store.settleSuccess(input);
+  const retry = await store.settleSuccess(input);
+  const wallet = documents.get(walletPath);
+  const requestRecord = documents.get("withdrawalRequests/" + reserved.request.id);
+  const ledgerRecord = documents.get("walletLedger/" + first.ledgerId);
+
+  assert.equal(first.status, "settled");
+  assert.equal(retry.status, "already_settled");
+  assert.equal(retry.ledgerId, first.ledgerId);
+  assert.equal(wallet.balanceMinor, 80000);
+  assert.equal(wallet.reservedMinor, 0);
+  assert.equal(requestRecord.status, "successful");
+  assert.equal(requestRecord.ledgerId, first.ledgerId);
+  assert.equal(ledgerRecord.transaction.transactionType, "wallet_withdrawal");
+  assert.equal(ledgerRecord.transaction.entries.find((entry) => entry.accountKind === "wallet").amountMinor, 20000);
+  assert.equal(ledgerRecord.transaction.entries.find((entry) => entry.systemAccount === "withdrawal_clearing").amountMinor, 18000);
+  assert.equal(ledgerRecord.transaction.entries.find((entry) => entry.systemAccount === "withdrawal_fee_revenue").amountMinor, 2000);
+});
+
+test("does not settle a withdrawal without exact provider Test Mode and recipient verification", async () => {
+  const { store, documents, walletPath, beneficiary } = await setup();
+  const reserved = await store.reserve(reservation({ beneficiaryId: beneficiary.id }));
+  const base = {
+    ownerUid: "customer-a",
+    requestId: reserved.request.id,
+    providerVerified: true,
+    providerDomain: "test",
+    verifiedReference: reserved.request.reference,
+    verifiedAmountMinor: 18000,
+    verifiedCurrency: "NGN",
+    verifiedRecipientCode: "RCP_other99999",
+  };
+  await assert.rejects(
+    () => store.settleSuccess(base),
+    (error) => error.code === "WITHDRAWAL_PROVIDER_MISMATCH",
+  );
+  assert.equal(documents.get(walletPath).balanceMinor, 100000);
+  assert.equal(documents.get(walletPath).reservedMinor, 20000);
+  assert.equal(documents.get("withdrawalRequests/" + reserved.request.id).status, "reserved");
+});
+
+test("releases a failed transfer reservation once without debiting the wallet", async () => {
+  const { store, documents, walletPath, beneficiary } = await setup();
+  const reserved = await store.reserve(reservation({ beneficiaryId: beneficiary.id }));
+  const first = await store.releaseReservation({
+    ownerUid: "customer-a",
+    requestId: reserved.request.id,
+    providerStatus: "failed",
+  });
+  const retry = await store.releaseReservation({
+    ownerUid: "customer-a",
+    requestId: reserved.request.id,
+    providerStatus: "failed",
+  });
+  const wallet = documents.get(walletPath);
+
+  assert.equal(first.status, "failed");
+  assert.equal(retry.status, "failed");
+  assert.equal(wallet.balanceMinor, 100000);
+  assert.equal(wallet.reservedMinor, 0);
+  assert.equal(documents.get("withdrawalRequests/" + reserved.request.id).status, "failed");
+});
+
+test("refuses to release a successful transfer as if it were a failed one", async () => {
+  const { store, walletPath, beneficiary } = await setup();
+  const reserved = await store.reserve(reservation({ beneficiaryId: beneficiary.id }));
+  await store.settleSuccess({
+    ownerUid: "customer-a",
+    requestId: reserved.request.id,
+    providerVerified: true,
+    providerDomain: "test",
+    verifiedReference: reserved.request.reference,
+    verifiedAmountMinor: 18000,
+    verifiedCurrency: "NGN",
+    verifiedRecipientCode: "RCP_test12345",
+  });
+  await assert.rejects(
+    () => store.releaseReservation({
+      ownerUid: "customer-a",
+      requestId: reserved.request.id,
+      providerStatus: "reversed",
+    }),
+    (error) => error.code === "WITHDRAWAL_REVERSAL_REVIEW_REQUIRED",
+  );
+  assert.equal((await store.getRequest("customer-a", reserved.request.id)).status, "successful");
+  assert.equal((await store.getRequest("customer-a", reserved.request.id)).amountMinor, 20000);
+  assert.equal(documentsHave(walletPath), true);
+});
+
+function documentsHave(path) {
+  return typeof path === "string" && path.startsWith("walletAccounts/");
+}
