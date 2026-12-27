@@ -344,7 +344,7 @@ export default function WithdrawPage() {
 
   async function submitTestWithdrawal() {
     if (!user || !selectedBeneficiary || !submissionKey || submitting || !canContinue
-      || !/^\\d{4}$/.test(transactionPin)) return;
+      || !/^\d{4}$/.test(transactionPin)) return;
     if (!pinStatus?.isSet && transactionPin !== confirmTransactionPin) {
       setSubmissionError("The PIN entries do not match.");
       return;
@@ -577,7 +577,7 @@ export default function WithdrawPage() {
                   autoComplete="off"
                   maxLength={4}
                   value={transactionPin}
-                  onChange={(event) => setTransactionPin(event.target.value.replace(/\\D/g, "").slice(0, 4))}
+                  onChange={(event) => setTransactionPin(event.target.value.replace(/\D/g, "").slice(0, 4))}
                   placeholder="••••"
                   aria-label="Four-digit transaction PIN"
                 />
@@ -591,7 +591,7 @@ export default function WithdrawPage() {
                     autoComplete="off"
                     maxLength={4}
                     value={confirmTransactionPin}
-                    onChange={(event) => setConfirmTransactionPin(event.target.value.replace(/\\D/g, "").slice(0, 4))}
+                    onChange={(event) => setConfirmTransactionPin(event.target.value.replace(/\D/g, "").slice(0, 4))}
                     placeholder="••••"
                     aria-label="Confirm four-digit transaction PIN"
                   />
@@ -616,7 +616,7 @@ export default function WithdrawPage() {
                   className="kp-fund-button"
                   onClick={submitTestWithdrawal}
                   disabled={submitting || !canContinue || !submissionKey
-                    || !/^\\d{4}$/.test(transactionPin)
+                    || !/^\d{4}$/.test(transactionPin)
                     || (!pinStatus?.isSet && transactionPin !== confirmTransactionPin)}
                 >
                   {submitting ? "Submitting test transfer..." : "Submit test withdrawal"}
