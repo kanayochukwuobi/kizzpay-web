@@ -6,6 +6,7 @@ import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { createFirestorePaymentStore } from "../src/payments/firestorePaymentStore.js";
 import { createFirestorePaystackWebhookEventStore } from "../src/payments/firestoreWebhookEventStore.js";
 import { createFirestoreLedgerStore } from "../src/wallet/firestoreLedgerStore.js";
+import { createFirestoreWithdrawalStore } from "../src/payments/firestoreWithdrawalStore.js";
 import { createLedgerTransaction } from "../src/wallet/ledgerModel.js";
 import {
   buildWalletBalanceDocumentId,
@@ -18,6 +19,7 @@ let db;
 let paymentStore;
 let ledgerStore;
 let webhookEventStore;
+let withdrawalStore;
 
 before(async () => {
   if (!process.env.FIRESTORE_EMULATOR_HOST) return;
@@ -26,6 +28,7 @@ before(async () => {
   paymentStore = createFirestorePaymentStore({ db, serverTimestamp: FieldValue.serverTimestamp });
   ledgerStore = createFirestoreLedgerStore({ db, serverTimestamp: FieldValue.serverTimestamp });
   webhookEventStore = createFirestorePaystackWebhookEventStore({ db, serverTimestamp: FieldValue.serverTimestamp });
+  withdrawalStore = createFirestoreWithdrawalStore({ db, serverTimestamp: FieldValue.serverTimestamp });
 });
 
 after(async () => {
@@ -183,4 +186,98 @@ test("Firestore webhook inbox deduplicates concurrent deliveries and recovers ex
     "stale_lease",
   );
   assert.equal((await webhookEventStore.complete(eventId, "integration-worker-token-recovered")).status, "completed");
+});
+
+
+test("real Firestore withdrawal reservations serialize concurrent requests and settle once", {
+  skip: !process.env.FIRESTORE_EMULATOR_HOST,
+}, async () => {
+  const ownerUid = "emulator-withdrawal-owner-" + randomUUID();
+  const migrationRef = db.collection("walletBalanceMigrations")
+    .doc(buildWalletBalanceMigrationDocumentId(ownerUid));
+  const balanceRef = db.collection("walletAccounts")
+    .doc(buildWalletBalanceDocumentId(ownerUid, "spend", "NGN"));
+
+  await migrationRef.create({
+    ownerUid,
+    status: "complete",
+    version: 1,
+    completedAt: FieldValue.serverTimestamp(),
+  });
+  await balanceRef.create({
+    ownerUid,
+    walletType: "spend",
+    currency: "NGN",
+    balanceMinor: 50000,
+    reservedMinor: 0,
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+
+  const beneficiary = await withdrawalStore.saveBeneficiary({
+    ownerUid,
+    recipientCode: "RCP_" + randomUUID().replaceAll("-", ""),
+    bankCode: "057",
+    bankName: "Zenith Bank",
+    accountName: "Paystack Test Beneficiary",
+    accountNumberLast4: "0001",
+  });
+
+  const idempotencyKey = "withdrawal-integration-" + randomUUID();
+  const reservationInput = {
+    ownerUid,
+    beneficiaryId: beneficiary.id,
+    idempotencyKey,
+    amountMinor: 30000,
+    feeMinor: 2000,
+    transferAmountMinor: 28000,
+    minimumMinor: 10000,
+  };
+  const concurrentReservations = await Promise.all(
+    Array.from({ length: 8 }, () => withdrawalStore.reserve(reservationInput)),
+  );
+  assert.equal(concurrentReservations.filter((item) => item.created).length, 1);
+  assert.equal(new Set(concurrentReservations.map((item) => item.request.id)).size, 1);
+
+  await assert.rejects(
+    () => withdrawalStore.reserve({
+      ...reservationInput,
+      idempotencyKey: "withdrawal-competing-" + randomUUID(),
+      amountMinor: 25000,
+      transferAmountMinor: 23000,
+    }),
+    (error) => error.code === "WALLET_INSUFFICIENT_FUNDS",
+  );
+
+  const request = concurrentReservations[0].request;
+  const settlementInput = {
+    ownerUid,
+    requestId: request.id,
+    providerVerified: true,
+    providerDomain: "test",
+    verifiedReference: request.reference,
+    verifiedAmountMinor: request.transferAmountMinor,
+    verifiedCurrency: "NGN",
+    verifiedRecipientCode: request.recipientCode,
+    transferCode: "TRF_" + randomUUID().replaceAll("-", ""),
+  };
+  const concurrentSettlements = await Promise.all(
+    Array.from({ length: 8 }, () => withdrawalStore.settleSuccess(settlementInput)),
+  );
+  assert.equal(concurrentSettlements.filter((item) => item.status === "settled").length, 1);
+  assert.equal(concurrentSettlements.filter((item) => item.status === "already_settled").length, 7);
+  assert.equal(new Set(concurrentSettlements.map((item) => item.ledgerId)).size, 1);
+
+  const [storedBalance, storedRequest, storedLedger, otherOwnerRequest] = await Promise.all([
+    balanceRef.get(),
+    withdrawalStore.getRequest(ownerUid, request.id),
+    db.collection("walletLedger").doc(concurrentSettlements[0].ledgerId).get(),
+    withdrawalStore.getRequest("another-owner-" + randomUUID(), request.id),
+  ]);
+  assert.equal(storedBalance.data().balanceMinor, 20000);
+  assert.equal(storedBalance.data().reservedMinor, 0);
+  assert.equal(storedRequest.status, "successful");
+  assert.equal(storedLedger.exists, true);
+  assert.equal(storedLedger.data().transaction.transactionType, "wallet_withdrawal");
+  assert.equal(storedLedger.data().transaction.totalMinor, 30000);
+  assert.equal(otherOwnerRequest, null);
 });
