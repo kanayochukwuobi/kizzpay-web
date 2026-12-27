@@ -14,7 +14,7 @@ import {
   ArrowLeft, ArrowRight, CheckCircle2, ChevronRight, CircleHelp,
   CreditCard, Copy, Fingerprint, Gift, Grid3X3, History,
   LayoutDashboard, LockKeyhole, LogOut, Mail, MessageSquareText,
-  Monitor, Moon, ShieldCheck, Sun, UserRound, Wallet, X,
+  Monitor, Moon, Settings, ShieldCheck, Sun, UserRound, Wallet, X,
 } from "lucide-react";
 import { auth } from "@/lib/firebase";
 import { useAuth } from "@/components/AuthProvider";
