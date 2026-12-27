@@ -130,6 +130,7 @@ export default function WithdrawPage() {
 
   const [submitting, setSubmitting] = useState(false);
   const [checkingStatus, setCheckingStatus] = useState(false);
+  const [verifyingHistoryId, setVerifyingHistoryId] = useState("");
   const [submissionError, setSubmissionError] = useState("");
   const [submissionKey, setSubmissionKey] = useState("");
   const [actionResult, setActionResult] = useState<WithdrawalActionResult | null>(null);
@@ -368,6 +369,7 @@ export default function WithdrawPage() {
         },
       );
       setActionResult(result);
+      setShowReview(false);
       await refreshWalletAndHistory();
     } catch (error) {
       setSubmissionError(error instanceof Error ? error.message : "The Test Mode withdrawal could not be submitted.");
@@ -376,23 +378,31 @@ export default function WithdrawPage() {
     }
   }
 
-  async function checkTransferStatus() {
-    if (!user || !actionResult?.request?.id || checkingStatus) return;
+  async function verifyWithdrawalRequest(requestId: string) {
+    if (!user || checkingStatus || verifyingHistoryId) return;
     setCheckingStatus(true);
+    setVerifyingHistoryId(requestId);
     setSubmissionError("");
     try {
       const result = await apiRequest<WithdrawalActionResult>(
         user,
-        `/api/withdrawals/requests/${actionResult.request.id}/verify`,
+        `/api/withdrawals/requests/${requestId}/verify`,
         { method: "POST", body: JSON.stringify({}) },
       );
       setActionResult(result);
       await refreshWalletAndHistory();
     } catch (error) {
       setSubmissionError(error instanceof Error ? error.message : "The withdrawal status could not be checked.");
+      setHistoryError(error instanceof Error ? error.message : "The withdrawal status could not be checked.");
     } finally {
       setCheckingStatus(false);
+      setVerifyingHistoryId("");
     }
+  }
+
+  async function checkTransferStatus() {
+    if (!actionResult?.request?.id) return;
+    await verifyWithdrawalRequest(actionResult.request.id);
   }
 
   function startAnotherWithdrawal() {
@@ -597,6 +607,16 @@ export default function WithdrawPage() {
                     <span className={`kp-withdraw-history-status kp-withdraw-history-status--${item.status}`}>
                       {statusLabel(item.status)}
                     </span>
+                    {item.status === "pending" ? (
+                      <button
+                        type="button"
+                        className="kp-withdraw-history-check"
+                        onClick={() => verifyWithdrawalRequest(item.id)}
+                        disabled={checkingStatus}
+                      >
+                        {verifyingHistoryId === item.id ? "Checking..." : "Check status"}
+                      </button>
+                    ) : null}
                   </div>
                 </div>
               ))}
