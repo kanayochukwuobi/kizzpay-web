@@ -28,6 +28,7 @@ function beneficiaryView(id, data) {
   return {
     id,
     bankCode: data.bankCode,
+    recipientId: Number.isSafeInteger(data.recipientId) ? data.recipientId : null,
     bankName: data.bankName,
     accountName: data.accountName,
     accountNumberLast4: data.accountNumberLast4,
@@ -69,6 +70,7 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
     async saveBeneficiary(input) {
       if (!validOwner(input?.ownerUid)
         || typeof input.recipientCode !== "string" || !/^RCP_[A-Za-z0-9_-]{4,100}$/.test(input.recipientCode)
+        || !Number.isSafeInteger(input.recipientId) || input.recipientId <= 0
         || typeof input.bankCode !== "string" || !/^[A-Za-z0-9_-]{1,16}$/.test(input.bankCode)
         || typeof input.bankName !== "string" || input.bankName.trim().length < 2 || input.bankName.trim().length > 100
         || typeof input.accountName !== "string" || input.accountName.trim().length < 2 || input.accountName.trim().length > 120
@@ -81,6 +83,7 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
       const record = {
         ownerUid,
         recipientCode: input.recipientCode,
+        recipientId: input.recipientId,
         bankCode: input.bankCode,
         bankName: input.bankName.trim(),
         accountName: input.accountName.trim(),
@@ -97,6 +100,12 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           if (old.ownerUid !== ownerUid || old.recipientCode !== record.recipientCode
             || old.bankCode !== record.bankCode || old.accountNumberLast4 !== record.accountNumberLast4) {
             throw fail("The beneficiary could not be saved.", "WITHDRAWAL_BENEFICIARY_CONFLICT");
+          }
+          // Upgrade older Test Mode beneficiary records with Paystack's numeric
+          // recipient ID so approval callbacks can verify the exact destination.
+          if (old.recipientId !== record.recipientId) {
+            transaction.update(ref, { recipientId: record.recipientId, updatedAt: serverTimestamp() });
+            return { ...old, recipientId: record.recipientId };
           }
           return old;
         }
@@ -188,6 +197,7 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           reference,
           beneficiaryId: input.beneficiaryId,
           recipientCode: beneficiary.recipientCode,
+          recipientId: beneficiary.recipientId,
           bankCode: beneficiary.bankCode,
           bankName: beneficiary.bankName,
           accountName: beneficiary.accountName,
