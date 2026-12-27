@@ -56,9 +56,9 @@ function withdrawalView(id, data) {
   };
 }
 
-export function createFirestoreWithdrawalStore({ db, serverTimestamp }) {
+export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () => Date.now() }) {
   if (!db || typeof db.collection !== "function" || typeof db.runTransaction !== "function"
-    || typeof serverTimestamp !== "function") {
+    || typeof serverTimestamp !== "function" || typeof now !== "function") {
     throw new TypeError("A valid Firestore database and timestamp factory are required.");
   }
 
@@ -227,6 +227,90 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp }) {
         .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))));
     },
 
+    async listOtpPendingRequests(limit = 50) {
+      if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+        throw new TypeError("A valid transfer approval page size is required.");
+      }
+      const snapshot = await requestCollection.where("status", "==", "pending").limit(limit).get();
+      return Object.freeze(snapshot.docs
+        .map((doc) => ({ id: doc.id, ...doc.data() }))
+        .filter((request) => ["otp", "unknown"].includes(request.providerStatus)
+          && validTransferCode(request.providerTransferCode))
+        .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))));
+    },
+
+    async getRequestForAdmin(requestId) {
+      if (!validId(requestId)) throw new TypeError("A valid withdrawal request is required.");
+      const snapshot = await requestCollection.doc(requestId).get();
+      if (!snapshot.exists) return null;
+      return Object.freeze({ id: snapshot.id, ...snapshot.data() });
+    },
+
+    async claimOtpFinalization({ requestId, operatorUid }) {
+      if (!validId(requestId) || !validOwner(operatorUid)) {
+        throw new TypeError("A valid transfer approval request is required.");
+      }
+      const ref = requestCollection.doc(requestId);
+      return db.runTransaction(async (transaction) => {
+        const snapshot = await transaction.get(ref);
+        if (!snapshot.exists) {
+          throw fail("Withdrawal request was not found.", "WITHDRAWAL_NOT_FOUND");
+        }
+        const current = snapshot.data();
+        if (current.status !== "pending"
+          || !["otp", "otp_processing"].includes(current.providerStatus)
+          || !validTransferCode(current.providerTransferCode)) {
+          throw fail("This transfer is not awaiting Paystack OTP approval.", "WITHDRAWAL_OTP_NOT_PENDING");
+        }
+        const claimedAt = current.otpFinalizationClaimedAt;
+        const claimedAtMs = claimedAt instanceof Date ? claimedAt.getTime()
+          : typeof claimedAt?.toMillis === "function" ? claimedAt.toMillis()
+            : typeof claimedAt === "string" ? Date.parse(claimedAt) : NaN;
+        if (current.providerStatus === "otp_processing" && Number.isFinite(claimedAtMs)
+          && now() - claimedAtMs < 120_000) {
+          throw fail("Another approval attempt is already being processed.", "OTP_APPROVAL_IN_PROGRESS");
+        }
+        const claimed = {
+          ...current,
+          id: requestId,
+          providerStatus: "otp_processing",
+          otpFinalizationClaimedAt: new Date(now()),
+          otpFinalizationOperatorUid: operatorUid.trim(),
+        };
+        transaction.update(ref, {
+          providerStatus: "otp_processing",
+          otpFinalizationClaimedAt: claimed.otpFinalizationClaimedAt,
+          otpFinalizationOperatorUid: claimed.otpFinalizationOperatorUid,
+          updatedAt: serverTimestamp(),
+        });
+        return Object.freeze(claimed);
+      });
+    },
+
+    async releaseOtpFinalization({ ownerUid, requestId, restoreOtp = true }) {
+      if (!validOwner(ownerUid) || !validId(requestId) || typeof restoreOtp !== "boolean") {
+        throw new TypeError("A valid transfer approval release is required.");
+      }
+      const ref = requestCollection.doc(requestId);
+      return db.runTransaction(async (transaction) => {
+        const snapshot = await transaction.get(ref);
+        if (!snapshot.exists || snapshot.data()?.ownerUid !== ownerUid.trim()) {
+          return Object.freeze({ released: false });
+        }
+        const current = snapshot.data();
+        if (current.providerStatus !== "otp_processing") {
+          return Object.freeze({ released: false });
+        }
+        transaction.update(ref, {
+          providerStatus: restoreOtp ? "otp" : "unknown",
+          otpFinalizationClaimedAt: null,
+          otpFinalizationOperatorUid: null,
+          updatedAt: serverTimestamp(),
+        });
+        return Object.freeze({ released: true });
+      });
+    },
+
     async markPending({ ownerUid, requestId, providerStatus, transferCode }) {
       if (!validOwner(ownerUid) || !validId(requestId)) throw new TypeError("A valid withdrawal request is required.");
       const ref = requestCollection.doc(requestId);
@@ -245,6 +329,8 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp }) {
           status: "pending",
           providerStatus: safeStatus,
           ...(validTransferCode(transferCode) ? { providerTransferCode: transferCode } : {}),
+          otpFinalizationClaimedAt: null,
+          otpFinalizationOperatorUid: null,
           updatedAt: serverTimestamp(),
         });
         return Object.freeze({ status: "pending" });
