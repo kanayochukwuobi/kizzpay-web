@@ -39,8 +39,10 @@ function assertRequestId(id) {
 }
 
 function safeTransferResult(result, request) {
+  const safeResult = { ...result };
+  delete safeResult.ledgerId;
   return Object.freeze({
-    ...result,
+    ...safeResult,
     request: {
       id: request.id,
       reference: request.reference,
