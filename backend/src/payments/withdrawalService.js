@@ -208,6 +208,9 @@ export function createWithdrawalService({
         requestId: request.id,
         providerStatus: verified.providerStatus || "unknown",
         transferCode: verified.transferCode,
+        verificationReason: verified.reason || "provider_pending",
+        providerReportedAmountMinor: Number.isSafeInteger(verified.amountMinor) && verified.amountMinor >= 0
+          ? verified.amountMinor : null,
       });
       return safeTransferResult({
         status: "pending",
@@ -220,6 +223,7 @@ export function createWithdrawalService({
         ownerUid,
         requestId: request.id,
         providerStatus: "unknown",
+        verificationReason: "verification_unavailable",
       }).catch(() => {});
       return safeTransferResult({
         status: "pending",
@@ -258,6 +262,7 @@ export function createWithdrawalService({
         requestId: request.id,
         providerStatus: initiated.status,
         transferCode: initiated.transferCode,
+        verificationReason: initiated.status === "otp" ? "approval_required" : "provider_pending",
       });
       return safeTransferResult({
         status: "pending",
@@ -268,6 +273,7 @@ export function createWithdrawalService({
         ownerUid,
         requestId: request.id,
         providerStatus: "unknown",
+        verificationReason: "verification_unavailable",
       }).catch(() => {});
       return safeTransferResult({
         status: "pending",

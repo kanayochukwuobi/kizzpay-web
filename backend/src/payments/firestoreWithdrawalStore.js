@@ -7,6 +7,16 @@ const hash = (value) => createHash("sha256").update(value).digest("hex");
 const validOwner = (value) => typeof value === "string" && value.trim().length > 0 && value.length <= 128;
 const validId = (value) => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 const validTransferCode = (value) => typeof value === "string" && /^TRF_[A-Za-z0-9_-]{4,100}$/.test(value);
+const PROVIDER_VERIFICATION_REASONS = new Set([
+  "wrong_provider_environment",
+  "reference_mismatch",
+  "amount_mismatch",
+  "currency_mismatch",
+  "recipient_mismatch",
+  "provider_pending",
+  "approval_required",
+  "verification_unavailable",
+]);
 
 function fail(message, code) {
   const error = new Error(message);
@@ -86,6 +96,10 @@ function adminWithdrawalView(id, data, nowMs) {
     status: awaitingOwner ? "awaiting_owner_approval" : data.status,
     internalStatus: data.status,
     providerStatus: data.providerStatus || null,
+    providerVerificationReason: PROVIDER_VERIFICATION_REASONS.has(data.providerVerificationReason)
+      ? data.providerVerificationReason : null,
+    providerReportedAmountMinor: Number.isSafeInteger(data.providerReportedAmountMinor)
+      && data.providerReportedAmountMinor >= 0 ? data.providerReportedAmountMinor : null,
     riskTier: data.riskTier || "standard",
     ownerApprovalRequired: data.ownerApprovalRequired === true,
     ownerApprovalStatus: recoverableApproval ? "pending_owner" : data.ownerApprovalStatus || "not_required",
@@ -512,8 +526,16 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
       });
     },
 
-    async markPending({ ownerUid, requestId, providerStatus, transferCode }) {
-      if (!validOwner(ownerUid) || !validId(requestId)) throw new TypeError("A valid withdrawal request is required.");
+    async markPending({
+      ownerUid, requestId, providerStatus, transferCode,
+      verificationReason = null, providerReportedAmountMinor = null,
+    }) {
+      if (!validOwner(ownerUid) || !validId(requestId)
+        || (verificationReason !== null && !PROVIDER_VERIFICATION_REASONS.has(verificationReason))
+        || (providerReportedAmountMinor !== null
+          && (!Number.isSafeInteger(providerReportedAmountMinor) || providerReportedAmountMinor < 0))) {
+        throw new TypeError("A valid withdrawal request and provider verification summary are required.");
+      }
       const ref = requestCollection.doc(requestId);
       return db.runTransaction(async (transaction) => {
         const snapshot = await transaction.get(ref);
@@ -529,6 +551,8 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
         transaction.update(ref, {
           status: "pending",
           providerStatus: safeStatus,
+          providerVerificationReason: verificationReason,
+          providerReportedAmountMinor,
           ...(validTransferCode(transferCode) ? { providerTransferCode: transferCode } : {}),
           otpFinalizationClaimedAt: null,
           otpFinalizationOperatorUid: null,
@@ -630,6 +654,8 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
         });
         transaction.update(requestRef, {
           status: "successful", providerStatus: "success",
+          providerVerificationReason: null,
+          providerReportedAmountMinor: null,
           providerTransferCode: validTransferCode(transferCode) ? transferCode : current.providerTransferCode || null,
           otpFinalizationClaimedAt: null,
           otpFinalizationOperatorUid: null,
@@ -675,7 +701,11 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           throw fail("The withdrawal reservation is inconsistent.", "WITHDRAWAL_RESERVATION_CONFLICT");
         }
         const updated = {
-          status: providerStatus, providerStatus, updatedAt: serverTimestamp(),
+          status: providerStatus,
+          providerStatus,
+          providerVerificationReason: null,
+          providerReportedAmountMinor: null,
+          updatedAt: serverTimestamp(),
         };
         transaction.update(balanceRef, {
           reservedMinor: wallet.reservedMinor - current.amountMinor, updatedAt: serverTimestamp(),

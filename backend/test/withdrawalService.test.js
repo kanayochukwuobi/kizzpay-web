@@ -18,6 +18,7 @@ function makeHarness({
   customerProfile = { fullName: "Test Customer", phone: "08012345678" },
   verifiedAmountMinor,
   verifiedRecipientCode,
+  verificationReason = null,
 } = {}) {
   const calls = [];
   const beneficiary = {
@@ -117,6 +118,7 @@ function makeHarness({
         currency: "NGN",
         recipientCode: verifiedRecipientCode ?? request.recipientCode,
         transferCode: "TRF_test12345",
+        reason: verificationReason,
       };
     },
   };
@@ -215,6 +217,8 @@ function makeHarness({
       calls.push({ method: "markPending", input });
       request.status = "pending";
       request.providerStatus = input.providerStatus;
+      request.providerVerificationReason = input.verificationReason || null;
+      request.providerReportedAmountMinor = input.providerReportedAmountMinor ?? null;
       if (input.transferCode) request.providerTransferCode = input.transferCode;
       return { status: "pending" };
     },
@@ -382,6 +386,26 @@ test("does not debit the wallet when a provider verification has a beneficiary m
   assert.equal(result.status, "pending");
   assert.equal(calls.some((call) => call.method === "settleSuccess"), false);
   assert.equal(calls.some((call) => call.method === "markPending"), true);
+});
+
+test("keeps a Paystack-success transfer pending and records the amount mismatch for admin review", async () => {
+  const { service, calls } = makeHarness({
+    verificationStatus: "successful",
+    verificationReason: "amount_mismatch",
+    verifiedAmountMinor: 189950,
+  });
+  const result = await service.createRequest({
+    ownerUid: "customer-a",
+    amount: "2000.00",
+    beneficiaryId,
+    idempotencyKey,
+  });
+  const pending = calls.find((call) => call.method === "markPending");
+  assert.equal(result.status, "pending");
+  assert.equal(pending.input.providerStatus, "success");
+  assert.equal(pending.input.verificationReason, "amount_mismatch");
+  assert.equal(pending.input.providerReportedAmountMinor, 189950);
+  assert.equal(calls.some((call) => call.method === "settleSuccess"), false);
 });
 
 test("an idempotent replay verifies the same transfer instead of creating another request", async () => {

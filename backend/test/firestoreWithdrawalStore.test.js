@@ -268,6 +268,8 @@ test("settles a provider-verified Test Mode transfer exactly once with balanced 
   assert.equal(wallet.reservedMinor, 0);
   assert.equal(requestRecord.status, "successful");
   assert.equal(requestRecord.ledgerId, first.ledgerId);
+  assert.equal(requestRecord.providerVerificationReason ?? null, null);
+  assert.equal(requestRecord.providerReportedAmountMinor ?? null, null);
   assert.equal(ledgerRecord.transaction.transactionType, "wallet_withdrawal");
   assert.equal(ledgerRecord.transaction.entries.find((entry) => entry.accountKind === "wallet").amountMinor, 20000);
   assert.equal(ledgerRecord.transaction.entries.find((entry) => entry.systemAccount === "withdrawal_clearing").amountMinor, 18000);
@@ -362,6 +364,28 @@ test("lists pending OTP requests without exposing them to customers or exposing 
   assert.equal(pending[0].providerTransferCode, "TRF_test12345");
   assert.equal(await store.getRequestForAdmin("f".repeat(64)), null);
   assert.equal(await store.getRequest("customer-b", reserved.request.id), null);
+});
+
+test("exposes provider verification mismatch details to admin only", async () => {
+  const { store, beneficiary } = await setup();
+  const reserved = await store.reserve(reservation({ beneficiaryId: beneficiary.id }));
+  await store.markPending({
+    ownerUid: "customer-a",
+    requestId: reserved.request.id,
+    providerStatus: "success",
+    verificationReason: "amount_mismatch",
+    providerReportedAmountMinor: 17950,
+  });
+
+  const adminPage = await store.listAllRequestsForAdmin({ limit: 10 });
+  const adminRow = adminPage.withdrawals.find((item) => item.id === reserved.request.id);
+  const customerView = await store.getRequest("customer-a", reserved.request.id);
+
+  assert.equal(adminRow.providerStatus, "success");
+  assert.equal(adminRow.providerVerificationReason, "amount_mismatch");
+  assert.equal(adminRow.providerReportedAmountMinor, 17950);
+  assert.equal(Object.hasOwn(customerView, "providerVerificationReason"), false);
+  assert.equal(Object.hasOwn(customerView, "providerReportedAmountMinor"), false);
 });
 
 test("claims a transfer OTP once and releases the claim without writing the OTP", async () => {

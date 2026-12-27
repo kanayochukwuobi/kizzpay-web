@@ -37,6 +37,8 @@ type AdminWithdrawal = {
   status: WithdrawalStatus | string;
   internalStatus: string;
   providerStatus?: string | null;
+  providerVerificationReason?: string | null;
+  providerReportedAmountMinor?: number | null;
   riskTier: "standard" | "elevated" | "high" | "critical";
   ownerApprovalRequired: boolean;
   ownerApprovalStatus: string;
@@ -83,6 +85,20 @@ function statusLabel(status: string) {
     case "pending":
     case "reserved": return "Pending";
     default: return status.replaceAll("_", " ");
+  }
+}
+
+function verificationReasonLabel(reason: string) {
+  switch (reason) {
+    case "wrong_provider_environment": return "Provider environment mismatch";
+    case "reference_mismatch": return "Transfer reference mismatch";
+    case "amount_mismatch": return "Paystack amount differs from expected payout";
+    case "currency_mismatch": return "Currency mismatch";
+    case "recipient_mismatch": return "Bank recipient details mismatch";
+    case "provider_pending": return "Paystack is still processing";
+    case "approval_required": return "Paystack approval is required";
+    case "verification_unavailable": return "KizzPay could not complete provider verification";
+    default: return "Additional verification is required";
   }
 }
 
@@ -359,6 +375,7 @@ export default function AdminWithdrawalsPage() {
                   && item.internalStatus === "reserved";
                 const isCritical = item.riskTier === "critical";
                 const isBusy = approvingId === item.id;
+                const providerReportsSuccess = item.status === "pending" && item.providerStatus === "success";
                 return (
                   <article key={item.id} style={{ border: "1px solid var(--line,#e8ebf3)", borderRadius: 14, padding: 18, display: "grid", gap: 14 }}>
                     <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 16, flexWrap: "wrap" }}>
@@ -380,7 +397,7 @@ export default function AdminWithdrawalsPage() {
                           Fee {formatNaira(item.feeMinor)} · Net {formatNaira(item.transferAmountMinor)}
                         </span>
                         <span style={{ display: "inline-flex", marginTop: 8, padding: "5px 8px", borderRadius: 999, background: item.status === "successful" ? "#eaf8ef" : item.status === "failed" || item.status === "reversed" ? "#fff0ef" : "#eef3ff", color: item.status === "successful" ? "#167344" : item.status === "failed" || item.status === "reversed" ? "#ad3434" : "#175bd5", fontSize: 10, fontWeight: 800 }}>
-                          {statusLabel(item.status)}
+                          {providerReportsSuccess ? "Pending · Paystack reports success" : statusLabel(item.status)}
                         </span>
                         <span style={{ display: "block", marginTop: 6, fontSize: 10, color: "var(--muted,#69718a)" }}>
                           Risk: {riskLabel(item.riskTier)}
@@ -388,8 +405,27 @@ export default function AdminWithdrawalsPage() {
                       </div>
                     </div>
 
+                    {providerReportsSuccess ? (
+                      <div style={{ padding: 13, borderRadius: 11, background: "#fff8e8", border: "1px solid #f0d9a8", color: "#79520b", fontSize: 12 }}>
+                        <b>Paystack reports success, but KizzPay has not completed its verification and ledger settlement.</b>
+                        <div style={{ marginTop: 5 }}>
+                          {item.providerVerificationReason
+                            ? verificationReasonLabel(item.providerVerificationReason)
+                            : "The provider result is awaiting a complete KizzPay verification check."}
+                          {item.providerReportedAmountMinor !== null && item.providerReportedAmountMinor !== undefined
+                            ? ` Paystack amount: ${formatNaira(item.providerReportedAmountMinor)}; expected payout: ${formatNaira(item.transferAmountMinor)}.`
+                            : ""}
+                        </div>
+                        <div style={{ marginTop: 5 }}>Do not create another withdrawal for this request while it is being reconciled.</div>
+                      </div>
+                    ) : null}
+
                     <div style={{ display: "flex", flexWrap: "wrap", gap: 16, borderTop: "1px solid var(--line,#e8ebf3)", paddingTop: 10, color: "var(--muted,#69718a)", fontSize: 11 }}>
-                      <span>Provider status: {item.providerStatus || "Not initiated"}</span>
+                      <span>Paystack status: {item.providerStatus || "Not initiated"}</span>
+                      {item.providerVerificationReason ? <span>Verification: {verificationReasonLabel(item.providerVerificationReason)}</span> : null}
+                      {item.providerReportedAmountMinor !== null && item.providerReportedAmountMinor !== undefined
+                        ? <span>Paystack amount: {formatNaira(item.providerReportedAmountMinor)} · Expected payout: {formatNaira(item.transferAmountMinor)}</span>
+                        : null}
                       <span>Settled: {formatDate(item.settledAt)}</span>
                       {item.ownerApprovedAt ? <span>Owner approved: {formatDate(item.ownerApprovedAt)}</span> : null}
                     </div>
