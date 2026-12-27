@@ -56,7 +56,23 @@ function withdrawalView(id, data) {
   };
 }
 
-function adminWithdrawalView(id, data) {
+function timestampMillis(value) {
+  if (value instanceof Date) return value.getTime();
+  if (typeof value?.toMillis === "function") return value.toMillis();
+  if (typeof value === "string") {
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) ? parsed : NaN;
+  }
+  return NaN;
+}
+
+function adminWithdrawalView(id, data, nowMs) {
+  const claimTime = timestampMillis(data.ownerApprovalProcessingAt);
+  const recoverableApproval = data.ownerApprovalStatus === "approved"
+    && data.status === "reserved" && Number.isFinite(claimTime)
+    && nowMs - claimTime >= 120_000;
+  const awaitingOwner = data.status === "reserved" && data.ownerApprovalRequired === true
+    && (data.ownerApprovalStatus === "pending_owner" || recoverableApproval);
   return Object.freeze({
     id,
     reference: data.reference,
@@ -67,13 +83,12 @@ function adminWithdrawalView(id, data) {
     feeMinor: data.feeMinor,
     transferAmountMinor: data.transferAmountMinor,
     currency: "NGN",
-    status: data.status === "reserved" && data.ownerApprovalStatus === "pending_owner"
-      ? "awaiting_owner_approval" : data.status,
+    status: awaitingOwner ? "awaiting_owner_approval" : data.status,
     internalStatus: data.status,
     providerStatus: data.providerStatus || null,
     riskTier: data.riskTier || "standard",
     ownerApprovalRequired: data.ownerApprovalRequired === true,
-    ownerApprovalStatus: data.ownerApprovalStatus || "not_required",
+    ownerApprovalStatus: recoverableApproval ? "pending_owner" : data.ownerApprovalStatus || "not_required",
     ownerApprovedAt: data.ownerApprovedAt || null,
     ownerApprovedBy: data.ownerApprovedBy || null,
     beneficiary: Object.freeze({
@@ -308,7 +323,7 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
       const hasMore = snapshot.docs.length > limit;
       const pageDocs = hasMore ? snapshot.docs.slice(0, limit) : snapshot.docs;
       const withdrawals = pageDocs.map((document) =>
-        adminWithdrawalView(document.id, document.data()));
+        adminWithdrawalView(document.id, document.data(), now()));
       return Object.freeze({
         withdrawals: Object.freeze(withdrawals),
         nextCursor: hasMore && pageDocs.length ? pageDocs[pageDocs.length - 1].id : null,
@@ -331,9 +346,13 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
         const claimedAtMs = claimedAt instanceof Date ? claimedAt.getTime()
           : typeof claimedAt?.toMillis === "function" ? claimedAt.toMillis()
             : typeof claimedAt === "string" ? Date.parse(claimedAt) : NaN;
-        if (current.ownerApprovalStatus === "approved"
-          && Number.isFinite(claimedAtMs) && now() - claimedAtMs < 120_000) {
-          throw fail("This withdrawal approval is already being processed.", "WITHDRAWAL_OWNER_APPROVAL_IN_PROGRESS");
+        if (current.ownerApprovalStatus === "approved") {
+          if (!Number.isFinite(claimedAtMs)) {
+            throw fail("This withdrawal has already been approved.", "WITHDRAWAL_OWNER_APPROVAL_NOT_REQUIRED");
+          }
+          if (now() - claimedAtMs < 120_000) {
+            throw fail("This withdrawal approval is already being processed.", "WITHDRAWAL_OWNER_APPROVAL_IN_PROGRESS");
+          }
         }
         if (!["pending_owner", "approved"].includes(current.ownerApprovalStatus)) {
           throw fail("This withdrawal is not awaiting owner approval.", "WITHDRAWAL_OWNER_APPROVAL_NOT_REQUIRED");
