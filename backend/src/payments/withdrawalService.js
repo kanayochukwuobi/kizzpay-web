@@ -409,6 +409,20 @@ export function createWithdrawalService({ provider, withdrawalStore, getFeatureS
         throw error;
       }
     },
+    async reconcileTransferWebhook({ reference }) {
+      if (typeof reference !== "string" || !/^kizzpay_wd_[a-f0-9]{32}$/.test(reference)
+        || typeof withdrawalStore.getRequestByReference !== "function") {
+        throw new TypeError("A valid Test Mode withdrawal reference is required.");
+      }
+      const request = await withdrawalStore.getRequestByReference(reference);
+      if (!request) return Object.freeze({ found: false, status: "ignored" });
+      if (["successful", "failed", "reversed"].includes(request.status)) {
+        return Object.freeze({ found: true, status: request.status });
+      }
+      const result = await verifyAndSettle(request.ownerUid, request);
+      return Object.freeze({ found: true, status: result.status });
+    },
+
     async validatePaystackTransferApproval({ reference, amountMinor, recipientId, currency, source }) {
       if (typeof withdrawalStore.getRequestByReference !== "function"
         || typeof reference !== "string" || !/^kizzpay_wd_[a-f0-9]{32}$/.test(reference)
