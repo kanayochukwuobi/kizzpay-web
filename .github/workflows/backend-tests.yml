@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - kizzpay-rebuild
+      - mock-funding-lifecycle-validation
   pull_request:
     branches:
       - main
@@ -169,7 +170,7 @@ jobs:
         run: npm ci --prefix frontend
 
       - name: Run frontend funding state regression tests
-        run: node --test frontend/test/fundingAttemptState.test.mjs
+        run: node --test frontend/test/fundingAttemptState.test.mjs frontend/test/mockFundingLifecycle.test.mjs
 
       - name: Build frontend
         run: npm run build --prefix frontend
