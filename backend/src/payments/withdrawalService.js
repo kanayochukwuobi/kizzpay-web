@@ -306,6 +306,7 @@ export function createWithdrawalService({ provider, withdrawalStore, getFeatureS
       const beneficiary = await withdrawalStore.saveBeneficiary({
         ownerUid,
         recipientCode: recipient.recipientCode,
+        recipientId: recipient.recipientId,
         bankCode: recipient.bankCode,
         bankName: recipient.bankName,
         accountName: recipient.accountName,
@@ -402,11 +403,12 @@ export function createWithdrawalService({ provider, withdrawalStore, getFeatureS
         throw error;
       }
     },
-    async validatePaystackTransferApproval({ reference, amountMinor, recipientCode, currency, source }) {
+    async validatePaystackTransferApproval({ reference, amountMinor, recipientId, currency, source }) {
       if (typeof withdrawalStore.getRequestByReference !== "function"
         || typeof reference !== "string" || !/^kizzpay_wd_[a-f0-9]{32}$/.test(reference)
         || !Number.isSafeInteger(amountMinor) || amountMinor <= 0
-        || typeof recipientCode !== "string" || currency !== "NGN" || source !== "balance") {
+        || !Number.isSafeInteger(recipientId) || recipientId <= 0
+        || currency !== "NGN" || source !== "balance") {
         return false;
       }
       const request = await withdrawalStore.getRequestByReference(reference);
@@ -414,7 +416,7 @@ export function createWithdrawalService({ provider, withdrawalStore, getFeatureS
       return request.reference === reference
         && request.transferAmountMinor === amountMinor
         && request.currency === "NGN"
-        && request.recipientCode === recipientCode
+        && request.recipientId === recipientId
         && Number.isSafeInteger(request.amountMinor)
         && request.amountMinor > request.transferAmountMinor;
     },
