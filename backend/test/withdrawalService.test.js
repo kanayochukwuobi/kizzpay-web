@@ -83,7 +83,8 @@ function makeHarness({
     },
     async verifyTransfer(input) {
       calls.push({ method: "verifyTransfer", input });
-      if (verifyError) throw verifyError;
+      if (typeof verifyError === "function") verifyError(calls.filter((call) => call.method === "verifyTransfer").length);
+      else if (verifyError) throw verifyError;
       return {
         verified: verificationStatus === "successful",
         status: verificationStatus,
@@ -310,7 +311,11 @@ test("an idempotent replay verifies the same transfer instead of creating anothe
 test("retries the same provider reference only after Paystack says no transfer exists", async () => {
   const { service, calls } = makeHarness({
     reserveCreated: false,
-    verifyError: Object.assign(new Error("sanitized provider missing reference"), { code: "TRANSFER_NOT_FOUND" }),
+    verifyError: (attempt) => {
+      if (attempt === 1) {
+        throw Object.assign(new Error("sanitized provider missing reference"), { code: "TRANSFER_NOT_FOUND" });
+      }
+    },
   });
   const result = await service.createRequest({
     ownerUid: "customer-a",
