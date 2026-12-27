@@ -66,7 +66,10 @@ export function createSecurityEventRecorder({
     const ipHash = typeof hashSecret === "string" && Buffer.byteLength(hashSecret, "utf8") >= 32
       ? createHmac("sha256", hashSecret).update(ip).digest("hex")
       : null;
-    const path = String(req.path || "/").slice(0, 180);
+    const requestPath = String(req.path || "/");
+    const path = requestPath.startsWith("/paystack/transfer-approval/")
+      ? "/paystack/transfer-approval/[token]"
+      : requestPath.slice(0, 180);
     const userAgent = String(req.headers?.["user-agent"] || "").slice(0, 180);
     const event = {
       category,
