@@ -19,7 +19,8 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
   if (!paymentStore || typeof paymentStore.reserveInitialization !== "function"
     || typeof paymentStore.markInitializationReady !== "function"
     || typeof paymentStore.markInitializationUncertain !== "function"
-    || typeof paymentStore.get !== "function" || typeof paymentStore.markProviderStatus !== "function") {
+    || typeof paymentStore.get !== "function" || typeof paymentStore.markProviderStatus !== "function"
+    || typeof paymentStore.markCheckoutAbandoned !== "function") {
     throw new TypeError("A payment store with initialization idempotency support is required.");
   }
   if (!ledgerStore || typeof ledgerStore.post !== "function") {
@@ -41,6 +42,7 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
       refundStatus: current.refundStatus || null,
       refundAmountMinor: Number.isSafeInteger(current.refundAmountMinor) ? current.refundAmountMinor : null,
       refundReference: typeof current.refundReference === "string" ? current.refundReference : null,
+      checkoutAbandoned: current.customerCheckoutState === "abandoned" && current.status !== "credited",
     };
     if (current.status === "credited") {
       if (["processed", "partially_refunded"].includes(current.refundStatus)) {
@@ -71,6 +73,25 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
       amountMinor: current.amountMinor, currency: current.currency, ...diagnostics });
   }
   return Object.freeze({
+    async abandonCheckout({ ownerUid, reference }) {
+      if (typeof ownerUid !== "string" || !ownerUid.trim()) {
+        throw new TypeError("An authenticated wallet owner is required.");
+      }
+      if (typeof reference !== "string" || !/^kizzpay_[a-f0-9]{32}$/.test(reference)) {
+        throw new TypeError("A valid payment reference is required.");
+      }
+      const payment = await paymentStore.get(reference);
+      if (!payment || payment.ownerUid !== ownerUid.trim()) {
+        throw safePaymentError("Payment was not found.", "PAYMENT_NOT_FOUND");
+      }
+      if (payment.status === "credited"
+        || ["refunded", "partially_refunded"].includes(payment.status)) {
+        return currentPaymentResult(reference, payment.ownerUid);
+      }
+      await paymentStore.markCheckoutAbandoned(reference, payment.ownerUid);
+      return currentPaymentResult(reference, payment.ownerUid);
+    },
+
     async initialize({ ownerUid, amount, customerEmail, idempotencyKey = randomUUID() }) {
       if (typeof ownerUid !== "string" || !ownerUid.trim()) {
         throw new TypeError("An authenticated wallet owner is required.");
