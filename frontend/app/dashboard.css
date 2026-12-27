@@ -4481,7 +4481,8 @@ html[data-theme="dark"] .kp-app-loading__brand,body[data-theme="dark"] .kp-app-l
 .kp-withdraw-pin-field input{
   display:block;width:100%;padding:13px 14px;border:1px solid var(--kp-border);
   border-radius:11px;background:var(--kp-surface-2);color:var(--kp-text);
-  font:700 16px/1.2 inherit;letter-spacing:.32em;outline:0;
+  font-family:inherit;font-size:16px;font-weight:700;line-height:1.2;
+  letter-spacing:.32em;outline:0;
 }
 .kp-withdraw-pin-field input:focus{border-color:var(--kp-accent);box-shadow:0 0 0 3px rgba(36,109,242,.1)}
 .kp-withdraw-pin-helper{margin:9px 0 0!important;color:var(--kp-muted)!important;font-size:10px!important;line-height:1.55}
