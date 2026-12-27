@@ -46,6 +46,27 @@ function makeHarness({ provider: suppliedProvider, now } = {}) {
       const record = payments.get(reference);
       return record ? { ...record } : null;
     },
+    async markCheckoutAbandoned(reference, ownerUid) {
+      const record = payments.get(reference);
+      if (!record || record.ownerUid !== ownerUid) {
+        throw Object.assign(new Error("payment owner mismatch"), { code: "PAYMENT_NOT_FOUND" });
+      }
+      if (record.status === "credited") return { status: "already_credited", paymentStatus: "credited" };
+      if (["refunded", "partially_refunded"].includes(record.status)) {
+        return { status: "already_resolved", paymentStatus: record.status };
+      }
+      if (record.customerCheckoutState === "abandoned") {
+        return { status: "already_abandoned", paymentStatus: record.status };
+      }
+      payments.set(reference, {
+        ...record,
+        customerCheckoutState: "abandoned",
+        customerCheckoutAbandonedAt: "SERVER_TIMESTAMP",
+        checkoutAuthorizationUrl: null,
+        checkoutAccessCode: null,
+      });
+      return { status: "abandoned", paymentStatus: record.status };
+    },
     async markProviderStatus(reference, ownerUid, status, providerStatus) {
       const record = payments.get(reference);
       if (!record || record.ownerUid !== ownerUid) throw new Error("payment owner mismatch");
@@ -578,4 +599,48 @@ test("wallet funding keeps an abandoned provider session distinct from cancellat
   const result = await service.verify({ ownerUid: "customer-a", reference: initialized.reference });
   assert.equal(result.status, "abandoned");
   assert.equal(payments.get(initialized.reference).status, "abandoned");
+});
+
+ 
+test("checkout expiry marks the customer session abandoned without falsifying Paystack status", async () => {
+  const { service, payments, provider, getLedgerPostCount } = makeHarness();
+  const initialized = await service.initialize({ ownerUid: "customer-a", amount: "1000" });
+  const abandoned = await service.abandonCheckout({
+    ownerUid: "customer-a",
+    reference: initialized.reference,
+  });
+  const stored = payments.get(initialized.reference);
+  assert.equal(abandoned.status, "pending");
+  assert.equal(abandoned.checkoutAbandoned, true);
+  assert.equal(stored.status, "pending");
+  assert.equal(stored.customerCheckoutState, "abandoned");
+  assert.equal(stored.checkoutAccessCode, null);
+  assert.equal(stored.checkoutAuthorizationUrl, null);
+
+  await provider.completeForTest(initialized.reference);
+  const recovered = await service.verify({ ownerUid: "customer-a", reference: initialized.reference });
+  assert.equal(recovered.status, "credited");
+  assert.equal(recovered.credited, true);
+  assert.equal(payments.get(initialized.reference).status, "credited");
+  assert.equal(getLedgerPostCount(), 1);
+});
+
+test("checkout expiry is owner-scoped", async () => {
+  const { service, payments } = makeHarness();
+  const initialized = await service.initialize({ ownerUid: "customer-a", amount: "1000" });
+  await assert.rejects(
+    () => service.abandonCheckout({ ownerUid: "customer-b", reference: initialized.reference }),
+    { code: "PAYMENT_NOT_FOUND" },
+  );
+  assert.equal(payments.get(initialized.reference).customerCheckoutState, undefined);
+});
+
+test("checking an expired customer checkout preserves its reusable-form marker while provider is pending", async () => {
+  const { service, payments } = makeHarness();
+  const initialized = await service.initialize({ ownerUid: "customer-a", amount: "1000" });
+  await service.abandonCheckout({ ownerUid: "customer-a", reference: initialized.reference });
+  const checked = await service.verify({ ownerUid: "customer-a", reference: initialized.reference });
+  assert.equal(checked.status, "pending");
+  assert.equal(checked.checkoutAbandoned, true);
+  assert.equal(payments.get(initialized.reference).customerCheckoutState, "abandoned");
 });
