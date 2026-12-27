@@ -15,6 +15,12 @@ async function withApi({ authenticated = true, service } = {}, run) {
       req.firebaseUser = { uid: "uid-from-verified-token" };
       return next();
     },
+    verifyTransactionPin: async ({ pin }) => {
+      if (pin !== "4826") {
+        throw Object.assign(new Error("The transaction PIN is incorrect."), { code: "TRANSACTION_PIN_INVALID" });
+      }
+      return true;
+    },
     withdrawalService: service || {
       async createTestBeneficiary({ ownerUid }) {
         return { reused: false, beneficiary: { id: "a".repeat(64), ownerUid } };
@@ -87,6 +93,22 @@ test("withdrawal creation requires an idempotency key", async () => {
   });
 });
 
+test("withdrawal creation requires a four-digit PIN", async () => {
+  await withApi({}, async (base) => {
+    const response = await fetch(base + "/api/withdrawals/requests", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer valid-test-token",
+        "Content-Type": "application/json",
+        "Idempotency-Key": "withdrawal-api-idempotency-key-01",
+      },
+      body: JSON.stringify({ amount: "2000.00", beneficiaryId: "a".repeat(64) }),
+    });
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).code, "TRANSACTION_PIN_INVALID");
+  });
+});
+
 test("withdrawal owner identity comes only from verified auth, never the request body", async () => {
   let received;
   await withApi({
@@ -116,6 +138,7 @@ test("withdrawal owner identity comes only from verified auth, never the request
         ownerUid: "attacker-selected-uid",
         amount: "2000.00",
         beneficiaryId: "a".repeat(64),
+        pin: "4826",
       }),
     });
     assert.equal(response.status, 200);
