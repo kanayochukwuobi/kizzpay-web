@@ -402,6 +402,23 @@ export function createWithdrawalService({ provider, withdrawalStore, getFeatureS
         throw error;
       }
     },
+    async validatePaystackTransferApproval({ reference, amountMinor, recipientCode, currency, source }) {
+      if (typeof withdrawalStore.getRequestByReference !== "function"
+        || typeof reference !== "string" || !/^kizzpay_wd_[a-f0-9]{32}$/.test(reference)
+        || !Number.isSafeInteger(amountMinor) || amountMinor <= 0
+        || typeof recipientCode !== "string" || currency !== "NGN" || source !== "balance") {
+        return false;
+      }
+      const request = await withdrawalStore.getRequestByReference(reference);
+      if (!request || request.status !== "reserved" || request.providerStatus !== null) return false;
+      return request.reference === reference
+        && request.transferAmountMinor === amountMinor
+        && request.currency === "NGN"
+        && request.recipientCode === recipientCode
+        && Number.isSafeInteger(request.amountMinor)
+        && request.amountMinor > request.transferAmountMinor;
+    },
+
     async listPaystackTransferApprovals() {
       const requests = await withdrawalStore.listOtpPendingRequests(100);
       return Object.freeze(requests.map(safeApprovalView));
