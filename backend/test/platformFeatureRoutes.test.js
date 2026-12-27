@@ -51,6 +51,9 @@ test("platform feature status defaults to locked and is publicly readable", asyn
       withdrawalEnabled: false,
       withdrawalFeeMinor: 0,
       withdrawalMinimumMinor: 100000,
+      withdrawalMonitorThresholdMinor: 10000000,
+      withdrawalOwnerApprovalThresholdMinor: 50000000,
+      withdrawalCriticalThresholdMinor: 100000000,
     });
   });
 });
@@ -193,6 +196,43 @@ test("platform feature updates reject unsupported keys", async () => {
       method: "PUT",
       headers: { Authorization: "Bearer test-token", "Content-Type": "application/json" },
       body: JSON.stringify({ withdrawalEnabled: true, ownerUid: "untrusted" }),
+    });
+    assert.equal(response.status, 400);
+    assert.deepEqual(stored, {});
+  });
+});
+
+
+test("the owner can set ordered withdrawal risk thresholds", async () => {
+  await withApi({ owner: true }, async (base, stored) => {
+    const response = await fetch(base + "/api/admin/platform/features", {
+      method: "PUT",
+      headers: { Authorization: "Bearer test-token", "Content-Type": "application/json" },
+      body: JSON.stringify({
+        withdrawalMonitorThresholdMinor: 10000000,
+        withdrawalOwnerApprovalThresholdMinor: 50000000,
+        withdrawalCriticalThresholdMinor: 100000000,
+      }),
+    });
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    assert.equal(data.withdrawalMonitorThresholdMinor, 10000000);
+    assert.equal(data.withdrawalOwnerApprovalThresholdMinor, 50000000);
+    assert.equal(data.withdrawalCriticalThresholdMinor, 100000000);
+    assert.equal(stored.withdrawalOwnerApprovalThresholdMinor, 50000000);
+  });
+});
+
+test("risk thresholds must be valid and ordered", async () => {
+  await withApi({ owner: true }, async (base, stored) => {
+    const response = await fetch(base + "/api/admin/platform/features", {
+      method: "PUT",
+      headers: { Authorization: "Bearer test-token", "Content-Type": "application/json" },
+      body: JSON.stringify({
+        withdrawalMonitorThresholdMinor: 50000000,
+        withdrawalOwnerApprovalThresholdMinor: 10000000,
+        withdrawalCriticalThresholdMinor: 100000000,
+      }),
     });
     assert.equal(response.status, 400);
     assert.deepEqual(stored, {});
