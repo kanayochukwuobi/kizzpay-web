@@ -280,8 +280,11 @@ export function createWithdrawalService({ provider, withdrawalStore, getFeatureS
       const existing = await withdrawalStore.listBeneficiaries(ownerUid, 100);
       const saved = existing.find((item) => item.bankCode === TEST_ACCOUNT.bankCode
         && item.accountNumberLast4 === TEST_ACCOUNT.accountNumber.slice(-4));
-      if (saved && Number.isSafeInteger(saved.recipientId) && saved.recipientId > 0) {
-        return Object.freeze({ beneficiary: saved, reused: true });
+      if (saved) {
+        const storedBeneficiary = await withdrawalStore.getBeneficiary(ownerUid, saved.id);
+        if (Number.isSafeInteger(storedBeneficiary?.recipientId) && storedBeneficiary.recipientId > 0) {
+          return Object.freeze({ beneficiary: saved, reused: true });
+        }
       }
 
       const resolved = await provider.resolveBankAccount({
