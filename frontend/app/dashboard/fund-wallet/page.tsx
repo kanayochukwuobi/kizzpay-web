@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, CheckCircle2, Clock3, LockKeyhole, ShieldCheck, Wallet, Zap } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import { useKizzPayTheme } from "@/lib/useKizzPayTheme";
-import { getFundingAttemptDisposition } from "@/lib/fundingAttemptState.mjs";
+import { getFundingAttemptDisposition, getFundingVerificationFailure } from "@/lib/fundingAttemptState.mjs";
 
 function fundingIdempotencyStorageKey(uid: string) {
   return "kizzpay:funding-init:" + uid;
@@ -221,7 +221,11 @@ const { user, loading } = useAuth();
     lock.current = true;
     const controller = new AbortController();
     verifyController.current = controller;
-    const timeout = window.setTimeout(() => controller.abort(), 15000);
+    let timedOut = false;
+    const timeout = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 15000);
     setBusy(true);
     if (!quiet) { setStatus("info"); setMessage("Checking your payment status..."); }
     try {
@@ -383,9 +387,19 @@ const { user, loading } = useAuth();
         setMessage(reasonMessage + " Your wallet has not been credited. The verification details below show what KizzPay received. You can check again manually.");
       }
     } catch (error) {
-      if (!controller.signal.aborted) {
-        setStatus("error");
-        setMessage(error instanceof Error ? error.message : "Unable to verify this payment. Please try again.");
+      // A timeout is different from an intentional abort during navigation.
+      // Never leave the previous "Checking..." message on screen after timeout.
+      if (timedOut) {
+        const failure = getFundingVerificationFailure(true, null);
+        setStatus(failure.status);
+        setMessage(failure.message);
+      } else if (!controller.signal.aborted) {
+        const failure = getFundingVerificationFailure(
+          false,
+          error instanceof Error ? error.message : null,
+        );
+        setStatus(failure.status);
+        setMessage(failure.message);
       }
     } finally {
       window.clearTimeout(timeout);
