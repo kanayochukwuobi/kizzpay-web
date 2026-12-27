@@ -101,6 +101,7 @@ async function setup(options = {}) {
   const beneficiary = await store.saveBeneficiary({
     ownerUid: options.ownerUid || "customer-a",
     recipientCode: "RCP_test12345",
+    recipientId: 12345678,
     bankCode: "057",
     bankName: "Zenith Bank",
     accountName: "John Doe",
@@ -130,6 +131,7 @@ test("stores verified beneficiary details without a full account number", async 
 
   assert.equal(beneficiary.bankName, "Zenith Bank");
   assert.equal(beneficiary.accountName, "John Doe");
+  assert.equal(beneficiary.recipientId, 12345678);
   assert.equal(beneficiary.accountNumberLast4, "0001");
   assert.equal(beneficiaryRecord.accountNumberLast4, "0001");
   assert.equal(Object.hasOwn(beneficiaryRecord, "accountNumber"), false);
@@ -151,6 +153,9 @@ test("reserves the full entered amount atomically and returns the same request o
   const input = reservation({ beneficiaryId: beneficiary.id });
   const first = await store.reserve(input);
   const replay = await store.reserve(input);
+  const byReference = await store.getRequestByReference(first.request.reference);
+  assert.equal(byReference.recipientId, 12345678);
+  assert.equal(await store.getRequestByReference("kizzpay_wd_" + "f".repeat(32)), null);
   const requestRecord = documents.get("withdrawalRequests/" + first.request.id);
   const wallet = documents.get(walletPath);
 
