@@ -1,13 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { createFirestoreWithdrawalStore } from "../src/payments/firestoreWithdrawalStore.js";
 import {
   buildWalletBalanceDocumentId,
   buildWalletBalanceMigrationDocumentId,
 } from "../src/wallet/walletBalanceIds.js";
-
-const hash = (value) => createHash("sha256").update(value).digest("hex");
 
 function makeFakeFirestore({ ownerUid = "customer-a", balanceMinor = 100000, reservedMinor = 0 } = {}) {
   const documents = new Map();
@@ -282,7 +279,7 @@ test("releases a failed transfer reservation once without debiting the wallet", 
 });
 
 test("refuses to release a successful transfer as if it were a failed one", async () => {
-  const { store, walletPath, beneficiary } = await setup();
+  const { store, documents, walletPath, beneficiary } = await setup();
   const reserved = await store.reserve(reservation({ beneficiaryId: beneficiary.id }));
   await store.settleSuccess({
     ownerUid: "customer-a",
@@ -304,9 +301,6 @@ test("refuses to release a successful transfer as if it were a failed one", asyn
   );
   assert.equal((await store.getRequest("customer-a", reserved.request.id)).status, "successful");
   assert.equal((await store.getRequest("customer-a", reserved.request.id)).amountMinor, 20000);
-  assert.equal(documentsHave(walletPath), true);
-});
-
-function documentsHave(path) {
-  return typeof path === "string" && path.startsWith("walletAccounts/");
+  assert.equal(documents.get(walletPath).balanceMinor, 80000);
+  assert.equal(documents.get(walletPath).reservedMinor, 0);
 }
