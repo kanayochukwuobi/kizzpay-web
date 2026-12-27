@@ -210,6 +210,15 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
       });
     },
 
+    async getRequestByReference(reference) {
+      if (typeof reference !== "string" || !/^kizzpay_wd_[a-f0-9]{32}$/.test(reference)) {
+        throw new TypeError("A valid withdrawal reference is required.");
+      }
+      const snapshot = await requestCollection.where("reference", "==", reference).limit(1).get();
+      if (snapshot.empty || snapshot.docs.length !== 1) return null;
+      return Object.freeze({ id: snapshot.docs[0].id, ...snapshot.docs[0].data() });
+    },
+
     async getRequest(ownerUid, requestId) {
       if (!validOwner(ownerUid) || !validId(requestId)) throw new TypeError("A valid withdrawal request is required.");
       const snapshot = await requestCollection.doc(requestId).get();
