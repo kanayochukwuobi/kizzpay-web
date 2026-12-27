@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getFundingAttemptDisposition, getFundingVerificationFailure } from "../lib/fundingAttemptState.mjs";
+import { getFundingAttemptDisposition, getFundingVerificationFailure, FUNDING_CHECKOUT_TIMEOUT_MS, getFundingCheckoutDeadline, hasFundingCheckoutExpired } from "../lib/fundingAttemptState.mjs";
 
 test("an abandoned checkout releases the foreground funding form", () => {
   assert.equal(getFundingAttemptDisposition("abandoned"), "release_form");
@@ -28,4 +28,20 @@ test("ordinary verification failures remain visible and retryable", () => {
   const failure = getFundingVerificationFailure(false, "Network unavailable");
   assert.equal(failure.status, "error");
   assert.equal(failure.message, "Network unavailable");
+});
+
+
+test("the Paystack checkout window is five minutes from the checkout-loaded callback", () => {
+  const loadedAt = 1_800_000_000_000;
+  const deadline = getFundingCheckoutDeadline(loadedAt);
+  assert.equal(FUNDING_CHECKOUT_TIMEOUT_MS, 300_000);
+  assert.equal(deadline, loadedAt + 300_000);
+  assert.equal(hasFundingCheckoutExpired(deadline, loadedAt + 299_999), false);
+  assert.equal(hasFundingCheckoutExpired(deadline, loadedAt + 300_000), true);
+});
+
+test("invalid checkout timestamps never create an expiry deadline", () => {
+  assert.equal(getFundingCheckoutDeadline(-1), null);
+  assert.equal(getFundingCheckoutDeadline(Number.NaN), null);
+  assert.equal(hasFundingCheckoutExpired(null, 10), false);
 });
