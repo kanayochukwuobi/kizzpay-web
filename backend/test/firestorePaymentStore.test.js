@@ -454,7 +454,9 @@ test("marks a customer checkout abandoned without changing provider payment stat
   });
 
   const result = await store.markCheckoutAbandoned(payment().reference, "customer-a");
-  const stored = [...documents.values()].find((entry) => entry.reference === payment().reference);
+  const stored = [...documents.entries()]
+    .find(([documentPath, entry]) => documentPath.startsWith("walletPayments/")
+      && entry.reference === payment().reference)?.[1];
   assert.equal(result.status, "abandoned");
   assert.equal(result.paymentStatus, "pending");
   assert.equal(stored.status, "pending");
