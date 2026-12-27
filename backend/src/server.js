@@ -78,12 +78,18 @@ app.use("/api", (req, res, next) => {
 // Per-IP throttling is a single-instance fallback. Its in-memory map is
 // capped; use a shared store and edge controls when the service is hosted across
 // multiple backend instances.
-app.use("/api", createIpRateLimiter({
+const apiRateLimiter = createIpRateLimiter({
   windowMs: 60_000,
   maxRequests: 120,
   burstCapacity: 30,
   maxTrackedIps: 10_000,
-}));
+});
+app.use("/api", (req, res, next) => {
+  // The Paystack callback has its own high-entropy URL token and must be able
+  // to process provider bursts without sharing the customer IP throttle.
+  if (req.path.startsWith("/paystack/transfer-approval/")) return next();
+  return apiRateLimiter(req, res, next);
+});
 
 // Apply request throttling before parsing JSON bodies, so oversized or malformed
 // request traffic is counted before it consumes JSON parsing work.
@@ -343,9 +349,15 @@ if (paymentProvider) {
     withdrawalService,
     verifyTransactionPin: transactionPinService.verifyPin,
   }));
-  app.use("/api/paystack/transfer-approval", createPaystackTransferApprovalCallbackRouter({
-    withdrawalService,
-  }));
+  const transferApprovalToken = process.env.PAYSTACK_TRANSFER_APPROVAL_TOKEN || "";
+  if (Buffer.byteLength(transferApprovalToken, "utf8") >= 32) {
+    app.use("/api/paystack/transfer-approval", createPaystackTransferApprovalCallbackRouter({
+      withdrawalService,
+      approvalToken: transferApprovalToken,
+    }));
+  } else {
+    console.warn("Paystack Test Mode automated transfer approval is disabled until PAYSTACK_TRANSFER_APPROVAL_TOKEN is configured.");
+  }
   app.use("/api", createPaystackTransferApprovalRouter({
     requireFirebaseAuth,
     requireSuperAdmin,
