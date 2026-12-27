@@ -290,3 +290,271 @@ test("Paystack verification exposes failed and abandoned as distinct provider ou
   assert.equal(abandoned.providerStatus, "abandoned");
   assert.equal(abandoned.verified, false);
 });
+
+
+const testWithdrawal = {
+  reference: "kizzpay_wd_0123456789abcdef0123456789abcdef",
+  amountMinor: 125000,
+  recipientCode: "RCP_abc12345",
+  accountNumber: "1000000001",
+  accountNumberLast4: "0001",
+  bankCode: "057",
+};
+
+test("Paystack Test Mode lists active Nigerian banks only", async () => {
+  const provider = createPaystackTestProvider({
+    secretKey: "sk_test_example123",
+    fetchImpl: async (url) => {
+      assert.equal(url, "https://api.paystack.co/bank?currency=NGN");
+      return jsonResponse([
+        { active: true, code: "057", name: "Zenith Bank", longname: "Zenith Bank Plc" },
+        { active: false, code: "999", name: "Inactive Bank" },
+        { active: true, code: "bad code", name: "Invalid Bank" },
+      ]);
+    },
+  });
+  assert.deepEqual(await provider.listBanks(), [{
+    code: "057", name: "Zenith Bank", longName: "Zenith Bank Plc",
+  }]);
+});
+
+test("Paystack Test Mode resolves only a ten-digit bank account and returns its verified name", async () => {
+  const provider = createPaystackTestProvider({
+    secretKey: "sk_test_example123",
+    fetchImpl: async (url) => {
+      assert.equal(
+        url,
+        "https://api.paystack.co/bank/resolve?account_number=1000000001&bank_code=057",
+      );
+      return jsonResponse({ account_number: "1000000001", account_name: "John Doe" });
+    },
+  });
+  const result = await provider.resolveBankAccount({
+    accountNumber: testWithdrawal.accountNumber,
+    bankCode: testWithdrawal.bankCode,
+  });
+  assert.deepEqual(result, {
+    accountNumber: "1000000001",
+    accountName: "John Doe",
+  });
+});
+
+test("Paystack Test Mode creates a verified NUBAN transfer recipient", async () => {
+  let requestBody;
+  const provider = createPaystackTestProvider({
+    secretKey: "sk_test_example123",
+    fetchImpl: async (url, options) => {
+      assert.equal(url, "https://api.paystack.co/transferrecipient");
+      requestBody = JSON.parse(options.body);
+      return jsonResponse({
+        domain: "test",
+        type: "nuban",
+        currency: "NGN",
+        name: "John Doe",
+        recipient_code: testWithdrawal.recipientCode,
+        details: {
+          account_number: testWithdrawal.accountNumber,
+          bank_code: testWithdrawal.bankCode,
+          bank_name: "Zenith Bank",
+        },
+      });
+    },
+  });
+  const result = await provider.createTransferRecipient({
+    accountNumber: testWithdrawal.accountNumber,
+    bankCode: testWithdrawal.bankCode,
+    accountName: "John Doe",
+    bankName: "Zenith Bank",
+  });
+  assert.deepEqual(requestBody, {
+    type: "nuban",
+    name: "John Doe",
+    account_number: "1000000001",
+    bank_code: "057",
+    currency: "NGN",
+  });
+  assert.deepEqual(result, {
+    recipientCode: testWithdrawal.recipientCode,
+    accountName: "John Doe",
+    bankCode: "057",
+    bankName: "Zenith Bank",
+    accountNumberLast4: "0001",
+    domain: "test",
+  });
+});
+
+test("Paystack recipient creation rejects a live-domain or mismatched bank response", async () => {
+  const provider = createPaystackTestProvider({
+    secretKey: "sk_test_example123",
+    fetchImpl: async () => jsonResponse({
+      domain: "live",
+      type: "nuban",
+      currency: "NGN",
+      name: "John Doe",
+      recipient_code: testWithdrawal.recipientCode,
+      details: {
+        account_number: testWithdrawal.accountNumber,
+        bank_code: testWithdrawal.bankCode,
+      },
+    }),
+  });
+  await assert.rejects(provider.createTransferRecipient({
+    accountNumber: testWithdrawal.accountNumber,
+    bankCode: testWithdrawal.bankCode,
+    accountName: "John Doe",
+    bankName: "Zenith Bank",
+  }), { code: "PAYMENT_PROVIDER_UNAVAILABLE" });
+});
+
+test("Paystack Test Mode initiates a transfer using the net amount and recipient reference", async () => {
+  let body;
+  const provider = createPaystackTestProvider({
+    secretKey: "sk_test_example123",
+    fetchImpl: async (url, options) => {
+      assert.equal(url, "https://api.paystack.co/transfer");
+      body = JSON.parse(options.body);
+      return jsonResponse({
+        domain: "test",
+        reference: testWithdrawal.reference,
+        amount: testWithdrawal.amountMinor,
+        currency: "NGN",
+        status: "success",
+        transfer_code: "TRF_abcdef123456",
+      });
+    },
+  });
+  const result = await provider.initiateTransfer({
+    reference: testWithdrawal.reference,
+    amountMinor: testWithdrawal.amountMinor,
+    recipientCode: testWithdrawal.recipientCode,
+  });
+  assert.deepEqual(body, {
+    source: "balance",
+    amount: 125000,
+    reference: testWithdrawal.reference,
+    recipient: testWithdrawal.recipientCode,
+    reason: "KizzPay Test Mode withdrawal",
+  });
+  assert.equal(result.status, "success");
+  assert.equal(result.domain, "test");
+  assert.equal(result.transferCode, "TRF_abcdef123456");
+});
+
+test("Paystack transfer verification checks the exact destination and amount", async () => {
+  const provider = createPaystackTestProvider({
+    secretKey: "sk_test_example123",
+    fetchImpl: async (url) => {
+      assert.equal(url, "https://api.paystack.co/transfer/verify/" + testWithdrawal.reference);
+      return jsonResponse({
+        domain: "test",
+        reference: testWithdrawal.reference,
+        amount: testWithdrawal.amountMinor,
+        currency: "NGN",
+        status: "success",
+        transfer_code: "TRF_abcdef123456",
+        recipient: {
+          domain: "test",
+          type: "nuban",
+          currency: "NGN",
+          recipient_code: testWithdrawal.recipientCode,
+          details: {
+            account_number: testWithdrawal.accountNumber,
+            bank_code: testWithdrawal.bankCode,
+            bank_name: "Zenith Bank",
+          },
+        },
+      });
+    },
+  });
+  const result = await provider.verifyTransfer({
+    reference: testWithdrawal.reference,
+    expectedAmountMinor: testWithdrawal.amountMinor,
+    expectedRecipientCode: testWithdrawal.recipientCode,
+    expectedBankCode: testWithdrawal.bankCode,
+    expectedAccountNumberLast4: testWithdrawal.accountNumberLast4,
+  });
+  assert.equal(result.verified, true);
+  assert.equal(result.status, "successful");
+  assert.equal(result.recipientCode, testWithdrawal.recipientCode);
+  assert.equal(result.amountMinor, testWithdrawal.amountMinor);
+  assert.equal(result.currency, "NGN");
+  assert.equal(result.domain, "test");
+});
+
+test("Paystack transfer verification refuses wrong environment, recipient, account, or amount", async () => {
+  let details = {
+    domain: "test",
+    reference: testWithdrawal.reference,
+    amount: testWithdrawal.amountMinor,
+    currency: "NGN",
+    status: "success",
+    recipient: {
+      domain: "test",
+      type: "nuban",
+      currency: "NGN",
+      recipient_code: testWithdrawal.recipientCode,
+      details: { account_number: testWithdrawal.accountNumber, bank_code: testWithdrawal.bankCode },
+    },
+  };
+  const provider = createPaystackTestProvider({
+    secretKey: "sk_test_example123",
+    fetchImpl: async () => jsonResponse(details),
+  });
+  const expected = {
+    reference: testWithdrawal.reference,
+    expectedAmountMinor: testWithdrawal.amountMinor,
+    expectedRecipientCode: testWithdrawal.recipientCode,
+    expectedBankCode: testWithdrawal.bankCode,
+    expectedAccountNumberLast4: testWithdrawal.accountNumberLast4,
+  };
+  assert.equal((await provider.verifyTransfer(expected)).verified, true);
+  details = { ...details, domain: "live" };
+  assert.equal((await provider.verifyTransfer(expected)).status, "pending");
+  details = {
+    ...details, domain: "test",
+    recipient: {
+      ...details.recipient,
+      recipient_code: "RCP_other123",
+    },
+  };
+  assert.equal((await provider.verifyTransfer(expected)).status, "pending");
+  details = {
+    ...details,
+    recipient: {
+      ...details.recipient,
+      recipient_code: testWithdrawal.recipientCode,
+      details: { account_number: "1234567890", bank_code: testWithdrawal.bankCode },
+    },
+  };
+  assert.equal((await provider.verifyTransfer(expected)).status, "pending");
+  details = {
+    ...details,
+    amount: testWithdrawal.amountMinor + 1,
+    recipient: {
+      ...details.recipient,
+      details: { account_number: testWithdrawal.accountNumber, bank_code: testWithdrawal.bankCode },
+    },
+  };
+  assert.equal((await provider.verifyTransfer(expected)).status, "pending");
+});
+
+test("Paystack transfer verification reports missing references without exposing provider messages", async () => {
+  const provider = createPaystackTestProvider({
+    secretKey: "sk_test_example123",
+    fetchImpl: async () => ({
+      ok: false,
+      status: 404,
+      async json() { return { status: false, message: "private transfer details" }; },
+    }),
+  });
+  await assert.rejects(provider.verifyTransfer({
+    reference: testWithdrawal.reference,
+    expectedAmountMinor: testWithdrawal.amountMinor,
+    expectedRecipientCode: testWithdrawal.recipientCode,
+    expectedBankCode: testWithdrawal.bankCode,
+    expectedAccountNumberLast4: testWithdrawal.accountNumberLast4,
+  }), {
+    code: "TRANSFER_NOT_FOUND",
+    message: "The payment provider is temporarily unavailable.",
+  });
+});
