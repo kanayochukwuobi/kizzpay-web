@@ -45,9 +45,12 @@ export function createFirestorePaystackWebhookEventStore({
 
   return Object.freeze({
     async enqueue({ rawBody, eventType, reference }) {
-      if (typeof eventType !== "string" || eventType !== "charge.success"
-        || typeof reference !== "string" || !/^kizzpay_[a-f0-9]{32}$/.test(reference)) {
-        throw new TypeError("A supported Paystack event and valid payment reference are required.");
+      const supportedCharge = eventType === "charge.success"
+        && typeof reference === "string" && /^kizzpay_[a-f0-9]{32}$/.test(reference);
+      const supportedTransfer = ["transfer.success", "transfer.failed", "transfer.reversed"].includes(eventType)
+        && typeof reference === "string" && /^kizzpay_wd_[a-f0-9]{32}$/.test(reference);
+      if (!supportedCharge && !supportedTransfer) {
+        throw new TypeError("A supported Paystack event and valid reference are required.");
       }
       const eventId = eventDocumentId(rawBody);
       const ref = collection.doc(eventId);
@@ -135,7 +138,8 @@ export function createFirestorePaystackWebhookEventStore({
 
     async complete(eventId, leaseToken, outcome = "credited") {
       if (!safeEventId(eventId) || !safeLeaseToken(leaseToken)
-        || !["credited", "ignored_missing_payment"].includes(outcome)) {
+        || !["credited", "ignored_missing_payment", "withdrawal_successful", "withdrawal_failed",
+          "withdrawal_reversed", "ignored_missing_withdrawal"].includes(outcome)) {
         throw new TypeError("A valid webhook completion is required.");
       }
       const ref = collection.doc(eventId);
