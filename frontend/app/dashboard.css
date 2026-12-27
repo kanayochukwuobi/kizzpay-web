@@ -4467,3 +4467,27 @@ html[data-theme="dark"] .kp-app-loading__brand,body[data-theme="dark"] .kp-app-l
   color:var(--kp-accent);font:inherit;font-size:9px;font-weight:850;cursor:pointer;
 }
 .kp-withdraw-history-check:disabled{opacity:.55;cursor:not-allowed}
+
+
+/* Withdrawal header actions and customer PIN confirmation. */
+.kp-withdraw-top-history{
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;margin-left:auto;
+  padding:8px 12px;border:1px solid var(--kp-border);border-radius:10px;
+  background:var(--kp-surface-2);color:var(--kp-accent);font-size:11px;font-weight:800;
+  line-height:1;text-decoration:none;white-space:nowrap;cursor:pointer;
+}
+.kp-withdraw-top-history:disabled{opacity:.6;cursor:not-allowed}
+.kp-withdraw-pin-field{margin-top:14px}
+.kp-withdraw-pin-field input{
+  display:block;width:100%;padding:13px 14px;border:1px solid var(--kp-border);
+  border-radius:11px;background:var(--kp-surface-2);color:var(--kp-text);
+  font:700 16px/1.2 inherit;letter-spacing:.32em;outline:0;
+}
+.kp-withdraw-pin-field input:focus{border-color:var(--kp-accent);box-shadow:0 0 0 3px rgba(36,109,242,.1)}
+.kp-withdraw-pin-helper{margin:9px 0 0!important;color:var(--kp-muted)!important;font-size:10px!important;line-height:1.55}
+.kp-withdraw-history-page{margin-top:0}
+@media(max-width:480px){
+  .kp-withdraw-page-header{gap:9px}
+  .kp-withdraw-page-header h1{font-size:17px}
+  .kp-withdraw-top-history{padding:8px 10px}
+}
