@@ -347,6 +347,20 @@ const { user, loading } = useAuth();
         };
         setMessage(terminalMessages[result.status] || "This payment did not complete. You can try again.");
       } else {
+        // If an older attempt is checked and is still pending, restore it as the
+        // active reference so a second checkout cannot be started over it.
+        if (result.status === "pending" && reference !== targetReference) {
+          setReference(targetReference);
+          setCheckoutClosed(false);
+          setCheckoutActive(false);
+          try {
+            sessionStorage.setItem("kizzpay_pending_funding_reference", targetReference);
+            if (Number.isSafeInteger(result.amountMinor) && result.amountMinor > 0) {
+              sessionStorage.setItem("kizzpay_pending_funding_amount", (result.amountMinor / 100).toFixed(2));
+              setAmount((result.amountMinor / 100).toFixed(2));
+            }
+          } catch {}
+        }
         setStatus("warning");
         const reasons: Record<string, string> = {
           transaction_not_successful: "Your payment has not yet been confirmed as successful.",
