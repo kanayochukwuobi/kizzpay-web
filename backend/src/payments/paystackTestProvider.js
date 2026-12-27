@@ -65,6 +65,9 @@ export function createPaystackTestProvider({ secretKey, callbackUrl, fetchImpl =
     } catch {
       throw providerError();
     }
+    if (path.startsWith("/transfer/verify/") && response.status === 404) {
+      throw providerError("TRANSFER_NOT_FOUND");
+    }
     return readPaystackResponse(response);
   }
 
@@ -126,8 +129,8 @@ export function createPaystackTestProvider({ secretKey, callbackUrl, fetchImpl =
       if (data.domain !== "test"
         || data.type !== "nuban" || data.currency !== "NGN"
         || typeof data.recipient_code !== "string" || !/^RCP_[A-Za-z0-9_-]{4,100}$/.test(data.recipient_code)
-        || (typeof details.account_number === "string" && details.account_number !== accountNumber)
-        || (typeof details.bank_code === "string" && details.bank_code !== bankCode)
+        || details.account_number !== accountNumber
+        || details.bank_code !== bankCode
         || (typeof data.name === "string" && data.name.trim().toLowerCase() !== accountName.trim().toLowerCase())) {
         throw providerError("PAYMENT_PROVIDER_RESPONSE_INVALID");
       }
@@ -180,21 +183,28 @@ export function createPaystackTestProvider({ secretKey, callbackUrl, fetchImpl =
       });
     },
 
-    async verifyTransfer({ reference, expectedAmountMinor, expectedRecipientCode }) {
+    async verifyTransfer({
+      reference, expectedAmountMinor, expectedRecipientCode, expectedBankCode, expectedAccountNumberLast4,
+    }) {
       if (typeof reference !== "string" || !/^kizzpay_wd_[a-f0-9]{32}$/.test(reference)) {
         throw new TypeError("A valid KizzPay withdrawal reference is required.");
       }
       if (!Number.isSafeInteger(expectedAmountMinor) || expectedAmountMinor <= 0
-        || (expectedRecipientCode !== undefined
-          && (typeof expectedRecipientCode !== "string" || !/^RCP_[A-Za-z0-9_-]{4,100}$/.test(expectedRecipientCode)))) {
+        || typeof expectedRecipientCode !== "string" || !/^RCP_[A-Za-z0-9_-]{4,100}$/.test(expectedRecipientCode)
+        || typeof expectedBankCode !== "string" || !/^[A-Za-z0-9_-]{1,16}$/.test(expectedBankCode)
+        || typeof expectedAccountNumberLast4 !== "string" || !/^\d{4}$/.test(expectedAccountNumberLast4)) {
         throw new TypeError("Valid expected transfer details are required.");
       }
       const data = await request("/transfer/verify/" + encodeURIComponent(reference));
       const status = typeof data.status === "string" ? data.status.toLowerCase() : "unknown";
       const recipient = data.recipient && typeof data.recipient === "object" ? data.recipient : null;
-      const recipientMismatch = expectedRecipientCode
-        && (typeof recipient?.recipient_code !== "string"
-          || recipient.recipient_code !== expectedRecipientCode);
+      const details = recipient?.details && typeof recipient.details === "object" ? recipient.details : null;
+      const recipientMismatch = !recipient || recipient.domain !== "test"
+        || recipient.type !== "nuban" || recipient.currency !== "NGN"
+        || recipient.recipient_code !== expectedRecipientCode
+        || details?.bank_code !== expectedBankCode
+        || typeof details?.account_number !== "string"
+        || !details.account_number.endsWith(expectedAccountNumberLast4);
       const reason = data.domain !== "test" ? "wrong_provider_environment"
         : data.reference !== reference ? "reference_mismatch"
           : data.amount !== expectedAmountMinor ? "amount_mismatch"
