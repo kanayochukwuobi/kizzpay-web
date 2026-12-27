@@ -492,14 +492,14 @@ test("automatic approval rejects an altered amount, recipient, or unresolved req
   assert.equal(await service.validatePaystackTransferApproval({
     reference,
     amountMinor: request.transferAmountMinor + 1,
-    recipientCode: request.recipientCode,
+    recipientId: request.recipientId,
     currency: "NGN",
     source: "balance",
   }), false);
   assert.equal(await service.validatePaystackTransferApproval({
     reference,
     amountMinor: request.transferAmountMinor,
-    recipientCode: "RCP_wrong",
+    recipientId: 98765432,
     currency: "NGN",
     source: "balance",
   }), false);
@@ -507,7 +507,7 @@ test("automatic approval rejects an altered amount, recipient, or unresolved req
   assert.equal(await service.validatePaystackTransferApproval({
     reference,
     amountMinor: request.transferAmountMinor,
-    recipientCode: request.recipientCode,
+    recipientId: request.recipientId,
     currency: "NGN",
     source: "balance",
   }), false);
