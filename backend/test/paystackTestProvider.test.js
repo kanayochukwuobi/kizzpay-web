@@ -351,6 +351,7 @@ test("Paystack Test Mode creates a verified NUBAN transfer recipient", async () 
         type: "nuban",
         currency: "NGN",
         name: "John Doe",
+        id: 12345678,
         recipient_code: testWithdrawal.recipientCode,
         details: {
           account_number: testWithdrawal.accountNumber,
@@ -375,6 +376,7 @@ test("Paystack Test Mode creates a verified NUBAN transfer recipient", async () 
   });
   assert.deepEqual(result, {
     recipientCode: testWithdrawal.recipientCode,
+    recipientId: 12345678,
     accountName: "John Doe",
     bankCode: "057",
     bankName: "Zenith Bank",
