@@ -1,44 +1,40 @@
+import { timingSafeEqual } from "node:crypto";
 import { Router } from "express";
 
 const REFERENCE_PATTERN = /^kizzpay_wd_[a-f0-9]{32}$/;
 
-export function createPaystackTransferApprovalCallbackRouter({ withdrawalService }) {
-  if (!withdrawalService || typeof withdrawalService.validatePaystackTransferApproval !== "function") {
-    throw new TypeError("Paystack transfer approval requires the withdrawal service.");
+function matchesSecret(candidate, expected) {
+  if (typeof candidate !== "string" || typeof expected !== "string") return false;
+  const candidateBuffer = Buffer.from(candidate, "utf8");
+  const expectedBuffer = Buffer.from(expected, "utf8");
+  return candidateBuffer.length === expectedBuffer.length
+    && timingSafeEqual(candidateBuffer, expectedBuffer);
+}
+
+export function createPaystackTransferApprovalCallbackRouter({ withdrawalService, approvalToken }) {
+  if (!withdrawalService || typeof withdrawalService.validatePaystackTransferApproval !== "function"
+    || typeof approvalToken !== "string" || Buffer.byteLength(approvalToken, "utf8") < 32) {
+    throw new TypeError("Paystack Test Mode approval requires a service and a 32-byte URL token.");
   }
 
   const router = Router();
-  const buckets = new Map();
-
-  router.post("/", async (req, res) => {
-    const now = Date.now();
-    const key = String(req.ip || req.socket?.remoteAddress || "unknown");
-    let bucket = buckets.get(key);
-    if (!bucket || now - bucket.startedAt >= 60_000) {
-      bucket = { startedAt: now, count: 0 };
-      buckets.set(key, bucket);
-    }
-    bucket.count += 1;
-    if (bucket.count > 600) return res.status(429).json({});
-    if (buckets.size > 10_000) {
-      for (const [ip, value] of buckets) {
-        if (now - value.startedAt >= 60_000) buckets.delete(ip);
-      }
+  router.post("/:token", async (req, res) => {
+    if (!matchesSecret(req.params.token, approvalToken)) {
+      return res.status(404).json({});
     }
 
-    const body = req.body && typeof req.body === "object" ? req.body : {};
-    const payload = body.data && typeof body.data === "object" ? body.data : body;
+    const payload = req.body && typeof req.body === "object" ? req.body : {};
     const reference = payload.reference;
     const amountMinor = payload.amount;
     const recipientId = payload.recipient;
-    const currency = payload.currency || "NGN";
+    const currency = payload.currency;
     const source = payload.source;
 
     if (typeof reference !== "string" || !REFERENCE_PATTERN.test(reference)
       || !Number.isSafeInteger(amountMinor) || amountMinor <= 0
       || !Number.isSafeInteger(recipientId) || recipientId <= 0
       || currency !== "NGN" || source !== "balance"
-      || (payload.domain !== undefined && payload.domain !== "test")) {
+      || payload.domain !== "test") {
       return res.status(400).json({});
     }
 
@@ -51,6 +47,5 @@ export function createPaystackTransferApprovalCallbackRouter({ withdrawalService
       return res.status(400).json({});
     }
   });
-
   return router;
 }
