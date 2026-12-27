@@ -42,6 +42,9 @@ import { createFirestorePaystackWebhookEventStore } from "./payments/firestoreWe
 import { createPaystackWebhookWorker } from "./payments/paystackWebhookWorker.js";
 import { createPaymentReconciliationRouter } from "./paymentReconciliationRoutes.js";
 import { createPlatformFeatureRouter } from "./platformFeatureRoutes.js";
+import { createFirestoreWithdrawalStore } from "./payments/firestoreWithdrawalStore.js";
+import { createWithdrawalService } from "./payments/withdrawalService.js";
+import { createWithdrawalRouter } from "./payments/withdrawalRoutes.js";
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -306,6 +309,24 @@ if (paymentProvider) {
     requireFirebaseAuth,
     fundingService,
     paymentStore,
+  }));
+
+  // Bank payout APIs are mounted only when the validated Test Mode provider
+  // is active. The store retains only verified recipient codes and masked
+  // account details; all wallet reservations and settlements are backend-only.
+  const withdrawalDb = getFirestore(getFirebaseAdminApp());
+  const withdrawalStore = createFirestoreWithdrawalStore({
+    db: withdrawalDb,
+    serverTimestamp: () => FieldValue.serverTimestamp(),
+  });
+  const withdrawalService = createWithdrawalService({
+    provider: paymentProvider,
+    withdrawalStore,
+    getFeatureSnapshot: () => withdrawalDb.collection("platformSettings").doc("features").get(),
+  });
+  app.use("/api/withdrawals", createWithdrawalRouter({
+    requireFirebaseAuth,
+    withdrawalService,
   }));
 
   const webhookSecret = getPaystackWebhookSecret();
