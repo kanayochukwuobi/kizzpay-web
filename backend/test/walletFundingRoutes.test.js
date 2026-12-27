@@ -11,9 +11,16 @@ function makeApp({ uid = "customer-a", service, paymentStore, authenticated = tr
     req.firebaseUser = { uid, email: "customer@example.com" };
     next();
   };
+  const fundingService = {
+    ...service,
+    async abandonCheckout(input) {
+      if (typeof service?.abandonCheckout === "function") return service.abandonCheckout(input);
+      return { reference: input.reference, status: "pending", credited: false, checkoutAbandoned: true };
+    },
+  };
   app.use("/api/wallet-funding", createWalletFundingRouter({
     requireFirebaseAuth: auth,
-    fundingService: service,
+    fundingService,
     paymentStore,
   }));
   return app;
@@ -287,4 +294,50 @@ test("reconciliation rejects malformed and oversized reference batches", async (
     references: Array.from({ length: 6 }, (_, index) => "kizzpay_" + String(index).padStart(32, "0")),
   });
   assert.equal(oversized.status, 400);
+});
+
+ 
+test("checkout abandonment uses only the authenticated UID and preserves provider status", async () => {
+  let received;
+  const reference = "kizzpay_0123456789abcdef0123456789abcdef";
+  const service = {
+    async initialize() {},
+    async verify() {},
+    async abandonCheckout(input) {
+      received = input;
+      return { reference, status: "pending", credited: false, checkoutAbandoned: true };
+    },
+  };
+  const response = await request(makeApp({ service }), "/api/wallet-funding/abandon", {
+    reference,
+    ownerUid: "attacker-selected-user",
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(received, { ownerUid: "customer-a", reference });
+  assert.deepEqual(await response.json(), {
+    reference, status: "pending", credited: false, checkoutAbandoned: true,
+  });
+  assert.equal(response.headers.get("cache-control"), "no-store");
+});
+
+test("checkout abandonment rejects malformed references before reaching the service", async () => {
+  let called = false;
+  const service = {
+    async initialize() {},
+    async verify() {},
+    async abandonCheckout() { called = true; },
+  };
+  const response = await request(makeApp({ service }), "/api/wallet-funding/abandon", {
+    reference: "not-a-valid-reference",
+  });
+  assert.equal(response.status, 400);
+  assert.equal(called, false);
+});
+
+test("checkout abandonment requires authenticated Firebase ownership", async () => {
+  const service = { async initialize() {}, async verify() {}, async abandonCheckout() {} };
+  const response = await request(makeApp({ service, authenticated: false }), "/api/wallet-funding/abandon", {
+    reference: "kizzpay_0123456789abcdef0123456789abcdef",
+  });
+  assert.equal(response.status, 401);
 });
