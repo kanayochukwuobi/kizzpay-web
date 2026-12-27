@@ -270,6 +270,37 @@ export function createFirestorePaymentStore({ db, serverTimestamp }) {
       });
     },
 
+    async markCheckoutAbandoned(reference, ownerUid) {
+      if (typeof ownerUid !== "string" || !ownerUid.trim()) {
+        throw new TypeError("A payment owner is required.");
+      }
+      const ref = collection.doc(paymentDocumentId(reference));
+      return db.runTransaction(async (transaction) => {
+        const snapshot = await transaction.get(ref);
+        if (!snapshot.exists || snapshot.data().ownerUid !== ownerUid.trim()) {
+          throw idempotencyError("Payment was not found.", "PAYMENT_NOT_FOUND");
+        }
+        const payment = snapshot.data();
+        if (payment.status === "credited") {
+          return Object.freeze({ status: "already_credited", paymentStatus: "credited" });
+        }
+        if (["refunded", "partially_refunded"].includes(payment.status)) {
+          return Object.freeze({ status: "already_resolved", paymentStatus: payment.status });
+        }
+        if (payment.customerCheckoutState === "abandoned") {
+          return Object.freeze({ status: "already_abandoned", paymentStatus: payment.status });
+        }
+        transaction.update(ref, {
+          customerCheckoutState: "abandoned",
+          customerCheckoutAbandonedAt: serverTimestamp(),
+          checkoutAuthorizationUrl: null,
+          checkoutAccessCode: null,
+          updatedAt: serverTimestamp(),
+        });
+        return Object.freeze({ status: "abandoned", paymentStatus: payment.status });
+      });
+    },
+
     async markProviderStatus(reference, ownerUid, status, providerStatus) {
       if (typeof ownerUid !== "string" || !ownerUid.trim()) {
         throw new TypeError("A payment owner is required.");
