@@ -558,3 +558,137 @@ test("Paystack transfer verification reports missing references without exposing
     message: "The payment provider is temporarily unavailable.",
   });
 });
+
+
+test("Paystack Test Mode finalizes a transfer using the business OTP and stored transfer code", async () => {
+  let captured;
+  const provider = createPaystackTestProvider({
+    secretKey: "sk_test_example123",
+    fetchImpl: async (url, options) => {
+      assert.equal(url, "https://api.paystack.co/transfer/finalize_transfer");
+      captured = {
+        method: options.method,
+        body: JSON.parse(options.body),
+        authorization: options.headers.Authorization,
+      };
+      return jsonResponse({
+        domain: "test",
+        transfer_code: "TRF_abcdef123456",
+        reference: testWithdrawal.reference,
+        amount: testWithdrawal.amountMinor,
+        currency: "NGN",
+        status: "success",
+      });
+    },
+  });
+  const result = await provider.finalizeTransfer({
+    transferCode: "TRF_abcdef123456",
+    otp: "123456",
+    expectedReference: testWithdrawal.reference,
+    expectedAmountMinor: testWithdrawal.amountMinor,
+  });
+  assert.deepEqual(captured, {
+    method: "POST",
+    body: { transfer_code: "TRF_abcdef123456", otp: "123456" },
+    authorization: "Bearer sk_test_example123",
+  });
+  assert.equal(result.domain, "test");
+  assert.equal(result.status, "success");
+  assert.equal(result.reference, testWithdrawal.reference);
+});
+
+test("Paystack Test Mode refuses OTP finalization for mismatched reference, amount, code or environment", async () => {
+  let responseData = {
+    domain: "test",
+    transfer_code: "TRF_abcdef123456",
+    reference: testWithdrawal.reference,
+    amount: testWithdrawal.amountMinor,
+    currency: "NGN",
+    status: "success",
+  };
+  const provider = createPaystackTestProvider({
+    secretKey: "sk_test_example123",
+    fetchImpl: async () => jsonResponse(responseData),
+  });
+  const expected = {
+    transferCode: "TRF_abcdef123456",
+    otp: "123456",
+    expectedReference: testWithdrawal.reference,
+    expectedAmountMinor: testWithdrawal.amountMinor,
+  };
+  await provider.finalizeTransfer(expected);
+
+  for (const patch of [
+    { domain: "live" },
+    { transfer_code: "TRF_other123456" },
+    { reference: "kizzpay_wd_" + "d".repeat(32) },
+    { amount: testWithdrawal.amountMinor + 100 },
+    { currency: "USD" },
+  ]) {
+    responseData = { ...responseData, ...patch };
+    await assert.rejects(provider.finalizeTransfer(expected), {
+      code: "PAYMENT_PROVIDER_UNAVAILABLE",
+    });
+    responseData = {
+      domain: "test",
+      transfer_code: "TRF_abcdef123456",
+      reference: testWithdrawal.reference,
+      amount: testWithdrawal.amountMinor,
+      currency: "NGN",
+      status: "success",
+    };
+  }
+  await assert.rejects(provider.finalizeTransfer({ ...expected, otp: "12x456" }), /Valid Test Mode transfer approval details/);
+  await assert.rejects(provider.finalizeTransfer({ ...expected, otp: "12345" }), /Valid Test Mode transfer approval details/);
+});
+
+test("Paystack Test Mode can request an OTP resend without storing or returning the OTP", async () => {
+  let captured;
+  const provider = createPaystackTestProvider({
+    secretKey: "sk_test_example123",
+    fetchImpl: async (url, options) => {
+      assert.equal(url, "https://api.paystack.co/transfer/resend_otp");
+      captured = JSON.parse(options.body);
+      return { ok: true, status: 200, async json() { return { status: true, message: "OTP resent" }; } };
+    },
+  });
+  const result = await provider.resendTransferOtp({ transferCode: "TRF_abcdef123456" });
+  assert.deepEqual(captured, {
+    transfer_code: "TRF_abcdef123456",
+    reason: "resend_otp",
+  });
+  assert.deepEqual(result, { requested: true });
+  assert.equal(Object.hasOwn(result, "otp"), false);
+});
+
+test("Paystack Test Mode transfer verification recognises an expired abandoned OTP as failed", async () => {
+  const provider = createPaystackTestProvider({
+    secretKey: "sk_test_example123",
+    fetchImpl: async () => jsonResponse({
+      domain: "test",
+      reference: testWithdrawal.reference,
+      amount: testWithdrawal.amountMinor,
+      currency: "NGN",
+      status: "abandoned",
+      recipient: {
+        domain: "test",
+        type: "nuban",
+        currency: "NGN",
+        recipient_code: testWithdrawal.recipientCode,
+        details: {
+          account_number: testWithdrawal.accountNumber,
+          bank_code: testWithdrawal.bankCode,
+        },
+      },
+    }),
+  });
+  const result = await provider.verifyTransfer({
+    reference: testWithdrawal.reference,
+    expectedAmountMinor: testWithdrawal.amountMinor,
+    expectedRecipientCode: testWithdrawal.recipientCode,
+    expectedBankCode: testWithdrawal.bankCode,
+    expectedAccountNumberLast4: testWithdrawal.accountNumberLast4,
+  });
+  assert.equal(result.status, "failed");
+  assert.equal(result.providerStatus, "abandoned");
+});
