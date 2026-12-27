@@ -4,7 +4,7 @@ import AppLoading from "@/components/AppLoading";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, CheckCircle2, Clock3, ShieldCheck, Wallet } from "lucide-react";
+import { ArrowLeft, CheckCircle2, ShieldCheck, Wallet } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 
 type AuthUserLike = {
@@ -26,24 +26,6 @@ type WithdrawalBeneficiary = {
   accountNumberLast4: string;
   currency: "NGN";
   createdAt: string;
-};
-
-type WithdrawalRecord = {
-  id: string;
-  reference: string;
-  amountMinor: number;
-  feeMinor: number;
-  transferAmountMinor: number;
-  currency: "NGN";
-  status: string;
-  providerStatus?: string | null;
-  beneficiary: {
-    bankName: string;
-    accountName: string;
-    accountNumberLast4: string;
-  };
-  createdAt: string;
-  settledAt?: string | null;
 };
 
 type WithdrawalActionResult = {
@@ -124,13 +106,14 @@ export default function WithdrawPage() {
   const [addingTestAccount, setAddingTestAccount] = useState(false);
   const [beneficiaryError, setBeneficiaryError] = useState("");
 
-  const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>([]);
-  const [historyLoading, setHistoryLoading] = useState(true);
-  const [historyError, setHistoryError] = useState("");
+  const [pinStatus, setPinStatus] = useState<{ available: boolean; isSet: boolean } | null>(null);
+  const [pinStatusLoading, setPinStatusLoading] = useState(true);
+  const [pinStatusError, setPinStatusError] = useState("");
+  const [transactionPin, setTransactionPin] = useState("");
+  const [confirmTransactionPin, setConfirmTransactionPin] = useState("");
+  const [submissionNotice, setSubmissionNotice] = useState("");
 
   const [submitting, setSubmitting] = useState(false);
-  const [checkingStatus, setCheckingStatus] = useState(false);
-  const [verifyingHistoryId, setVerifyingHistoryId] = useState("");
   const [submissionError, setSubmissionError] = useState("");
   const [submissionKey, setSubmissionKey] = useState("");
   const [actionResult, setActionResult] = useState<WithdrawalActionResult | null>(null);
@@ -138,6 +121,27 @@ export default function WithdrawPage() {
   useEffect(() => {
     if (!loading && !user) router.replace("/login");
   }, [loading, user, router]);
+
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    setPinStatusLoading(true);
+    setPinStatusError("");
+    apiRequest<{ available: boolean; isSet: boolean }>(user, "/api/security/transaction-pin/status")
+      .then((status) => {
+        if (!cancelled) setPinStatus(status);
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setPinStatus({ available: false, isSet: false });
+          setPinStatusError(error instanceof Error ? error.message : "Transaction PIN security is unavailable.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setPinStatusLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [user]);
 
   useEffect(() => {
     const syncTheme = () => setTheme(
@@ -229,44 +233,29 @@ export default function WithdrawPage() {
     const controller = new AbortController();
     let cancelled = false;
 
-    async function loadBeneficiariesAndHistory() {
+    async function loadBeneficiaries() {
       setBeneficiaryLoading(true);
-      setHistoryLoading(true);
       setBeneficiaryError("");
-      setHistoryError("");
-      const [beneficiaryResult, historyResult] = await Promise.allSettled([
-        apiRequest<{ beneficiaries?: WithdrawalBeneficiary[] }>(user!, "/api/withdrawals/beneficiaries", {
-          signal: controller.signal,
-        }),
-        apiRequest<{ withdrawals?: WithdrawalRecord[] }>(user!, "/api/withdrawals/requests", {
-          signal: controller.signal,
-        }),
-      ]);
-      if (cancelled) return;
-
-      if (beneficiaryResult.status === "fulfilled") {
-        const saved = Array.isArray(beneficiaryResult.value.beneficiaries)
-          ? beneficiaryResult.value.beneficiaries : [];
+      try {
+        const data = await apiRequest<{ beneficiaries?: WithdrawalBeneficiary[] }>(
+          user!,
+          "/api/withdrawals/beneficiaries",
+          { signal: controller.signal },
+        );
+        if (cancelled) return;
+        const saved = Array.isArray(data.beneficiaries) ? data.beneficiaries : [];
         setBeneficiaries(saved);
         setSelectedBeneficiaryId(saved[0]?.id || "");
-      } else if (!(beneficiaryResult.reason instanceof Error
-        && beneficiaryResult.reason.name === "AbortError")) {
-        setBeneficiaryError(beneficiaryResult.reason instanceof Error
-          ? beneficiaryResult.reason.message : "Saved test bank account could not be loaded.");
+      } catch (error) {
+        if (!cancelled && !(error instanceof Error && error.name === "AbortError")) {
+          setBeneficiaryError(error instanceof Error ? error.message : "Saved Test Mode bank account could not be loaded.");
+        }
+      } finally {
+        if (!cancelled) setBeneficiaryLoading(false);
       }
-
-      if (historyResult.status === "fulfilled") {
-        setWithdrawals(Array.isArray(historyResult.value.withdrawals) ? historyResult.value.withdrawals : []);
-      } else if (!(historyResult.reason instanceof Error
-        && historyResult.reason.name === "AbortError")) {
-        setHistoryError(historyResult.reason instanceof Error
-          ? historyResult.reason.message : "Withdrawal history could not be loaded.");
-      }
-      setBeneficiaryLoading(false);
-      setHistoryLoading(false);
     }
 
-    void loadBeneficiariesAndHistory();
+    void loadBeneficiaries();
     return () => {
       cancelled = true;
       controller.abort();
@@ -296,30 +285,22 @@ export default function WithdrawPage() {
   const selectedBeneficiary = beneficiaries.find((item) => item.id === selectedBeneficiaryId) || null;
   const canContinue = !settingsLoading && !balanceLoading && withdrawalEnabled
     && balanceMinor !== null && amountMinor !== null && !amountError
-    && selectedBeneficiary !== null && receiveAmountMinor !== null && receiveAmountMinor > 0;
+    && selectedBeneficiary !== null && receiveAmountMinor !== null && receiveAmountMinor > 0
+    && !pinStatusLoading && pinStatus?.available === true;
 
-  async function refreshWalletAndHistory() {
+  async function refreshWalletBalance() {
     if (!user) return;
-    const [walletResult, historyResult] = await Promise.allSettled([
-      apiRequest<{ wallets?: WalletAccountSummary[] }>(user, "/api/wallets"),
-      apiRequest<{ withdrawals?: WithdrawalRecord[] }>(user, "/api/withdrawals/requests"),
-    ]);
-    if (walletResult.status === "fulfilled") {
-      const spendWallet = (walletResult.value.wallets || []).find(
+    try {
+      const data = await apiRequest<{ wallets?: WalletAccountSummary[] }>(user, "/api/wallets");
+      const spendWallet = (data.wallets || []).find(
         (wallet) => wallet.walletType === "spend" && wallet.currency === "NGN",
       );
       if (spendWallet && Number.isSafeInteger(spendWallet.balanceMinor) && spendWallet.balanceMinor >= 0) {
         setBalanceMinor(spendWallet.balanceMinor);
         setBalanceError("");
       }
-    } else {
-      setBalanceError(walletResult.reason instanceof Error ? walletResult.reason.message : "Wallet balance refresh failed.");
-    }
-    if (historyResult.status === "fulfilled") {
-      setWithdrawals(Array.isArray(historyResult.value.withdrawals) ? historyResult.value.withdrawals : []);
-      setHistoryError("");
-    } else {
-      setHistoryError(historyResult.reason instanceof Error ? historyResult.reason.message : "Withdrawal history refresh failed.");
+    } catch (error) {
+      setBalanceError(error instanceof Error ? error.message : "Wallet balance refresh failed.");
     }
   }
 
@@ -352,10 +333,25 @@ export default function WithdrawPage() {
   }
 
   async function submitTestWithdrawal() {
-    if (!user || !selectedBeneficiary || !submissionKey || submitting || !canContinue) return;
+    if (!user || !selectedBeneficiary || !submissionKey || submitting || !canContinue
+      || !/^\\d{4}$/.test(transactionPin)) return;
+    if (!pinStatus?.isSet && transactionPin !== confirmTransactionPin) {
+      setSubmissionError("The PIN entries do not match.");
+      return;
+    }
     setSubmitting(true);
     setSubmissionError("");
+    setSubmissionNotice("");
     try {
+      if (!pinStatus?.isSet) {
+        await apiRequest(user, "/api/security/transaction-pin", {
+          method: "POST",
+          body: JSON.stringify({ pin: transactionPin, confirmPin: confirmTransactionPin }),
+        });
+        setPinStatus({ available: true, isSet: true });
+        setConfirmTransactionPin("");
+      }
+
       const result = await apiRequest<WithdrawalActionResult>(
         user,
         "/api/withdrawals/requests",
@@ -365,12 +361,19 @@ export default function WithdrawPage() {
           body: JSON.stringify({
             amount,
             beneficiaryId: selectedBeneficiary.id,
+            pin: transactionPin,
           }),
         },
       );
       setActionResult(result);
       setShowReview(false);
-      await refreshWalletAndHistory();
+      setSubmissionNotice(result.status === "successful"
+        ? "Withdrawal completed. See History for the record."
+        : "Withdrawal submitted and awaiting confirmation. See History for its status.");
+      setAmount("");
+      setTransactionPin("");
+      setConfirmTransactionPin("");
+      await refreshWalletBalance();
     } catch (error) {
       setSubmissionError(error instanceof Error ? error.message : "The Test Mode withdrawal could not be submitted.");
     } finally {
@@ -378,38 +381,14 @@ export default function WithdrawPage() {
     }
   }
 
-  async function verifyWithdrawalRequest(requestId: string) {
-    if (!user || checkingStatus || verifyingHistoryId) return;
-    setCheckingStatus(true);
-    setVerifyingHistoryId(requestId);
-    setSubmissionError("");
-    try {
-      const result = await apiRequest<WithdrawalActionResult>(
-        user,
-        `/api/withdrawals/requests/${requestId}/verify`,
-        { method: "POST", body: JSON.stringify({}) },
-      );
-      setActionResult(result);
-      await refreshWalletAndHistory();
-    } catch (error) {
-      setSubmissionError(error instanceof Error ? error.message : "The withdrawal status could not be checked.");
-      setHistoryError(error instanceof Error ? error.message : "The withdrawal status could not be checked.");
-    } finally {
-      setCheckingStatus(false);
-      setVerifyingHistoryId("");
-    }
-  }
-
-  async function checkTransferStatus() {
-    if (!actionResult?.request?.id) return;
-    await verifyWithdrawalRequest(actionResult.request.id);
-  }
-
   function startAnotherWithdrawal() {
     setActionResult(null);
     setSubmissionError("");
+    setSubmissionNotice("");
     setSubmissionKey("");
     setAmount("");
+    setTransactionPin("");
+    setConfirmTransactionPin("");
     setShowReview(false);
   }
 
@@ -423,6 +402,7 @@ export default function WithdrawPage() {
             <ArrowLeft size={23} />
           </Link>
           <h1>Withdraw funds</h1>
+          <Link href="/dashboard/withdraw/history" className="kp-withdraw-top-history">History</Link>
         </header>
 
         <section className="kp-withdraw-card">
@@ -545,84 +525,12 @@ export default function WithdrawPage() {
           </p>
         </section>
 
-        {actionResult ? (
-          <section className="kp-withdraw-result" aria-live="polite">
-            <div className="kp-withdraw-result-heading">
-              <span className={`kp-withdraw-status-icon kp-withdraw-status-icon--${actionResult.status}`}>
-                {actionResult.status === "successful" ? <CheckCircle2 size={21} /> : <Clock3 size={21} />}
-              </span>
-              <div>
-                <h2>{actionResult.status === "successful" ? "Test withdrawal successful" : statusLabel(actionResult.status)}</h2>
-                <p>{actionResult.message}</p>
-              </div>
-            </div>
-
-            <div className="kp-withdraw-history-summary">
-              <div><span>Amount entered</span><strong>{formatNaira(actionResult.request.amountMinor)}</strong></div>
-              <div><span>Withdrawal fee</span><strong>{formatNaira(actionResult.request.feeMinor)}</strong></div>
-              <div><span>Sent to test account</span><strong>{formatNaira(actionResult.request.transferAmountMinor)}</strong></div>
-              <div><span>Destination</span><strong>{actionResult.request.beneficiary.bankName} ···· {actionResult.request.beneficiary.accountNumberLast4}</strong></div>
-            </div>
-
-            {actionResult.status === "pending" ? (
-              <button
-                type="button"
-                className="kp-fund-button"
-                onClick={checkTransferStatus}
-                disabled={checkingStatus}
-              >
-                {checkingStatus ? "Checking status..." : "Check transfer status"}
-              </button>
-            ) : (
-              <button type="button" className="kp-withdraw-secondary-action" onClick={startAnotherWithdrawal}>
-                Start another test withdrawal
-              </button>
-            )}
-          </section>
+        {submissionNotice ? (
+          <p className="kp-withdraw-status" role="status">{submissionNotice}</p>
         ) : null}
-
-        <section className="kp-withdraw-history">
-          <div className="kp-withdraw-section-heading">
-            <div>
-              <h2>Recent withdrawals</h2>
-              <p>Your recent Test Mode withdrawal activity.</p>
-            </div>
-          </div>
-          {historyLoading ? (
-            <p className="kp-withdraw-status">Loading withdrawal history...</p>
-          ) : historyError ? (
-            <p className="kp-withdraw-inline-error" role="alert">{historyError}</p>
-          ) : withdrawals.length === 0 ? (
-            <p className="kp-withdraw-empty">No withdrawals yet.</p>
-          ) : (
-            <div className="kp-withdraw-history-list">
-              {withdrawals.slice(0, 5).map((item) => (
-                <div className="kp-withdraw-history-item" key={item.id}>
-                  <div>
-                    <strong>{item.beneficiary.bankName} ···· {item.beneficiary.accountNumberLast4}</strong>
-                    <span>{new Date(item.createdAt).toLocaleString("en-NG")}</span>
-                  </div>
-                  <div>
-                    <strong>{formatNaira(item.amountMinor)}</strong>
-                    <span className={`kp-withdraw-history-status kp-withdraw-history-status--${item.status}`}>
-                      {statusLabel(item.status)}
-                    </span>
-                    {item.status === "pending" ? (
-                      <button
-                        type="button"
-                        className="kp-withdraw-history-check"
-                        onClick={() => verifyWithdrawalRequest(item.id)}
-                        disabled={checkingStatus}
-                      >
-                        {verifyingHistoryId === item.id ? "Checking..." : "Check status"}
-                      </button>
-                    ) : null}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
+        {pinStatusError ? (
+          <p className="kp-withdraw-inline-error" role="alert">{pinStatusError}</p>
+        ) : null}
 
         {showReview ? (
           <div
@@ -659,6 +567,38 @@ export default function WithdrawPage() {
               <p className="kp-withdraw-review-notice">
                 Test Mode only. This submits a simulated transfer through Paystack and does not move real money.
               </p>
+
+              <label className="kp-withdraw-field kp-withdraw-pin-field">
+                <span>{pinStatus?.isSet ? "Transaction PIN" : "Create a four-digit transaction PIN"}</span>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  maxLength={4}
+                  value={transactionPin}
+                  onChange={(event) => setTransactionPin(event.target.value.replace(/\\D/g, "").slice(0, 4))}
+                  placeholder="••••"
+                  aria-label="Four-digit transaction PIN"
+                />
+              </label>
+              {!pinStatus?.isSet ? (
+                <label className="kp-withdraw-field kp-withdraw-pin-field">
+                  <span>Confirm transaction PIN</span>
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    maxLength={4}
+                    value={confirmTransactionPin}
+                    onChange={(event) => setConfirmTransactionPin(event.target.value.replace(/\\D/g, "").slice(0, 4))}
+                    placeholder="••••"
+                    aria-label="Confirm four-digit transaction PIN"
+                  />
+                </label>
+              ) : null}
+              <p className="kp-withdraw-pin-helper">
+                This PIN confirms your withdrawal. Keep it private; it is never shown to an administrator.
+              </p>
               {submissionError ? <p className="kp-withdraw-inline-error" role="alert">{submissionError}</p> : null}
 
               <div className="kp-withdraw-review-actions">
@@ -674,7 +614,9 @@ export default function WithdrawPage() {
                   type="button"
                   className="kp-fund-button"
                   onClick={submitTestWithdrawal}
-                  disabled={submitting || !canContinue || !submissionKey}
+                  disabled={submitting || !canContinue || !submissionKey
+                    || !/^\\d{4}$/.test(transactionPin)
+                    || (!pinStatus?.isSet && transactionPin !== confirmTransactionPin)}
                 >
                   {submitting ? "Submitting test transfer..." : "Submit test withdrawal"}
                 </button>
