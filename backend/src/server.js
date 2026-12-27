@@ -370,6 +370,7 @@ if (paymentProvider) {
   }));
   app.use("/api", createAdminWithdrawalRouter({
     requireFirebaseAuth,
+    requireAdmin,
     requireSuperAdmin,
     withdrawalService,
   }));
