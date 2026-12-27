@@ -232,7 +232,7 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
         return Object.freeze({ reference, status: "reversal_review", credited: false,
           verificationReason: "transaction_reversed", providerStatus: result.providerStatus || "reversed" });
       }
-      const amountMatches = result.amountMatches === true      const amountMatches = result.amountMatches === true
+      const amountMatches = result.amountMatches === true
         || (result.amountMatches == null && result.amountMinor === payment.amountMinor);
       const identityMatches = result.reference === payment.reference
         && amountMatches && result.currency === payment.currency;
