@@ -129,6 +129,7 @@ export function createPaystackTestProvider({ secretKey, callbackUrl, fetchImpl =
       if (data.domain !== "test"
         || data.type !== "nuban" || data.currency !== "NGN"
         || typeof data.recipient_code !== "string" || !/^RCP_[A-Za-z0-9_-]{4,100}$/.test(data.recipient_code)
+        || !Number.isSafeInteger(data.id) || data.id <= 0
         || details.account_number !== accountNumber
         || details.bank_code !== bankCode
         || (typeof data.name === "string" && data.name.trim().toLowerCase() !== accountName.trim().toLowerCase())) {
@@ -136,6 +137,7 @@ export function createPaystackTestProvider({ secretKey, callbackUrl, fetchImpl =
       }
       return Object.freeze({
         recipientCode: data.recipient_code,
+        recipientId: data.id,
         accountName: accountName.trim(),
         bankCode,
         bankName: typeof details.bank_name === "string" && details.bank_name.trim()
