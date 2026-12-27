@@ -6,7 +6,7 @@ on:
       - kizzpay-rebuild
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   validate:
@@ -21,6 +21,8 @@ jobs:
       NEXT_PUBLIC_FIREBASE_APP_ID: "1:000000000000:web:ci-placeholder"
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24.12.0
@@ -50,17 +52,6 @@ jobs:
         run: npm install --no-save --package-lock=false --prefix frontend @firebase/rules-unit-testing@4.0.1 firebase-tools@16.0.1
       - name: Run Firestore rules tests
         run: frontend/node_modules/.bin/firebase emulators:exec --only firestore --project demo-kizzpay-firestore "node --test frontend/test/firestore.rules.test.mjs"
-      - name: Commit regenerated frontend lockfile
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add frontend/package-lock.json
-          if git diff --cached --quiet; then
-            echo "Frontend lockfile is already current."
-          else
-            git commit -m "Update frontend dependency lockfile"
-            git push
-          fi
       - name: Upload generated frontend lockfile for review
         uses: actions/upload-artifact@v4
         with:
