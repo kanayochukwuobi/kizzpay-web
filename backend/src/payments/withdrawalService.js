@@ -22,13 +22,23 @@ function settingsFromSnapshot(snapshot) {
     ? data.withdrawalFeeMinor : 0;
   const minimumMinor = Number.isSafeInteger(data.withdrawalMinimumMinor) && data.withdrawalMinimumMinor > 0
     ? data.withdrawalMinimumMinor : 100_000;
-  if (minimumMinor <= feeMinor) {
+  const monitorThresholdMinor = Number.isSafeInteger(data.withdrawalMonitorThresholdMinor)
+    && data.withdrawalMonitorThresholdMinor > 0 ? data.withdrawalMonitorThresholdMinor : 10_000_000;
+  const ownerApprovalThresholdMinor = Number.isSafeInteger(data.withdrawalOwnerApprovalThresholdMinor)
+    && data.withdrawalOwnerApprovalThresholdMinor > 0 ? data.withdrawalOwnerApprovalThresholdMinor : 50_000_000;
+  const criticalThresholdMinor = Number.isSafeInteger(data.withdrawalCriticalThresholdMinor)
+    && data.withdrawalCriticalThresholdMinor > 0 ? data.withdrawalCriticalThresholdMinor : 100_000_000;
+  if (minimumMinor <= feeMinor || ownerApprovalThresholdMinor < monitorThresholdMinor
+    || criticalThresholdMinor < ownerApprovalThresholdMinor) {
     throw serviceError("Withdrawal settings need to be corrected before customers can withdraw.", "WITHDRAWAL_SETTINGS_INVALID");
   }
   return Object.freeze({
     withdrawalEnabled: data.withdrawalEnabled === true,
     feeMinor,
     minimumMinor,
+    monitorThresholdMinor,
+    ownerApprovalThresholdMinor,
+    criticalThresholdMinor,
   });
 }
 
@@ -90,7 +100,13 @@ function safeTransferResult(result, request) {
   });
 }
 
-export function createWithdrawalService({ provider, withdrawalStore, getFeatureSnapshot, now = () => new Date() }) {
+export function createWithdrawalService({
+  provider,
+  withdrawalStore,
+  getFeatureSnapshot,
+  getCustomerProfile = async () => null,
+  now = () => new Date(),
+}) {
   if (!provider || provider.name !== "paystack_test"
     || typeof provider.listBanks !== "function"
     || typeof provider.resolveBankAccount !== "function"
@@ -116,7 +132,7 @@ export function createWithdrawalService({ provider, withdrawalStore, getFeatureS
     || typeof withdrawalStore.releaseReservation !== "function") {
     throw new TypeError("A secure Firestore withdrawal store is required.");
   }
-  if (typeof getFeatureSnapshot !== "function" || typeof now !== "function") {
+  if (typeof getFeatureSnapshot !== "function" || typeof getCustomerProfile !== "function" || typeof now !== "function") {
     throw new TypeError("Withdrawal configuration and clock dependencies are required.");
   }
 
