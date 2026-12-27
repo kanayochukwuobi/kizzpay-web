@@ -298,7 +298,7 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           return Object.freeze({ released: false });
         }
         const current = snapshot.data();
-        if (current.providerStatus !== "otp_processing") {
+        if (current.status !== "pending" || current.providerStatus !== "otp_processing") {
           return Object.freeze({ released: false });
         }
         transaction.update(ref, {
@@ -430,6 +430,8 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
         transaction.update(requestRef, {
           status: "successful", providerStatus: "success",
           providerTransferCode: validTransferCode(transferCode) ? transferCode : current.providerTransferCode || null,
+          otpFinalizationClaimedAt: null,
+          otpFinalizationOperatorUid: null,
           ledgerId, settledAt: serverTimestamp(), updatedAt: serverTimestamp(),
         });
         return Object.freeze({
