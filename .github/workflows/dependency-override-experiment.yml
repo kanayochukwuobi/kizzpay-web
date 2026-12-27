@@ -42,7 +42,7 @@ jobs:
       - name: Run backend tests
         run: npm test --prefix backend
       - name: Install Firestore emulator test tooling without changing lockfiles
-        run: npm install --no-save --package-lock=false --prefix frontend @firebase/rules-unit-testing@4.0.1 firebase-tools@14.12.1
+        run: npm install --no-save --package-lock=false --prefix frontend @firebase/rules-unit-testing@4.0.1 firebase-tools@16.0.1
       - name: Run Firestore rules tests
         run: frontend/node_modules/.bin/firebase emulators:exec --only firestore --project demo-kizzpay-firestore "node --test frontend/test/firestore.rules.test.mjs"
       - name: Commit regenerated frontend lockfile
