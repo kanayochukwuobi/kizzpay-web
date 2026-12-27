@@ -303,4 +303,4 @@ test("refuses to release a successful transfer as if it were a failed one", asyn
   assert.equal((await store.getRequest("customer-a", reserved.request.id)).amountMinor, 20000);
   assert.equal(documents.get(walletPath).balanceMinor, 80000);
   assert.equal(documents.get(walletPath).reservedMinor, 0);
-}
+});
