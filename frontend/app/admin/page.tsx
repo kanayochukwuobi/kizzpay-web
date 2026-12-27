@@ -136,6 +136,7 @@ export default function AdminDashboardPage() {
         <Link href="/admin/electricity" className="kp-portal-nav-item"><Zap size={18} /> Electricity</Link>
         {superAdminAccess && <Link href="/admin/security" className="kp-portal-nav-item"><ShieldAlert size={18} /> Security activity</Link>}
         {superAdminAccess && <Link href="/admin/paystack-transfers" className="kp-portal-nav-item"><Banknote size={18} /> Paystack approvals</Link>}
+        {superAdminAccess && <Link href="/admin/withdrawals" className="kp-portal-nav-item"><ClipboardList size={18} /> Withdrawals</Link>}
         <div className="kp-portal-nav-label">PLATFORM</div>
         <span className="kp-portal-nav-item muted"><Users size={18} /> Users <small>SOON</small></span>
         <span className="kp-portal-nav-item muted"><WalletCards size={18} /> Transactions <small>SOON</small></span>
