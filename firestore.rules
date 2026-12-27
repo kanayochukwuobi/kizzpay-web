@@ -267,6 +267,11 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
     
+    // Customer PIN verifier and lockout records are backend-only.
+    match /customerTransactionPins/{userId} {
+      allow read, write: if false;
+    }
+
     // Security events are backend-owned and may only be accessed through the
     // UID-restricted super-admin API. Browser clients have no direct access.
     match /securityEvents/{eventId} {
