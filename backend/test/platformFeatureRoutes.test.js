@@ -50,6 +50,7 @@ test("platform feature status defaults to locked and is publicly readable", asyn
       walletStatus: "coming_soon",
       withdrawalEnabled: false,
       withdrawalFeeMinor: 0,
+      withdrawalMinimumMinor: 100000,
     });
   });
 });
@@ -109,14 +110,16 @@ test("the authorized owner can configure withdrawal availability and the flat fe
     const response = await fetch(base + "/api/admin/platform/features", {
       method: "PUT",
       headers: { Authorization: "Bearer test-token", "Content-Type": "application/json" },
-      body: JSON.stringify({ withdrawalEnabled: true, withdrawalFeeMinor: 12500 }),
+      body: JSON.stringify({ withdrawalEnabled: true, withdrawalFeeMinor: 12500, withdrawalMinimumMinor: 100000 }),
     });
     assert.equal(response.status, 200);
     const result = await response.json();
     assert.equal(result.withdrawalEnabled, true);
     assert.equal(result.withdrawalFeeMinor, 12500);
+    assert.equal(result.withdrawalMinimumMinor, 100000);
     assert.equal(stored.withdrawalEnabled, true);
     assert.equal(stored.withdrawalFeeMinor, 12500);
+    assert.equal(stored.withdrawalMinimumMinor, 100000);
     assert.equal(stored.updatedBy, "test-owner-uid");
   });
 });
@@ -126,7 +129,7 @@ test("ordinary administrators cannot change withdrawal settings", async () => {
     const response = await fetch(base + "/api/admin/platform/features", {
       method: "PUT",
       headers: { Authorization: "Bearer test-token", "Content-Type": "application/json" },
-      body: JSON.stringify({ withdrawalEnabled: true, withdrawalFeeMinor: 12500 }),
+      body: JSON.stringify({ withdrawalEnabled: true, withdrawalFeeMinor: 12500, withdrawalMinimumMinor: 100000 }),
     });
     assert.equal(response.status, 403);
     assert.deepEqual(stored, {});
@@ -145,8 +148,26 @@ test("withdrawal settings reject negative and fractional minor-unit fees", async
       headers: { Authorization: "Bearer test-token", "Content-Type": "application/json" },
       body: JSON.stringify({ withdrawalFeeMinor: 12.5 }),
     });
+    const invalidMinimum = await fetch(base + "/api/admin/platform/features", {
+      method: "PUT",
+      headers: { Authorization: "Bearer test-token", "Content-Type": "application/json" },
+      body: JSON.stringify({ withdrawalMinimumMinor: 0 }),
+    });
     assert.equal(negative.status, 400);
     assert.equal(fractional.status, 400);
+    assert.equal(invalidMinimum.status, 400);
+    assert.deepEqual(stored, {});
+  });
+});
+
+test("withdrawal minimum must exceed the configured flat fee", async () => {
+  await withApi({ owner: true }, async (base, stored) => {
+    const response = await fetch(base + "/api/admin/platform/features", {
+      method: "PUT",
+      headers: { Authorization: "Bearer test-token", "Content-Type": "application/json" },
+      body: JSON.stringify({ withdrawalFeeMinor: 100000, withdrawalMinimumMinor: 100000 }),
+    });
+    assert.equal(response.status, 400);
     assert.deepEqual(stored, {});
   });
 });
