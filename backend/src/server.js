@@ -46,6 +46,9 @@ import { createFirestoreWithdrawalStore } from "./payments/firestoreWithdrawalSt
 import { createWithdrawalService } from "./payments/withdrawalService.js";
 import { createWithdrawalRouter } from "./payments/withdrawalRoutes.js";
 import { createPaystackTransferApprovalRouter } from "./payments/paystackTransferApprovalRoutes.js";
+import { createTransactionPinService } from "./security/transactionPinService.js";
+import { createTransactionPinRouter } from "./security/transactionPinRoutes.js";
+import { createPaystackTransferApprovalCallbackRouter } from "./payments/paystackTransferApprovalCallbackRoutes.js";
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -148,6 +151,16 @@ app.use("/api", createPlatformFeatureRouter({
   getDb: () => getFirestore(getFirebaseAdminApp()),
   requireFirebaseAuth,
   requireSuperAdmin,
+}));
+
+const transactionPinDb = getFirestore(getFirebaseAdminApp());
+const transactionPinService = createTransactionPinService({
+  db: transactionPinDb,
+  pepper: process.env.TRANSACTION_PIN_PEPPER || "",
+});
+app.use("/api/security", createTransactionPinRouter({
+  requireFirebaseAuth,
+  transactionPinService,
 }));
 
 app.get("/api/health", (_req, res) => {
@@ -315,7 +328,7 @@ if (paymentProvider) {
   // Bank payout APIs are mounted only when the validated Test Mode provider
   // is active. The store retains only verified recipient codes and masked
   // account details; all wallet reservations and settlements are backend-only.
-  const withdrawalDb = getFirestore(getFirebaseAdminApp());
+  const withdrawalDb = transactionPinDb;
   const withdrawalStore = createFirestoreWithdrawalStore({
     db: withdrawalDb,
     serverTimestamp: () => FieldValue.serverTimestamp(),
@@ -327,6 +340,10 @@ if (paymentProvider) {
   });
   app.use("/api/withdrawals", createWithdrawalRouter({
     requireFirebaseAuth,
+    withdrawalService,
+    verifyTransactionPin: transactionPinService.verifyPin,
+  }));
+  app.use("/api/paystack/transfer-approval", createPaystackTransferApprovalCallbackRouter({
     withdrawalService,
   }));
   app.use("/api", createPaystackTransferApprovalRouter({
