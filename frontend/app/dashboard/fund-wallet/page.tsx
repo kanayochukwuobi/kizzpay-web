@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, CheckCircle2, Clock3, LockKeyhole, ShieldCheck, Wallet, Zap } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import { useKizzPayTheme } from "@/lib/useKizzPayTheme";
+import { getFundingAttemptDisposition } from "@/lib/fundingAttemptState.mjs";
 
 function fundingIdempotencyStorageKey(uid: string) {
   return "kizzpay:funding-init:" + uid;
@@ -51,6 +52,14 @@ function clearFundingIdempotencyKey(
   }
 }
 
+type FundingAttemptSummary = {
+  reference: string;
+  amountMinor: number;
+  currency: string;
+  status: string;
+  createdAt: string | null;
+};
+
 export default function FundWalletPage() {
   
 const { user, loading } = useAuth();
@@ -83,6 +92,7 @@ const { user, loading } = useAuth();
   const checkoutActiveRef = useRef(false);
   const verifyController = useRef<AbortController | null>(null);
   const [promotion, setPromotion] = useState<{ label: string; title: string; description: string; action: string; linkUrl: string } | null>(null);
+  const [recentFundingAttempts, setRecentFundingAttempts] = useState<FundingAttemptSummary[]>([]);
 
   useEffect(() => { if (!loading && !user) router.replace("/login"); }, [loading, user, router]);
 
@@ -98,6 +108,42 @@ const { user, loading } = useAuth();
       .catch(() => {});
     return () => { cancelled = true; };
   }, []);
+
+  const refreshRecentFundingAttempts = useCallback(async () => {
+    if (!user) {
+      setRecentFundingAttempts([]);
+      return;
+    }
+    try {
+      const token = await user.getIdToken();
+      const api = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+      const response = await fetch(api + "/api/wallet-funding/attempts?limit=5", {
+        headers: { Authorization: "Bearer " + token },
+        cache: "no-store",
+      });
+      const data = await response.json();
+      if (!response.ok) return;
+      const attempts = Array.isArray(data?.attempts) ? data.attempts : [];
+      setRecentFundingAttempts(attempts
+        .filter((attempt: any) => typeof attempt?.reference === "string"
+          && /^kizzpay_[a-f0-9]{32}$/.test(attempt.reference)
+          && typeof attempt.status === "string")
+        .map((attempt: any) => ({
+          reference: attempt.reference,
+          amountMinor: Number.isSafeInteger(attempt.amountMinor) ? attempt.amountMinor : 0,
+          currency: typeof attempt.currency === "string" ? attempt.currency : "NGN",
+          status: attempt.status,
+          createdAt: typeof attempt.createdAt === "string" ? attempt.createdAt : null,
+        }))
+        .slice(0, 5));
+    } catch {
+      // Recent attempts are supplemental; they must never block the funding form.
+    }
+  }, [user]);
+
+  useEffect(() => {
+    void refreshRecentFundingAttempts();
+  }, [refreshRecentFundingAttempts]);
 
   useEffect(() => {
     try {
@@ -132,6 +178,35 @@ const { user, loading } = useAuth();
       }
     } catch {}
   }, []);
+
+  const releaseAbandonedFundingAttempt = useCallback((targetReference: string, forceCurrent = false) => {
+    const isCurrentReference = forceCurrent || reference === targetReference;
+    if (isCurrentReference) {
+      try {
+        if (sessionStorage.getItem("kizzpay_pending_funding_reference") === targetReference) {
+          sessionStorage.removeItem("kizzpay_pending_funding_reference");
+          sessionStorage.removeItem("kizzpay_pending_funding_amount");
+        }
+        if (sessionStorage.getItem("kizzpay_funding_checkout_closed_reference") === targetReference) {
+          sessionStorage.removeItem("kizzpay_funding_checkout_closed_reference");
+        }
+      } catch {}
+      if (user) clearFundingIdempotencyKey(user.uid, fundingIdempotencyFallback);
+      setReference("");
+      setCheckoutClosed(false);
+      setCheckoutActive(false);
+      setMayStartNewPayment(false);
+      setPaymentHeading("Checkout abandoned");
+      setVerificationDetails(null);
+      setSuccessDetails(null);
+      setStatus("warning");
+      setMessage("Paystack has marked this checkout as abandoned. You can start a new funding attempt now. The previous reference remains in Recent Funding Attempts and can still be checked if Paystack later confirms a successful payment.");
+    } else {
+      setStatus("warning");
+      setMessage("This previous checkout is still marked as abandoned. Its reference remains available in Recent Funding Attempts for reconciliation.");
+    }
+    void refreshRecentFundingAttempts();
+  }, [reference, user, refreshRecentFundingAttempts]);
 
   const verifyPayment = useCallback(async (quiet = false, referenceOverride?: string) => {
     const targetReference = referenceOverride || reference;
@@ -254,16 +329,19 @@ const { user, loading } = useAuth();
         setPaymentHeading("Transaction reversal under review");
         setStatus("warning");
         setMessage("Paystack reports that this transaction was reversed. KizzPay is checking the related refund or reversal record before changing your wallet.");
-      } else if (["failed", "abandoned", "cancelled", "initialization_failed"].includes(result.status)) {
-        // A new request is allowed only after a confirmed failed/cancelled result.
+      } else if (result.status === "abandoned"
+        && getFundingAttemptDisposition(result.status) === "release_form") {
+        // An abandoned checkout releases the foreground form, while its durable
+        // server record remains available for webhook/manual reconciliation.
+        releaseAbandonedFundingAttempt(targetReference);
+      } else if (["failed", "cancelled", "initialization_failed"].includes(result.status)) {
         setCheckoutActive(false);
         setCheckoutClosed(true);
-        setMayStartNewPayment(["failed", "cancelled"].includes(result.status));
+        setMayStartNewPayment(getFundingAttemptDisposition(result.status) === "offer_retry");
         setPaymentHeading(["failed", "cancelled"].includes(result.status) ? "Payment not completed" : "Payment awaiting final status");
         setStatus("warning");
         const terminalMessages: Record<string, string> = {
           failed: "This payment is currently marked as unsuccessful. Your wallet has not been credited.",
-          abandoned: "This checkout is currently marked as abandoned. If you completed the payment, keep this reference and check again so KizzPay can reconcile any later confirmation.",
           cancelled: "This payment is currently marked as cancelled. Check again if you believe the payment completed.",
           initialization_failed: "KizzPay could not confirm checkout initialization. Keep this reference and check its status before creating another funding request.",
         };
@@ -300,8 +378,9 @@ const { user, loading } = useAuth();
       if (verifyController.current === controller) verifyController.current = null;
       lock.current = false;
       setBusy(false);
+      void refreshRecentFundingAttempts();
     }
-  }, [user, reference]);
+  }, [user, reference, releaseAbandonedFundingAttempt, refreshRecentFundingAttempts]);
 
   useEffect(() => {
     if (!reference || checkoutClosed || checkoutActive) return;
@@ -445,7 +524,12 @@ const { user, loading } = useAuth();
         void verifyPayment(false, result.reference);
         return;
       }
-      if (["failed", "abandoned", "cancelled", "initialization_failed"].includes(result.status)) {
+      if (result.status === "abandoned"
+        && getFundingAttemptDisposition(result.status) === "release_form") {
+        releaseAbandonedFundingAttempt(result.reference, true);
+        return;
+      }
+      if (["failed", "cancelled", "initialization_failed"].includes(result.status)) {
         setCheckoutActive(false);
         setCheckoutClosed(true);
         setStatus("warning");
@@ -622,6 +706,39 @@ const { user, loading } = useAuth();
           </div>
         </section>
       </div>}
+      {!reference && recentFundingAttempts.some((attempt) => attempt.status !== "credited") && (
+        <section
+          className="kp-fund-result kp-fund-result-pending"
+          aria-label="Recent funding attempts"
+          style={{ marginTop: 18, padding: 18, border: "1px solid var(--line, #e5e9f2)", borderRadius: 16, background: "var(--panel, #fff)" }}
+        >
+          <h3 style={{ margin: "0 0 6px", color: "var(--text, #172033)" }}>Recent funding attempts</h3>
+          <p style={{ margin: "0 0 12px", color: "var(--muted, #667085)", fontSize: 13 }}>
+            Abandoned checkouts remain available here so you can check the reference again if needed.
+          </p>
+          {recentFundingAttempts.filter((attempt) => attempt.status !== "credited").slice(0, 3).map((attempt) => (
+            <div key={attempt.reference} style={{ padding: "12px 0", borderTop: "1px solid var(--line, #e5e9f2)" }}>
+              <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 8 }}>
+                <b style={{ color: "var(--text, #172033)" }}>
+                  {new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", minimumFractionDigits: 2 }).format(attempt.amountMinor / 100)}
+                </b>
+                <small style={{ color: "var(--muted, #667085)", textTransform: "capitalize" }}>{attempt.status.replaceAll("_", " ")}</small>
+              </div>
+              <small className="kp-fund-reference" style={{ overflowWrap: "anywhere" }}>Reference: {attempt.reference}</small>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 9 }}>
+                <button type="button" className="kp-fund-secondary-action" disabled={busy} onClick={() => {
+                  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+                    void navigator.clipboard.writeText(attempt.reference)
+                      .then(() => { setStatus("success"); setMessage("Payment reference copied."); })
+                      .catch(() => { setStatus("error"); setMessage("The payment reference could not be copied. You can select and copy it manually."); });
+                  }
+                }}>Copy reference</button>
+                <button type="button" className="kp-fund-secondary-action" disabled={busy} onClick={() => void verifyPayment(false, attempt.reference)}>Check status</button>
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
       {promotion && <section className="kp-fund-promotion" aria-label="KizzPay promotion">
         <span>{promotion.label || "KIZZPAY OFFER"}</span>
         <div><b>{promotion.title}</b>{promotion.description && <p>{promotion.description}</p>}</div>
