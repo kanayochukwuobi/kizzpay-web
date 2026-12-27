@@ -512,3 +512,21 @@ test("automatic approval rejects an altered amount, recipient, or unresolved req
     source: "balance",
   }), false);
 });
+
+
+test("reconciles a signed transfer event using the trusted withdrawal record and provider status", async () => {
+  const { service, calls } = makeHarness();
+  const result = await service.reconcileTransferWebhook({ reference });
+  assert.deepEqual(result, { found: true, status: "successful" });
+  assert.equal(calls.some((call) => call.method === "getRequestByReference" && call.reference === reference), true);
+  assert.equal(calls.some((call) => call.method === "verifyTransfer"), true);
+  assert.equal(calls.some((call) => call.method === "settleSuccess"), true);
+});
+
+test("ignores a transfer webhook reference not belonging to a KizzPay withdrawal", async () => {
+  const { service } = makeHarness();
+  const result = await service.reconcileTransferWebhook({
+    reference: "kizzpay_wd_" + "f".repeat(32),
+  });
+  assert.deepEqual(result, { found: false, status: "ignored" });
+});
