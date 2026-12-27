@@ -424,7 +424,8 @@ export function createWithdrawalService({ provider, withdrawalStore, getFeatureS
         && request.currency === "NGN"
         && request.recipientId === recipientId
         && Number.isSafeInteger(request.amountMinor)
-        && request.amountMinor > request.transferAmountMinor;
+        && Number.isSafeInteger(request.feeMinor)
+        && request.amountMinor === request.feeMinor + request.transferAmountMinor;
     },
 
     async listPaystackTransferApprovals() {
