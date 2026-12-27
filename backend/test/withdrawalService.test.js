@@ -169,14 +169,17 @@ function makeHarness({
     },
     async claimOwnerApproval(input) {
       calls.push({ method: "claimOwnerApproval", input });
+      const recovered = request.ownerApprovalStatus === "approved"
+        && request.ownerApprovalProcessingAt instanceof Date
+        && Date.now() - request.ownerApprovalProcessingAt.getTime() >= 120_000;
       if (input.requestId !== requestId || request.status !== "reserved"
-        || request.ownerApprovalStatus !== "pending_owner") {
+        || (request.ownerApprovalStatus !== "pending_owner" && !recovered)) {
         throw Object.assign(new Error("Owner approval is not pending"), { code: "WITHDRAWAL_OWNER_APPROVAL_NOT_REQUIRED" });
       }
       request.ownerApprovalStatus = "approved";
       request.ownerApprovedBy = input.operatorUid;
       request.ownerApprovalProcessingAt = new Date();
-      return { ...request, id: requestId };
+      return { ...request, id: requestId, ownerApprovalRecovered: recovered };
     },
     async completeOwnerApproval(input) {
       calls.push({ method: "completeOwnerApproval", input });
@@ -651,5 +654,21 @@ test("withdrawal requires a valid full name and Nigerian phone in the saved cust
     { code: "WITHDRAWAL_PROFILE_INCOMPLETE" },
   );
   assert.equal(calls.some((call) => call.method === "reserve"), false);
+  assert.equal(calls.some((call) => call.method === "initiateTransfer"), false);
+});
+
+
+test("recovered owner approvals verify the existing Paystack reference before retrying initiation", async () => {
+  const { service, calls, request } = makeHarness();
+  request.ownerApprovalRequired = true;
+  request.ownerApprovalStatus = "approved";
+  request.ownerApprovalProcessingAt = new Date(Date.now() - 180_000);
+  const result = await service.approveHighValueWithdrawal({
+    requestId,
+    operatorUid: "configured-owner",
+    criticalConfirmation: "",
+  });
+  assert.equal(result.status, "successful");
+  assert.equal(calls.some((call) => call.method === "verifyTransfer"), true);
   assert.equal(calls.some((call) => call.method === "initiateTransfer"), false);
 });
