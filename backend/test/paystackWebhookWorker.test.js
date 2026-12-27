@@ -92,3 +92,42 @@ test("worker safely closes events for references absent from trusted payment sto
 test("worker validates queue dependencies and configuration", () => {
   assert.throws(() => createPaystackWebhookWorker({}), /durable webhook event store/);
 });
+
+test("worker logs a sanitized diagnostic for Firestore polling failures", async () => {
+  const pollingError = new Error(
+    "Firestore index required https://console.firebase.google.com/project/demo sk_test_secret whsec_secret Bearer private-token",
+  );
+  pollingError.code = 9;
+
+  let resolveLogged;
+  const logged = new Promise((resolve) => { resolveLogged = resolve; });
+  const logger = {
+    error(...args) { resolveLogged(args); },
+  };
+  const worker = createPaystackWebhookWorker({
+    eventStore: {
+      async listDue() { throw pollingError; },
+      async claim() { throw new Error("not used"); },
+      async complete() { throw new Error("not used"); },
+      async reschedule() { throw new Error("not used"); },
+    },
+    paymentStore: { async get() { return null; } },
+    fundingService: { async verify() { return null; } },
+    logger,
+  });
+
+  const handle = worker.start();
+  try {
+    const args = await logged;
+    assert.equal(args[0], "Paystack webhook worker failed:");
+    assert.equal(args[1], "GRPC_9");
+    assert.match(args[2], /Firestore index required/);
+    assert.equal(args[2].includes("sk_test_secret"), false);
+    assert.equal(args[2].includes("whsec_secret"), false);
+    assert.equal(args[2].includes("private-token"), false);
+    assert.equal(args[2].includes("https://"), false);
+  } finally {
+    handle.stop();
+  }
+});
+
