@@ -132,7 +132,11 @@ export function createWithdrawalService({
     || typeof withdrawalStore.releaseOtpFinalization !== "function"
     || typeof withdrawalStore.markPending !== "function"
     || typeof withdrawalStore.settleSuccess !== "function"
-    || typeof withdrawalStore.releaseReservation !== "function") {
+    || typeof withdrawalStore.releaseReservation !== "function"
+    || typeof withdrawalStore.listAllRequestsForAdmin !== "function"
+    || typeof withdrawalStore.claimOwnerApproval !== "function"
+    || typeof withdrawalStore.completeOwnerApproval !== "function"
+    || typeof withdrawalStore.releaseOwnerApproval !== "function") {
     throw new TypeError("A secure Firestore withdrawal store is required.");
   }
   if (typeof getFeatureSnapshot !== "function" || typeof getCustomerProfile !== "function" || typeof now !== "function") {
@@ -374,9 +378,9 @@ export function createWithdrawalService({
 
       const profile = await getCustomerProfile(ownerUid).catch(() => null);
       const customerFullName = typeof profile?.fullName === "string"
-        ? profile.fullName.trim().replace(/\\s+/g, " ").slice(0, 120) : "";
+        ? profile.fullName.trim().replace(/\s+/g, " ").slice(0, 120) : "";
       const customerPhone = typeof profile?.phone === "string"
-        ? profile.phone.trim().replace(/[\\s()-]/g, "").slice(0, 20) : "";
+        ? profile.phone.trim().replace(/[\s()-]/g, "").slice(0, 20) : "";
       const riskTier = amountMinor >= settings.criticalThresholdMinor ? "critical"
         : amountMinor >= settings.ownerApprovalThresholdMinor ? "high"
           : amountMinor >= settings.monitorThresholdMinor ? "elevated" : "standard";
@@ -398,7 +402,8 @@ export function createWithdrawalService({
       const request = reservation.request;
 
       if (!reservation.created) {
-        if (request.ownerApprovalStatus === "pending_owner" || request.ownerApprovalStatus === "processing") {
+        if (request.ownerApprovalStatus === "pending_owner" || request.ownerApprovalStatus === "processing"
+          || (request.ownerApprovalStatus === "approved" && request.ownerApprovalProcessingAt)) {
           return safeTransferResult({
             status: "pending",
             ownerApprovalRequired: true,
