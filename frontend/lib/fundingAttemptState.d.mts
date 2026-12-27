@@ -3,8 +3,11 @@ export type FundingVerificationFailure = {
   status: "warning" | "error";
   message: string;
 };
+export const FUNDING_CHECKOUT_TIMEOUT_MS: number;
 export function getFundingAttemptDisposition(status: string): FundingAttemptDisposition;
 export function getFundingVerificationFailure(
   timedOut: boolean,
   errorMessage: string | null,
 ): FundingVerificationFailure;
+export function getFundingCheckoutDeadline(checkoutLoadedAt: number): number | null;
+export function hasFundingCheckoutExpired(deadline: number | null, now?: number): boolean;
