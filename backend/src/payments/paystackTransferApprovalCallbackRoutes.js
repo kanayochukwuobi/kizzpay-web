@@ -29,8 +29,8 @@ export function createPaystackTransferApprovalCallbackRouter({ withdrawalService
     const body = req.body && typeof req.body === "object" ? req.body : {};
     const payload = body.data && typeof body.data === "object" ? body.data : body;
     const reference = payload.reference;
-    const amountMinor = Number(payload.amount);
-    const recipientId = Number(payload.recipient);
+    const amountMinor = payload.amount;
+    const recipientId = payload.recipient;
     const currency = payload.currency || "NGN";
     const source = payload.source;
 
