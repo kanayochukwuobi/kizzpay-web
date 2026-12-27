@@ -57,20 +57,25 @@ function sendAdminWithdrawalError(res, error, fallback) {
 
 export function createAdminWithdrawalRouter({
   requireFirebaseAuth,
+  requireAdmin,
   requireSuperAdmin,
   withdrawalService,
+  superAdminUid = process.env.SUPER_ADMIN_UID || "",
+  superAdminEmail = process.env.SUPER_ADMIN_EMAIL || "",
 }) {
-  if (typeof requireFirebaseAuth !== "function" || typeof requireSuperAdmin !== "function"
-    || !withdrawalService
+  if (typeof requireFirebaseAuth !== "function" || typeof requireAdmin !== "function"
+    || typeof requireSuperAdmin !== "function" || !withdrawalService
     || typeof withdrawalService.listAdminWithdrawals !== "function"
     || typeof withdrawalService.approveHighValueWithdrawal !== "function") {
     throw new TypeError("Owner-only withdrawal register dependencies are required.");
   }
 
   const router = express.Router();
-  router.use(requireFirebaseAuth, requireSuperAdmin);
+  const configuredOwnerUid = typeof superAdminUid === "string" ? superAdminUid.trim() : "";
+  const configuredOwnerEmail = typeof superAdminEmail === "string" ? superAdminEmail.trim().toLowerCase() : "";
+  router.use(requireFirebaseAuth);
 
-  router.get("/admin/withdrawals", createUserRateLimit({
+  router.get("/admin/withdrawals", requireAdmin, createUserRateLimit({
     windowMs: 60_000, maxRequests: 30, operation: "withdrawal-register-list",
   }), async (req, res) => {
     const requestedLimit = Number(req.query.limit);
@@ -85,13 +90,22 @@ export function createAdminWithdrawalRouter({
     }
     try {
       const page = await withdrawalService.listAdminWithdrawals({ limit, cursor });
-      return res.set("Cache-Control", "no-store").json(page);
+      const tokenEmail = typeof req.firebaseUser?.email === "string"
+        ? req.firebaseUser.email.trim().toLowerCase() : "";
+      const canApproveHighValue = Boolean(
+        configuredOwnerUid && configuredOwnerEmail
+        && req.firebaseUser?.uid === configuredOwnerUid
+        && req.firebaseUser?.email_verified === true
+        && tokenEmail === configuredOwnerEmail
+        && req.firebaseUserProfile?.role === "admin"
+      );
+      return res.set("Cache-Control", "no-store").json({ ...page, canApproveHighValue });
     } catch (error) {
       return sendAdminWithdrawalError(res, error, "The withdrawal register is temporarily unavailable.");
     }
   });
 
-  router.post("/admin/withdrawals/:requestId/approve", createUserRateLimit({
+  router.post("/admin/withdrawals/:requestId/approve", requireSuperAdmin, createUserRateLimit({
     windowMs: 10 * 60_000, maxRequests: 5, operation: "withdrawal-owner-approval",
   }), async (req, res) => {
     if (!REQUEST_ID_PATTERN.test(req.params.requestId || "")) {
