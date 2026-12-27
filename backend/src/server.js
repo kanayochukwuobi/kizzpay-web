@@ -46,6 +46,7 @@ import { createFirestoreWithdrawalStore } from "./payments/firestoreWithdrawalSt
 import { createWithdrawalService } from "./payments/withdrawalService.js";
 import { createWithdrawalRouter } from "./payments/withdrawalRoutes.js";
 import { createPaystackTransferApprovalRouter } from "./payments/paystackTransferApprovalRoutes.js";
+import { createAdminWithdrawalRouter } from "./payments/adminWithdrawalRoutes.js";
 import { createTransactionPinService } from "./security/transactionPinService.js";
 import { createTransactionPinRouter } from "./security/transactionPinRoutes.js";
 import { createPaystackTransferApprovalCallbackRouter } from "./payments/paystackTransferApprovalCallbackRoutes.js";
@@ -363,6 +364,11 @@ if (paymentProvider) {
     console.warn("Paystack Test Mode automated transfer approval is disabled until PAYSTACK_TRANSFER_APPROVAL_TOKEN is configured.");
   }
   app.use("/api", createPaystackTransferApprovalRouter({
+    requireFirebaseAuth,
+    requireSuperAdmin,
+    withdrawalService,
+  }));
+  app.use("/api", createAdminWithdrawalRouter({
     requireFirebaseAuth,
     requireSuperAdmin,
     withdrawalService,
