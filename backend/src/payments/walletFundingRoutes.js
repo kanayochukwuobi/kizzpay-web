@@ -72,7 +72,8 @@ export function createWalletFundingRouter({ requireFirebaseAuth, fundingService,
     throw new TypeError("Wallet funding routes require Firebase authentication middleware.");
   }
   if (!fundingService || typeof fundingService.initialize !== "function"
-    || typeof fundingService.verify !== "function") {
+    || typeof fundingService.verify !== "function"
+    || typeof fundingService.abandonCheckout !== "function") {
     throw new TypeError("Wallet funding routes require a funding service.");
   }
 
@@ -92,7 +93,9 @@ export function createWalletFundingRouter({ requireFirebaseAuth, fundingService,
           reference: record.reference,
           amountMinor: record.amountMinor,
           currency: record.currency,
-          status: record.status,
+          status: record.status !== "credited" && record.customerCheckoutState === "abandoned"
+            ? "abandoned" : record.status,
+          checkoutAbandoned: record.customerCheckoutState === "abandoned" && record.status !== "credited",
           providerStatus: record.providerStatus || null,
           providerVerificationReason: record.providerVerificationReason || null,
           providerReportedAmountMinor: Number.isSafeInteger(record.providerReportedAmountMinor) ? record.providerReportedAmountMinor : null,
@@ -192,6 +195,31 @@ export function createWalletFundingRouter({ requireFirebaseAuth, fundingService,
       }
     }));
     return res.set("Cache-Control", "no-store").json({ results });
+  });
+
+  router.post("/abandon", createUserRateLimiter({ windowMs: 60_000, maxRequests: 6, operation: "funding-abandon" }), async (req, res) => {
+    const reference = req.body?.reference;
+    if (typeof reference !== "string" || !/^kizzpay_[a-f0-9]{32}$/.test(reference)) {
+      return res.status(400).set("Cache-Control", "no-store").json({
+        error: "A valid payment reference is required.",
+      });
+    }
+    try {
+      const result = await fundingService.abandonCheckout({
+        ownerUid: req.firebaseUser.uid,
+        reference,
+      });
+      return res.set("Cache-Control", "no-store").json(result);
+    } catch (error) {
+      console.error("Wallet funding checkout expiry failed:", error?.code || "CHECKOUT_ABANDON_FAILED");
+      const status = statusForFundingError(error);
+      return res.status(status).set("Cache-Control", "no-store").json({
+        code: typeof error?.code === "string" ? error.code : "CHECKOUT_ABANDON_FAILED",
+        error: status === 400 || status === 404
+          ? error.message
+          : "Unable to close this checkout session right now.",
+      });
+    }
   });
 
   router.post("/verify", createUserRateLimiter({ windowMs: 60_000, maxRequests: 30, operation: "funding-verify" }), async (req, res) => {
