@@ -33,8 +33,7 @@ export function createPaystackTransferApprovalCallbackRouter({ withdrawalService
     if (typeof reference !== "string" || !REFERENCE_PATTERN.test(reference)
       || !Number.isSafeInteger(amountMinor) || amountMinor <= 0
       || !Number.isSafeInteger(recipientId) || recipientId <= 0
-      || currency !== "NGN" || source !== "balance"
-      || payload.domain !== "test") {
+      || currency !== "NGN" || source !== "balance") {
       return res.status(400).json({});
     }
 
