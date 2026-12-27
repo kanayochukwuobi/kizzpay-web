@@ -41,8 +41,10 @@ export default function WithdrawPage() {
   const [balanceError, setBalanceError] = useState("");
   const [withdrawalEnabled, setWithdrawalEnabled] = useState(false);
   const [withdrawalFeeMinor, setWithdrawalFeeMinor] = useState<number | null>(null);
+  const [withdrawalMinimumMinor, setWithdrawalMinimumMinor] = useState<number | null>(null);
   const [settingsLoading, setSettingsLoading] = useState(true);
   const [amount, setAmount] = useState("");
+  const [showReview, setShowReview] = useState(false);
 
   useEffect(() => {
     if (!loading && !user) router.replace("/login");
@@ -122,11 +124,14 @@ export default function WithdrawPage() {
         if (!cancelled) {
           setWithdrawalEnabled(data.withdrawalEnabled === true);
           setWithdrawalFeeMinor(Number.isSafeInteger(fee) && fee >= 0 ? fee : 0);
+          const minimum = data.withdrawalMinimumMinor;
+          setWithdrawalMinimumMinor(Number.isSafeInteger(minimum) && minimum > 0 ? minimum : null);
         }
       } catch {
         if (!cancelled) {
           setWithdrawalEnabled(false);
           setWithdrawalFeeMinor(null);
+          setWithdrawalMinimumMinor(null);
         }
       } finally {
         if (!cancelled) setSettingsLoading(false);
@@ -144,11 +149,25 @@ export default function WithdrawPage() {
   const amountError = useMemo(() => {
     if (!amount.trim()) return "";
     if (amountMinor === null) return "Enter a valid amount.";
+    if (withdrawalMinimumMinor === null) return "The minimum withdrawal is not configured.";
+    if (amountMinor < withdrawalMinimumMinor) {
+      return `Minimum withdrawal is ${formatNaira(withdrawalMinimumMinor)}.`;
+    }
+    if (withdrawalFeeMinor === null) return "Withdrawal fee is unavailable.";
+    if (amountMinor <= withdrawalFeeMinor) {
+      return "The amount must be greater than the withdrawal fee.";
+    }
     if (balanceMinor !== null && amountMinor > balanceMinor) {
       return "Amount exceeds your available balance.";
     }
     return "";
-  }, [amount, amountMinor, balanceMinor]);
+  }, [amount, amountMinor, balanceMinor, withdrawalMinimumMinor, withdrawalFeeMinor]);
+
+  const receiveAmountMinor = amountMinor !== null && withdrawalFeeMinor !== null
+    ? amountMinor - withdrawalFeeMinor : null;
+  const canContinue = !settingsLoading && !balanceLoading && withdrawalEnabled
+    && balanceMinor !== null && amountMinor !== null && !amountError
+    && receiveAmountMinor !== null && receiveAmountMinor > 0;
 
   if (loading || !user) return <AppLoading message="Loading your KizzPay account..." />;
 
@@ -199,6 +218,13 @@ export default function WithdrawPage() {
           </label>
           {amountError ? <p className="kp-withdraw-field-hint" role="alert">{amountError}</p> : null}
 
+          <p className="kp-withdraw-field-hint" style={{ color: "var(--kp-muted)", marginTop: 8 }}>
+            The fee is deducted from the amount you enter. The amount shown below is what remains after the fee.
+          </p>
+          <p className="kp-withdraw-field-hint" style={{ color: "var(--kp-muted)", marginTop: 5 }}>
+            Minimum withdrawal: {settingsLoading ? "Loading..." : withdrawalMinimumMinor === null ? "Unavailable" : formatNaira(withdrawalMinimumMinor)}.
+          </p>
+
           <div className="kp-withdraw-fee-row">
             <span>Withdrawal fee</span>
             <strong>
@@ -206,10 +232,89 @@ export default function WithdrawPage() {
             </strong>
           </div>
 
+          <div style={{
+            display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16,
+            marginTop: 2, padding: "14px 0 4px", color: "var(--kp-text)",
+          }}>
+            <span style={{ fontSize: 12, fontWeight: 800 }}>You will receive</span>
+            <strong style={{ color: "var(--kp-accent)", fontSize: 19, fontWeight: 900, fontVariantNumeric: "tabular-nums" }}>
+              {receiveAmountMinor === null || receiveAmountMinor < 0 ? "—" : formatNaira(receiveAmountMinor)}
+            </strong>
+          </div>
+
           {!settingsLoading && !withdrawalEnabled ? (
             <p className="kp-withdraw-status" role="status">Withdrawals are currently unavailable.</p>
           ) : null}
+
+          <button
+            type="button"
+            className="kp-fund-button"
+            onClick={() => setShowReview(true)}
+            disabled={!canContinue}
+            style={{
+              width: "100%", minHeight: 48, marginTop: 22,
+              opacity: canContinue ? 1 : 0.55,
+              cursor: canContinue ? "pointer" : "not-allowed",
+            }}
+          >
+            Continue
+          </button>
+          <p style={{ margin: "9px 0 0", color: "var(--kp-muted)", fontSize: 10, lineHeight: 1.5, textAlign: "center" }}>
+            Review the withdrawal amount and fee before proceeding.
+          </p>
         </section>
+
+        {showReview ? (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="kp-withdraw-review-title"
+            style={{
+              position: "fixed", inset: 0, zIndex: 1200, display: "grid", placeItems: "center",
+              padding: 18, background: "rgba(4, 13, 29, .68)", backdropFilter: "blur(6px)",
+            }}
+          >
+            <section style={{
+              width: "min(100%, 440px)", padding: 22, border: "1px solid var(--kp-border)",
+              borderRadius: 18, background: "var(--kp-surface)", color: "var(--kp-text)",
+              boxShadow: "0 24px 80px rgba(0,0,0,.28)",
+            }}>
+              <h2 id="kp-withdraw-review-title" style={{ margin: "0 0 6px", fontSize: 18, fontWeight: 850 }}>
+                Review withdrawal
+              </h2>
+              <p style={{ margin: "0 0 16px", color: "var(--kp-muted)", fontSize: 11, lineHeight: 1.5 }}>
+                Check the amount and fee before moving to the next step.
+              </p>
+              <div style={{ display: "grid", gap: 12 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 12 }}>
+                  <span style={{ color: "var(--kp-muted)" }}>Amount entered</span>
+                  <strong>{amountMinor === null ? "—" : formatNaira(amountMinor)}</strong>
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 12 }}>
+                  <span style={{ color: "var(--kp-muted)" }}>Withdrawal fee</span>
+                  <strong>{withdrawalFeeMinor === null ? "—" : formatNaira(withdrawalFeeMinor)}</strong>
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 12, paddingTop: 12, borderTop: "1px solid var(--kp-border)", fontSize: 13 }}>
+                  <strong>You will receive</strong>
+                  <strong style={{ color: "var(--kp-accent)", fontSize: 17 }}>
+                    {receiveAmountMinor === null ? "—" : formatNaira(receiveAmountMinor)}
+                  </strong>
+                </div>
+              </div>
+              <p style={{ margin: "17px 0 0", padding: 11, borderRadius: 10, background: "var(--kp-surface-2)", color: "var(--kp-muted)", fontSize: 10, lineHeight: 1.55 }}>
+                This is a review preview only. Withdrawal requests cannot be submitted yet because payout processing has not been connected.
+              </p>
+              <button
+                type="button"
+                onClick={() => setShowReview(false)}
+                className="kp-fund-button"
+                style={{ width: "100%", minHeight: 44, marginTop: 16 }}
+              >
+                Back to edit
+              </button>
+            </section>
+          </div>
+        ) : null}
       </div>
     </main>
   );
