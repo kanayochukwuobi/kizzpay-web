@@ -131,3 +131,77 @@ test("worker logs a sanitized diagnostic for Firestore polling failures", async 
   }
 });
 
+
+
+test("worker reconciles transfer outcomes with Paystack before completing the webhook", async () => {
+  const transferEvent = {
+    id: "d".repeat(64),
+    eventType: "transfer.success",
+    reference: "kizzpay_wd_" + "e".repeat(32),
+    attemptCount: 1,
+  };
+  const calls = { reconciled: [], completed: [], rescheduled: [] };
+  const eventStore = {
+    async listDue() { return [transferEvent]; },
+    async claim(eventId, leaseToken) {
+      return { claimed: true, event: { ...transferEvent, leaseToken } };
+    },
+    async complete(eventId, leaseToken, outcome) {
+      calls.completed.push({ eventId, leaseToken, outcome });
+      return { status: "completed" };
+    },
+    async reschedule(eventId, leaseToken, options) {
+      calls.rescheduled.push({ eventId, leaseToken, options });
+      return { status: "scheduled" };
+    },
+  };
+  const worker = createPaystackWebhookWorker({
+    eventStore,
+    paymentStore: { async get() { throw new Error("withdrawals must not query wallet top-ups"); } },
+    fundingService: { async verify() { throw new Error("withdrawals must not query wallet top-ups"); } },
+    withdrawalService: {
+      async reconcileTransferWebhook(input) {
+        calls.reconciled.push(input);
+        return { found: true, status: "successful" };
+      },
+    },
+    baseDelayMs: 2_000,
+    maxDelayMs: 10_000,
+  });
+  const result = await worker.runOnce();
+  assert.deepEqual(calls.reconciled, [{ reference: transferEvent.reference }]);
+  assert.equal(result.completed, 1);
+  assert.equal(calls.completed[0].outcome, "withdrawal_successful");
+  assert.equal(calls.rescheduled.length, 0);
+});
+
+test("worker retries a transfer webhook while Paystack still reports a pending transfer", async () => {
+  const transferEvent = {
+    id: "f".repeat(64),
+    eventType: "transfer.failed",
+    reference: "kizzpay_wd_" + "a".repeat(32),
+    attemptCount: 1,
+  };
+  const calls = { rescheduled: [] };
+  const worker = createPaystackWebhookWorker({
+    eventStore: {
+      async listDue() { return [transferEvent]; },
+      async claim(eventId, leaseToken) { return { claimed: true, event: { ...transferEvent, leaseToken } }; },
+      async complete() { throw new Error("pending transfer must not be completed"); },
+      async reschedule(eventId, leaseToken, options) {
+        calls.rescheduled.push(options);
+        return { status: "scheduled" };
+      },
+    },
+    paymentStore: { async get() { throw new Error("unused"); } },
+    fundingService: { async verify() { throw new Error("unused"); } },
+    withdrawalService: {
+      async reconcileTransferWebhook() { return { found: true, status: "pending" }; },
+    },
+    baseDelayMs: 2_000,
+    maxDelayMs: 10_000,
+  });
+  const result = await worker.runOnce();
+  assert.equal(result.rescheduled, 1);
+  assert.equal(calls.rescheduled[0].errorCode, "WITHDRAWAL_PENDING");
+});
