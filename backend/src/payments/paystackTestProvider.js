@@ -26,14 +26,14 @@ function validEmail(email) {
     && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
 
-async function readPaystackResponse(response) {
+async function readPaystackResponse(response, { allowNoData = false } = {}) {
   let payload;
   try {
     payload = await response.json();
   } catch {
     throw providerError();
   }
-  if (!response.ok || payload?.status !== true || !payload?.data) {
+  if (!response.ok || payload?.status !== true || (!allowNoData && !payload?.data)) {
     const code = response.status === 401 || response.status === 403
       ? "PAYMENT_PROVIDER_AUTHORIZATION_FAILED"
       : response.status === 429
@@ -41,7 +41,7 @@ async function readPaystackResponse(response) {
         : "PAYMENT_PROVIDER_UNAVAILABLE";
     throw providerError(code);
   }
-  return payload.data;
+  return allowNoData ? payload : payload.data;
 }
 
 export function createPaystackTestProvider({ secretKey, callbackUrl, fetchImpl = globalThis.fetch }) {
@@ -50,7 +50,7 @@ export function createPaystackTestProvider({ secretKey, callbackUrl, fetchImpl =
     throw new TypeError("A fetch implementation is required.");
   }
 
-  async function request(path, options = {}) {
+  async function request(path, options = {}, responseOptions = {}) {
     let response;
     try {
       response = await fetchImpl(`${PAYSTACK_API}${path}`, {
@@ -68,7 +68,7 @@ export function createPaystackTestProvider({ secretKey, callbackUrl, fetchImpl =
     if (path.startsWith("/transfer/verify/") && response.status === 404) {
       throw providerError("TRANSFER_NOT_FOUND");
     }
-    return readPaystackResponse(response);
+    return readPaystackResponse(response, responseOptions);
   }
 
   return Object.freeze({
@@ -183,6 +183,46 @@ export function createPaystackTestProvider({ secretKey, callbackUrl, fetchImpl =
       });
     },
 
+    async finalizeTransfer({ transferCode, otp, expectedReference, expectedAmountMinor }) {
+      if (typeof transferCode !== "string" || !/^TRF_[A-Za-z0-9_-]{4,100}$/.test(transferCode)
+        || typeof otp !== "string" || !/^\d{6}$/.test(otp)
+        || typeof expectedReference !== "string" || !/^kizzpay_wd_[a-f0-9]{32}$/.test(expectedReference)
+        || !Number.isSafeInteger(expectedAmountMinor) || expectedAmountMinor <= 0) {
+        throw new TypeError("Valid Test Mode transfer approval details are required.");
+      }
+      const data = await request("/transfer/finalize_transfer", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ transfer_code: transferCode, otp }),
+      });
+      const status = typeof data.status === "string" ? data.status.toLowerCase() : "";
+      if (data.domain !== "test" || data.transfer_code !== transferCode
+        || data.reference !== expectedReference || data.amount !== expectedAmountMinor
+        || data.currency !== "NGN" || !["success", "pending", "otp"].includes(status)) {
+        throw providerError("PAYMENT_PROVIDER_RESPONSE_INVALID");
+      }
+      return Object.freeze({
+        domain: data.domain,
+        transferCode: data.transfer_code,
+        reference: data.reference,
+        amountMinor: data.amount,
+        currency: data.currency,
+        status,
+      });
+    },
+
+    async resendTransferOtp({ transferCode }) {
+      if (typeof transferCode !== "string" || !/^TRF_[A-Za-z0-9_-]{4,100}$/.test(transferCode)) {
+        throw new TypeError("A valid Test Mode transfer code is required.");
+      }
+      await request("/transfer/resend_otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ transfer_code: transferCode, reason: "resend_otp" }),
+      }, { allowNoData: true });
+      return Object.freeze({ requested: true });
+    },
+
     async verifyTransfer({
       reference, expectedAmountMinor, expectedRecipientCode, expectedBankCode, expectedAccountNumberLast4,
     }) {
@@ -212,7 +252,7 @@ export function createPaystackTestProvider({ secretKey, callbackUrl, fetchImpl =
               : recipientMismatch ? "recipient_mismatch" : null;
       const normalizedStatus = reason !== null ? "pending"
         : status === "success" ? "successful"
-          : status === "failed" ? "failed"
+          : status === "failed" || status === "abandoned" ? "failed"
             : status === "reversed" ? "reversed"
               : "pending";
       return Object.freeze({
