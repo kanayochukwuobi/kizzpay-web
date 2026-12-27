@@ -200,3 +200,27 @@ test("a new signed delivery can requeue a previously failed event but never a co
   assert.equal(completedReplay.requeued, false);
   assert.equal(completedReplay.status, "completed");
 });
+
+
+test("durably stores transfer outcome events and marks the transfer reconciliation outcome", async () => {
+  const { store, documents } = makeStore();
+  const transferReference = "kizzpay_wd_" + "b".repeat(32);
+  const transferBody = Buffer.from(JSON.stringify({
+    event: "transfer.success",
+    data: { reference: transferReference, status: "success" },
+  }));
+  const queued = await store.enqueue({
+    rawBody: transferBody,
+    eventType: "transfer.success",
+    reference: transferReference,
+  });
+  const claimed = await store.claim(queued.eventId, "worker-transfer-token-00001", 10_000);
+  assert.equal(claimed.claimed, true);
+  assert.equal(claimed.event.eventType, "transfer.success");
+  assert.equal((await store.complete(
+    queued.eventId,
+    "worker-transfer-token-00001",
+    "withdrawal_successful",
+  )).status, "completed");
+  assert.equal([...documents.values()][0].outcome, "withdrawal_successful");
+});
