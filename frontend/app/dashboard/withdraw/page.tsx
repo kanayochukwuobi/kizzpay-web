@@ -532,6 +532,11 @@ export default function WithdrawPage() {
         {pinStatusError ? (
           <p className="kp-withdraw-inline-error" role="alert">{pinStatusError}</p>
         ) : null}
+        {!pinStatusLoading && pinStatus?.available === false && !pinStatusError ? (
+          <p className="kp-withdraw-inline-error" role="alert">
+            Transaction PIN security is not configured on this development backend. Withdrawal submission is disabled until it is configured.
+          </p>
+        ) : null}
 
         {showReview ? (
           <div
