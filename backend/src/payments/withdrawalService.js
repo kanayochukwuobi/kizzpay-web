@@ -280,7 +280,9 @@ export function createWithdrawalService({ provider, withdrawalStore, getFeatureS
       const existing = await withdrawalStore.listBeneficiaries(ownerUid, 100);
       const saved = existing.find((item) => item.bankCode === TEST_ACCOUNT.bankCode
         && item.accountNumberLast4 === TEST_ACCOUNT.accountNumber.slice(-4));
-      if (saved) return Object.freeze({ beneficiary: saved, reused: true });
+      if (saved && Number.isSafeInteger(saved.recipientId) && saved.recipientId > 0) {
+        return Object.freeze({ beneficiary: saved, reused: true });
+      }
 
       const resolved = await provider.resolveBankAccount({
         accountNumber: TEST_ACCOUNT.accountNumber,
@@ -298,7 +300,8 @@ export function createWithdrawalService({ provider, withdrawalStore, getFeatureS
         accountName: resolved.accountName,
         bankName: bank.name,
       });
-      if (recipient.domain !== "test" || recipient.bankCode !== TEST_ACCOUNT.bankCode
+      if (recipient.domain !== "test" || !Number.isSafeInteger(recipient.recipientId) || recipient.recipientId <= 0
+        || recipient.bankCode !== TEST_ACCOUNT.bankCode
         || recipient.accountNumberLast4 !== TEST_ACCOUNT.accountNumber.slice(-4)
         || cleanName(recipient.accountName) !== cleanName(resolved.accountName)) {
         throw serviceError("The Paystack Test Mode recipient did not match the verified account.", "TEST_BENEFICIARY_VERIFICATION_FAILED");
