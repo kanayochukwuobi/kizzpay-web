@@ -9,7 +9,7 @@ const approvalToken = "test-only-approval-url-token-with-more-than-32-bytes";
 async function withApi(validate, run) {
   const app = express();
   app.use(express.json());
-  app.use("/api/paystack/transfer-approval/" + approvalToken, createPaystackTransferApprovalCallbackRouter({
+  app.use("/api/paystack/transfer-approval", createPaystackTransferApprovalCallbackRouter({
     withdrawalService: { validatePaystackTransferApproval: validate },
     approvalToken,
   }));
@@ -34,7 +34,6 @@ test("approves only a request matched by the withdrawal service", async () => {
         recipient: 12345678,
         currency: "NGN",
         source: "balance",
-        domain: "test",
       }),
     });
     assert.equal(response.status, 200);
@@ -55,7 +54,7 @@ test("rejects an incorrect approval URL token", async () => {
   });
 });
 
-test("rejects non-Test domain and unmatched transfer", async () => {
+test("rejects non-NGN currency and unmatched transfer", async () => {
   await withApi(async () => false, async (base) => {
     const foreign = await fetch(base + "/api/paystack/transfer-approval/" + approvalToken, {
       method: "POST",
@@ -64,9 +63,8 @@ test("rejects non-Test domain and unmatched transfer", async () => {
         reference: "kizzpay_wd_" + "a".repeat(32),
         amount: 190000,
         recipient: 12345678,
-        currency: "NGN",
+        currency: "USD",
         source: "balance",
-        domain: "live",
       }),
     });
     assert.equal(foreign.status, 400);
