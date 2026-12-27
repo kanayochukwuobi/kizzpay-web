@@ -28,7 +28,6 @@ function beneficiaryView(id, data) {
   return {
     id,
     bankCode: data.bankCode,
-    recipientId: Number.isSafeInteger(data.recipientId) ? data.recipientId : null,
     bankName: data.bankName,
     accountName: data.accountName,
     accountNumberLast4: data.accountNumberLast4,
