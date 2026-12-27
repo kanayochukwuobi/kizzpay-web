@@ -627,7 +627,7 @@ test("Paystack Test Mode refuses OTP finalization for mismatched reference, amou
   ]) {
     responseData = { ...responseData, ...patch };
     await assert.rejects(provider.finalizeTransfer(expected), {
-      code: "PAYMENT_PROVIDER_UNAVAILABLE",
+      code: "PAYMENT_PROVIDER_RESPONSE_INVALID",
     });
     responseData = {
       domain: "test",
