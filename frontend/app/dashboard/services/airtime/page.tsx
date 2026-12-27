@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/AuthProvider";
+import { useKizzPayTheme } from "@/lib/useKizzPayTheme";
 import {
   ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, RadioTower, Smartphone, ReceiptText, Wallet, LockKeyhole, Check
 } from "lucide-react";
@@ -33,21 +34,8 @@ export default function AirtimeRechargePage() {
   const router = useRouter();
   const [serviceReady, setServiceReady] = useState<boolean | null>(null);
   const [serviceStatus, setServiceStatus] = useState("coming_soon");
-  const [theme, setTheme] = useState<"light" | "dark">("light");
+  const { theme } = useKizzPayTheme();
 
-  useEffect(() => {
-    const syncTheme = () => {
-      const saved = localStorage.getItem("kizzpay-dashboard-theme");
-      setTheme(saved === "dark" ? "dark" : "light");
-    };
-    syncTheme();
-    window.addEventListener("storage", syncTheme);
-    window.addEventListener("kizzpay-theme-change", syncTheme);
-    return () => {
-      window.removeEventListener("storage", syncTheme);
-      window.removeEventListener("kizzpay-theme-change", syncTheme);
-    };
-  }, []);
   const [networks, setNetworks] = useState<Network[]>([]);
   const [promotions, setPromotions] = useState<Promotion[]>([]);
   const [activePromotion, setActivePromotion] = useState(0);

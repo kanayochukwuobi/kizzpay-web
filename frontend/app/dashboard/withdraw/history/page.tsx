@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, RefreshCw } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
+import { useKizzPayTheme } from "@/lib/useKizzPayTheme";
 
 type AuthUserLike = {
   getIdToken: () => Promise<string>;
@@ -68,7 +69,7 @@ function formatDate(value: string) {
 export default function WithdrawalHistoryPage() {
   const { user, loading } = useAuth();
   const router = useRouter();
-  const [theme, setTheme] = useState<"light" | "dark">("light");
+  const { theme } = useKizzPayTheme();
   const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(true);
   const [historyError, setHistoryError] = useState("");
@@ -77,19 +78,6 @@ export default function WithdrawalHistoryPage() {
   useEffect(() => {
     if (!loading && !user) router.replace("/login");
   }, [loading, user, router]);
-
-  useEffect(() => {
-    const syncTheme = () => setTheme(
-      localStorage.getItem("kizzpay-dashboard-theme") === "dark" ? "dark" : "light",
-    );
-    syncTheme();
-    window.addEventListener("storage", syncTheme);
-    window.addEventListener("kizzpay-theme-change", syncTheme);
-    return () => {
-      window.removeEventListener("storage", syncTheme);
-      window.removeEventListener("kizzpay-theme-change", syncTheme);
-    };
-  }, []);
 
   async function loadHistory() {
     if (!user) return;

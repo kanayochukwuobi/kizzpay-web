@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, CheckCircle2, ShieldCheck, Wallet } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
+import { useKizzPayTheme } from "@/lib/useKizzPayTheme";
 
 type AuthUserLike = {
   getIdToken: () => Promise<string>;
@@ -99,7 +100,7 @@ function parseNairaAmount(value: string): number | null {
 export default function WithdrawPage() {
   const { user, loading } = useAuth();
   const router = useRouter();
-  const [theme, setTheme] = useState<"light" | "dark">("light");
+  const { theme } = useKizzPayTheme();
   const [balanceMinor, setBalanceMinor] = useState<number | null>(null);
   const [balanceLoading, setBalanceLoading] = useState(true);
   const [balanceError, setBalanceError] = useState("");
@@ -152,19 +153,6 @@ export default function WithdrawPage() {
       });
     return () => { cancelled = true; };
   }, [user]);
-
-  useEffect(() => {
-    const syncTheme = () => setTheme(
-      localStorage.getItem("kizzpay-dashboard-theme") === "dark" ? "dark" : "light",
-    );
-    syncTheme();
-    window.addEventListener("storage", syncTheme);
-    window.addEventListener("kizzpay-theme-change", syncTheme);
-    return () => {
-      window.removeEventListener("storage", syncTheme);
-      window.removeEventListener("kizzpay-theme-change", syncTheme);
-    };
-  }, []);
 
   useEffect(() => {
     if (!user) return;

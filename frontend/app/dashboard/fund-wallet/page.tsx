@@ -7,6 +7,7 @@ import Script from "next/script";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, CheckCircle2, Clock3, LockKeyhole, ShieldCheck, Wallet, Zap } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
+import { useKizzPayTheme } from "@/lib/useKizzPayTheme";
 
 function fundingIdempotencyStorageKey(uid: string) {
   return "kizzpay:funding-init:" + uid;
@@ -56,7 +57,7 @@ const { user, loading } = useAuth();
   const router = useRouter();
   const [amount, setAmount] = useState("100");
   const suggestedAmounts = ["500", "1000", "2000", "5000"];
-  const [theme, setTheme] = useState<"light" | "dark">("light");
+  const { theme } = useKizzPayTheme();
   const [reference, setReference] = useState("");
   const [busy, setBusy] = useState(false);
   const [checkoutClosed, setCheckoutClosed] = useState(false);
@@ -84,14 +85,6 @@ const { user, loading } = useAuth();
   const [promotion, setPromotion] = useState<{ label: string; title: string; description: string; action: string; linkUrl: string } | null>(null);
 
   useEffect(() => { if (!loading && !user) router.replace("/login"); }, [loading, user, router]);
-
-  useEffect(() => {
-    const syncTheme = () => setTheme(localStorage.getItem("kizzpay-dashboard-theme") === "dark" ? "dark" : "light");
-    syncTheme();
-    window.addEventListener("storage", syncTheme);
-    window.addEventListener("kizzpay-theme-change", syncTheme);
-    return () => { window.removeEventListener("storage", syncTheme); window.removeEventListener("kizzpay-theme-change", syncTheme); };
-  }, []);
 
   useEffect(() => {
     let cancelled = false;

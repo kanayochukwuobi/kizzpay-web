@@ -49,6 +49,7 @@ import { createPaystackTransferApprovalRouter } from "./payments/paystackTransfe
 import { createAdminWithdrawalRouter } from "./payments/adminWithdrawalRoutes.js";
 import { createTransactionPinService } from "./security/transactionPinService.js";
 import { createTransactionPinRouter } from "./security/transactionPinRoutes.js";
+import { createCustomerSettingsRouter } from "./customerSettingsRoutes.js";
 import { createPaystackTransferApprovalCallbackRouter } from "./payments/paystackTransferApprovalCallbackRoutes.js";
 
 const app = express();
@@ -168,6 +169,12 @@ const transactionPinService = createTransactionPinService({
 app.use("/api/security", createTransactionPinRouter({
   requireFirebaseAuth,
   transactionPinService,
+}));
+
+app.use("/api", createCustomerSettingsRouter({
+  requireFirebaseAuth,
+  getDb: () => getFirestore(getFirebaseAdminApp()),
+  serverTimestamp: () => FieldValue.serverTimestamp(),
 }));
 
 app.get("/api/health", (_req, res) => {

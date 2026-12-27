@@ -56,6 +56,7 @@ import {
 import { auth } from "@/lib/firebase";
 import { useAuth } from "@/components/AuthProvider";
 import { recordSessionAuditEvent } from "@/lib/sessionAudit";
+import { useKizzPayTheme } from "@/lib/useKizzPayTheme";
 
 type QuickService = { id: string; name: string; icon: typeof Smartphone; href: string; status: "active" | "coming_soon" | "disabled" };
 type WalletAccountSummary = { walletType: "spend" | "savings"; currency: "NGN" | "USD" | "GBP"; balanceMinor: number; status: string };
@@ -121,13 +122,11 @@ export default function DashboardPage() {
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [message, setMessage] = useState("");
-  const [theme, setTheme] = useState<"light" | "dark">("light");
-  const [themeReady, setThemeReady] = useState(false);
+  const { theme, preference: themePreference, setPreference: setThemePreference } = useKizzPayTheme();
   const [promotions, setPromotions] = useState<Promotion[]>([]);
   const [activePromotion, setActivePromotion] = useState(0);
   const touchStartX = useRef<number | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [activeMobileTab, setActiveMobileTab] = useState("home");
   const [quickServices, setQuickServices] = useState<QuickService[]>(fallbackQuickServices);
   const [serviceCatalogueLoaded, setServiceCatalogueLoaded] = useState(false);
@@ -328,27 +327,6 @@ export default function DashboardPage() {
 
 
   useEffect(() => {
-  const savedTheme = localStorage.getItem("kizzpay-dashboard-theme");
-
-  if (savedTheme === "light" || savedTheme === "dark") {
-    setTheme(savedTheme);
-  }
-
-  document.documentElement.dataset.theme = savedTheme === "dark" ? "dark" : "light";
-  document.body.dataset.theme = savedTheme === "dark" ? "dark" : "light";
-  setThemeReady(true);
-}, []);
-
-useEffect(() => {
-  if (themeReady) {
-    localStorage.setItem("kizzpay-dashboard-theme", theme);
-    document.documentElement.dataset.theme = theme;
-    document.body.dataset.theme = theme;
-    window.dispatchEvent(new Event("kizzpay-theme-change"));
-  }
-}, [theme, themeReady]);
-
-  useEffect(() => {
     if (!loading && !user) {
       router.replace("/login");
     }
@@ -443,7 +421,7 @@ useEffect(() => {
   }
 
   function toggleTheme() {
-    setTheme((current) => current === "dark" ? "light" : "dark");
+    setThemePreference(theme === "dark" ? "light" : "dark");
   }
 
   const mustHaveServiceNames = [moreServicesShortcut.name];
@@ -703,6 +681,11 @@ useEffect(() => {
           </Link>
         </nav>
 
+        <Link href="/dashboard/settings" className="kp-side-link">
+          <Settings size={19} />
+          <span>Account Settings</span>
+        </Link>
+
         <div className="kp-sidebar-bottom">
           <button className="kp-theme-switch" onClick={toggleTheme}>
             {theme === "dark" ? <Sun size={19} /> : <Moon size={19} />}
@@ -773,11 +756,11 @@ useEffect(() => {
                       <span>{user.email}</span>
                     </div>
 
-                    <Link href="#account" onClick={() => setProfileOpen(false)}>
+                    <Link href="/dashboard/settings" onClick={() => setProfileOpen(false)}>
                       <UserRound size={17} />
                       Profile settings
                     </Link>
-                    <Link href="#account" onClick={() => setProfileOpen(false)}>
+                    <Link href="/dashboard/settings" onClick={() => setProfileOpen(false)}>
                       <Users size={17} />
                       Referrals
                     </Link>
@@ -1107,78 +1090,6 @@ useEffect(() => {
         </div>
       </section>
 
-      {/* MOBILE SETTINGS PANEL */}
-{settingsOpen && (
-  <div
-    className="kp-settings-overlay"
-    onClick={() => setSettingsOpen(false)}
-  >
-    <section
-      className="kp-settings-panel"
-      onClick={(event) => event.stopPropagation()}
-    >
-      <div className="kp-settings-heading">
-        <div>
-          <span>ACCOUNT</span>
-          <h2>Settings</h2>
-        </div>
-
-        <button
-          onClick={() => setSettingsOpen(false)}
-          aria-label="Close settings"
-        >
-          <X size={22} />
-        </button>
-      </div>
-
-      <div className="kp-settings-user">
-        <span className="kp-avatar">{initials}</span>
-        <div>
-          <b>{fullName}</b>
-          <span>{user.email}</span>
-        </div>
-      </div>
-
-      <div className="kp-settings-option">
-        <span className="kp-settings-option-icon">
-          <ShieldCheck size={20} />
-        </span>
-        <div>
-          <b>Account verification</b>
-          <span>Your email address is verified</span>
-        </div>
-        <span className="kp-account-verified">
-          <CheckCircle2 size={15} /> Verified
-        </span>
-      </div>
-
-      <button
-        className="kp-settings-option kp-settings-theme"
-        onClick={toggleTheme}
-      >
-        <span className="kp-settings-option-icon">
-          {theme === "dark" ? <Sun size={20} /> : <Moon size={20} />}
-        </span>
-        <div>
-          <b>Appearance</b>
-          <span>Switch to {theme === "dark" ? "light" : "dark"} mode</span>
-        </div>
-        <span className="kp-settings-theme-label">
-          {theme === "dark" ? "Dark" : "Light"}
-        </span>
-      </button>
-
-      <button
-        className="kp-settings-logout"
-        onClick={logout}
-      >
-        <LogOut size={19} />
-        Log out
-      </button>
-    </section>
-  </div>
-)}
-
 {/* MOBILE BOTTOM NAVIGATION */}
 <nav className="kp-bottom-nav" aria-label="Main navigation">
   <Link
@@ -1219,19 +1130,15 @@ useEffect(() => {
     <span>History</span>
   </Link>
 
-  <button
-    type="button"
+  <Link
+    href="/dashboard/settings"
     className={activeMobileTab === "settings" ? "active" : ""}
-    onClick={() => {
-      setActiveMobileTab("settings");
-      setSettingsOpen(true);
-    }}
-    aria-haspopup="dialog"
-    aria-expanded={settingsOpen}
+    onClick={() => setActiveMobileTab("settings")}
+    aria-current={activeMobileTab === "settings" ? "page" : undefined}
   >
     <Settings size={21} strokeWidth={activeMobileTab === "settings" ? 2.4 : 2} />
     <span>Settings</span>
-  </button>
+  </Link>
 </nav>
     </main>
   );

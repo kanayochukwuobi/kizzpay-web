@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, CheckCircle2, ChevronDown, Clock3, Download, Filter, Percent, ReceiptText, X, XCircle } from "lucide-react";
 import Image from "next/image";
 import { useAuth } from "@/components/AuthProvider";
+import { useKizzPayTheme } from "@/lib/useKizzPayTheme";
 import "./history.css";
 
 type Transaction = {
@@ -127,7 +128,7 @@ export default function TransactionHistoryPage() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
-  const [theme, setTheme] = useState<"light" | "dark">("light");
+  const { theme } = useKizzPayTheme();
   const [typeFilter, setTypeFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [walletFilter, setWalletFilter] = useState("all");
@@ -142,14 +143,6 @@ export default function TransactionHistoryPage() {
   const [maxAmount, setMaxAmount] = useState("");
   const [showAnalysis, setShowAnalysis] = useState(false);
   const [selectedMonth, setSelectedMonth] = useState(() => monthKey(new Date().toISOString()));
-
-  useEffect(() => {
-    const sync = () => setTheme(localStorage.getItem("kizzpay-dashboard-theme") === "dark" ? "dark" : "light");
-    sync();
-    window.addEventListener("storage", sync);
-    window.addEventListener("kizzpay-theme-change", sync);
-    return () => { window.removeEventListener("storage", sync); window.removeEventListener("kizzpay-theme-change", sync); };
-  }, []);
 
   useEffect(() => { if (!loading && !user) router.replace("/login"); }, [loading, user, router]);
 

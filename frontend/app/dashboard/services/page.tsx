@@ -12,6 +12,7 @@ import {
   ChevronRight, RadioTower, ReceiptText, Sparkles, Layers3, ArrowRight
 } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
+import { useKizzPayTheme } from "@/lib/useKizzPayTheme";
 
 type Service = { id: string; name: string; icon: string; note?: string; status: "active" | "coming_soon" | "disabled"; category: string };
 type Promotion = {
@@ -33,7 +34,7 @@ const categoryDetails: Record<string, { description: string; icon: typeof Smartp
 export default function MoreServicesPage() {
   const { user, loading } = useAuth();
   const router = useRouter();
-  const [theme, setTheme] = useState<"light" | "dark">("light");
+  const { theme } = useKizzPayTheme();
   const [promotions, setPromotions] = useState<Promotion[]>([]);
   const [groups, setGroups] = useState<{ title: string; description: string; icon: typeof Smartphone; services: Service[] }[]>([]);
   const [catalogueLoading, setCatalogueLoading] = useState(true);

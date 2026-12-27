@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Search, Gift, Globe2, Tv, Zap, ReceiptText, LockKeyhole, Sparkles, ChevronDown, Check } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
+import { useKizzPayTheme } from "@/lib/useKizzPayTheme";
 import "./service-product-page.css";
 
 type Product = { id:string; name:string; description:string; imageUrl:string; category:string; price:number; currency:string; metadata:string };
@@ -21,10 +22,9 @@ const config:Record<Kind,{title:string;subtitle:string;hero:string;intro:string;
 const api=process.env.NEXT_PUBLIC_API_URL||"http://localhost:5000";
 export default function ServiceProductPage({kind}:{kind:Kind}){
  const {user,loading}=useAuth();const router=useRouter();const c=config[kind];const Icon=c.icon;
- const [theme,setTheme]=useState<"light"|"dark">("light");const [products,setProducts]=useState<Product[]>([]);const [promos,setPromos]=useState<Promotion[]>([]);const [nextCursor,setNextCursor]=useState<string|null>(null);const [hasMore,setHasMore]=useState(false);const [loadingMore,setLoadingMore]=useState(false);
+ const {theme}=useKizzPayTheme();const [products,setProducts]=useState<Product[]>([]);const [promos,setPromos]=useState<Promotion[]>([]);const [nextCursor,setNextCursor]=useState<string|null>(null);const [hasMore,setHasMore]=useState(false);const [loadingMore,setLoadingMore]=useState(false);
  const [selected,setSelected]=useState("");const [search,setSearch]=useState("");const [field,setField]=useState("");const [amount,setAmount]=useState("");const [promoIndex,setPromoIndex]=useState(0);const [busy,setBusy]=useState(true);const [meterType,setMeterType]=useState("Prepaid");const [numberType,setNumberType]=useState("One-Time Number");const [openChoice,setOpenChoice]=useState<"meter"|"number"|null>(null);const touch=useRef<number|null>(null);
  const current=products.find(p=>p.id===selected)||null;const promo=promos[promoIndex]||null;
- useEffect(()=>{const sync=()=>setTheme(localStorage.getItem("kizzpay-dashboard-theme")==="dark"?"dark":"light");sync();window.addEventListener("storage",sync);window.addEventListener("kizzpay-theme-change",sync);return()=>{window.removeEventListener("storage",sync);window.removeEventListener("kizzpay-theme-change",sync)}},[]);
  useEffect(()=>{let live=true;Promise.all([
  fetch(api+"/api/service-products/page?service="+kind,{cache:"no-store"}).then(r=>{if(!r.ok)throw Error("Catalogue could not be loaded");return r.json()}),
  fetch(api+"/api/promotions/page?placement="+kind,{cache:"no-store"}).then(r=>r.ok?r.json():{promotions:[]})
