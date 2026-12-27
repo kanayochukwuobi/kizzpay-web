@@ -28,6 +28,23 @@ type WithdrawalBeneficiary = {
   createdAt: string;
 };
 
+type WithdrawalRecord = {
+  id: string;
+  reference: string;
+  amountMinor: number;
+  feeMinor: number;
+  transferAmountMinor: number;
+  currency: "NGN";
+  status: string;
+  beneficiary: {
+    bankName: string;
+    accountName: string;
+    accountNumberLast4: string;
+  };
+  createdAt: string;
+  settledAt?: string | null;
+};
+
 type WithdrawalActionResult = {
   status: "pending" | "successful" | "failed" | "reversed" | string;
   message: string;
@@ -77,13 +94,6 @@ function parseNairaAmount(value: string): number | null {
   if (!Number.isFinite(amount) || amount <= 0) return null;
   const minor = Math.round(amount * 100);
   return Number.isSafeInteger(minor) && minor > 0 ? minor : null;
-}
-
-function statusLabel(status: string) {
-  if (status === "successful") return "Successful";
-  if (status === "failed") return "Failed";
-  if (status === "reversed") return "Reversed";
-  return "Pending";
 }
 
 export default function WithdrawPage() {
@@ -381,16 +391,7 @@ export default function WithdrawPage() {
     }
   }
 
-  function startAnotherWithdrawal() {
-    setActionResult(null);
-    setSubmissionError("");
-    setSubmissionNotice("");
-    setSubmissionKey("");
-    setAmount("");
-    setTransactionPin("");
-    setConfirmTransactionPin("");
-    setShowReview(false);
-  }
+
 
   if (loading || !user) return <AppLoading message="Loading your KizzPay account..." />;
 
