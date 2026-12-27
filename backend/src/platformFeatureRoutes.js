@@ -7,6 +7,12 @@ function getFeatureSettings(snapshot) {
     && settings.withdrawalFeeMinor >= 0 ? settings.withdrawalFeeMinor : 0;
   const withdrawalMinimumMinor = Number.isSafeInteger(settings.withdrawalMinimumMinor)
     && settings.withdrawalMinimumMinor > 0 ? settings.withdrawalMinimumMinor : 100_000;
+  const withdrawalMonitorThresholdMinor = Number.isSafeInteger(settings.withdrawalMonitorThresholdMinor)
+    && settings.withdrawalMonitorThresholdMinor > 0 ? settings.withdrawalMonitorThresholdMinor : 10_000_000;
+  const withdrawalOwnerApprovalThresholdMinor = Number.isSafeInteger(settings.withdrawalOwnerApprovalThresholdMinor)
+    && settings.withdrawalOwnerApprovalThresholdMinor > 0 ? settings.withdrawalOwnerApprovalThresholdMinor : 50_000_000;
+  const withdrawalCriticalThresholdMinor = Number.isSafeInteger(settings.withdrawalCriticalThresholdMinor)
+    && settings.withdrawalCriticalThresholdMinor > 0 ? settings.withdrawalCriticalThresholdMinor : 100_000_000;
 
   return {
     walletComingSoon,
@@ -14,6 +20,9 @@ function getFeatureSettings(snapshot) {
     withdrawalEnabled: settings.withdrawalEnabled === true,
     withdrawalFeeMinor,
     withdrawalMinimumMinor,
+    withdrawalMonitorThresholdMinor,
+    withdrawalOwnerApprovalThresholdMinor,
+    withdrawalCriticalThresholdMinor,
   };
 }
 
@@ -40,7 +49,11 @@ export function createPlatformFeatureRouter({ getDb, requireFirebaseAuth, requir
   router.put("/admin/platform/features", requireFirebaseAuth, requireSuperAdmin, async (req, res) => {
     const body = req.body && typeof req.body === "object" && !Array.isArray(req.body)
       ? req.body : {};
-    const allowedKeys = new Set(["walletComingSoon", "withdrawalEnabled", "withdrawalFeeMinor", "withdrawalMinimumMinor"]);
+    const allowedKeys = new Set([
+      "walletComingSoon", "withdrawalEnabled", "withdrawalFeeMinor", "withdrawalMinimumMinor",
+      "withdrawalMonitorThresholdMinor", "withdrawalOwnerApprovalThresholdMinor",
+      "withdrawalCriticalThresholdMinor",
+    ]);
     const keys = Object.keys(body);
 
     if (keys.length === 0 || keys.some((key) => !allowedKeys.has(key))) {
@@ -60,6 +73,15 @@ export function createPlatformFeatureRouter({ getDb, requireFirebaseAuth, requir
       && (!Number.isSafeInteger(body.withdrawalMinimumMinor) || body.withdrawalMinimumMinor <= 0)) {
       return res.status(400).json({ error: "withdrawalMinimumMinor must be a positive safe integer." });
     }
+    for (const key of [
+      "withdrawalMonitorThresholdMinor",
+      "withdrawalOwnerApprovalThresholdMinor",
+      "withdrawalCriticalThresholdMinor",
+    ]) {
+      if (Object.hasOwn(body, key) && (!Number.isSafeInteger(body[key]) || body[key] <= 0)) {
+        return res.status(400).json({ error: key + " must be a positive safe integer." });
+      }
+    }
 
     try {
       const settingsRef = getDb().collection("platformSettings").doc("features");
@@ -72,6 +94,17 @@ export function createPlatformFeatureRouter({ getDb, requireFirebaseAuth, requir
       if (nextMinimumMinor <= nextFeeMinor) {
         return res.status(400).json({
           error: "The minimum withdrawal must be greater than the withdrawal fee.",
+        });
+      }
+      const nextMonitor = Object.hasOwn(body, "withdrawalMonitorThresholdMinor")
+        ? body.withdrawalMonitorThresholdMinor : current.withdrawalMonitorThresholdMinor;
+      const nextOwnerApproval = Object.hasOwn(body, "withdrawalOwnerApprovalThresholdMinor")
+        ? body.withdrawalOwnerApprovalThresholdMinor : current.withdrawalOwnerApprovalThresholdMinor;
+      const nextCritical = Object.hasOwn(body, "withdrawalCriticalThresholdMinor")
+        ? body.withdrawalCriticalThresholdMinor : current.withdrawalCriticalThresholdMinor;
+      if (nextOwnerApproval < nextMonitor || nextCritical < nextOwnerApproval) {
+        return res.status(400).json({
+          error: "Risk thresholds must be ordered: monitoring, owner approval, then critical review.",
         });
       }
       await settingsRef.set({
