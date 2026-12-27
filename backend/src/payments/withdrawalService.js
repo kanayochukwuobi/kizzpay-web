@@ -376,11 +376,17 @@ export function createWithdrawalService({
         throw serviceError("The Paystack Test Mode beneficiary was not found.", "WITHDRAWAL_BENEFICIARY_NOT_FOUND");
       }
 
-      const profile = await getCustomerProfile(ownerUid).catch(() => null);
+      const profile = await getCustomerProfile(ownerUid);
       const customerFullName = typeof profile?.fullName === "string"
         ? profile.fullName.trim().replace(/\s+/g, " ").slice(0, 120) : "";
       const customerPhone = typeof profile?.phone === "string"
-        ? profile.phone.trim().replace(/[\s()-]/g, "").slice(0, 20) : "";
+        ? profile.phone.trim().replace(/[^0-9]/g, "").slice(0, 20) : "";
+      if (customerFullName.length < 2 || !/^0[789][0-9]{9}$/.test(customerPhone)) {
+        throw serviceError(
+          "Complete your profile with your full name and valid Nigerian phone number before withdrawing.",
+          "WITHDRAWAL_PROFILE_INCOMPLETE",
+        );
+      }
       const riskTier = amountMinor >= settings.criticalThresholdMinor ? "critical"
         : amountMinor >= settings.ownerApprovalThresholdMinor ? "high"
           : amountMinor >= settings.monitorThresholdMinor ? "elevated" : "standard";
