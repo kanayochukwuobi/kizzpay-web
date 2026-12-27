@@ -52,6 +52,14 @@ before(async () => {
     await setDoc(doc(db, "walletFundingRequests/request-1"), {
       ownerUid: "customer-user", status: "ready",
     });
+    await setDoc(doc(db, "withdrawalBeneficiaries/beneficiary-1"), {
+      ownerUid: "customer-user", recipientCode: "RCP_emulator_only",
+      bankName: "Zenith Bank", accountNumberLast4: "0001",
+    });
+    await setDoc(doc(db, "withdrawalRequests/withdrawal-1"), {
+      ownerUid: "customer-user", reference: "kizzpay_wd_0123456789abcdef0123456789abcdef",
+      status: "reserved", amountMinor: 200000,
+    });
     await setDoc(doc(db, "paystackWebhookEvents/event-1"), {
       eventType: "charge.success", reference: "kizzpay_0123456789abcdef0123456789abcdef",
       status: "pending",
@@ -127,6 +135,19 @@ test("wallet and migration records deny all client access, including admins", as
     await assertFails(setDoc(doc(db, "walletPayments/forged"), { ownerUid: "customer-user" }));
     await assertFails(getDoc(doc(db, "walletFundingRequests/request-1")));
     await assertFails(setDoc(doc(db, "walletFundingRequests/forged"), { ownerUid: "customer-user" }));
+    await assertFails(getDoc(doc(db, "withdrawalBeneficiaries/beneficiary-1")));
+    await assertFails(getDocs(collection(db, "withdrawalBeneficiaries")));
+    await assertFails(setDoc(doc(db, "withdrawalBeneficiaries/forged"), {
+      ownerUid: "customer-user", recipientCode: "RCP_forged",
+    }));
+    await assertFails(getDoc(doc(db, "withdrawalRequests/withdrawal-1")));
+    await assertFails(getDocs(collection(db, "withdrawalRequests")));
+    await assertFails(setDoc(doc(db, "withdrawalRequests/forged"), {
+      ownerUid: "customer-user", amountMinor: 1, status: "successful",
+    }));
+    await assertFails(updateDoc(doc(db, "withdrawalRequests/withdrawal-1"), {
+      status: "successful",
+    }));
     await assertFails(getDoc(doc(db, "paystackWebhookEvents/event-1")));
     await assertFails(setDoc(doc(db, "paystackWebhookEvents/forged"), { status: "pending" }));
     await assertFails(getDoc(doc(db, "dataPlanCategories/mtn__daily")));
