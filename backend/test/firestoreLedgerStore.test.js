@@ -34,7 +34,7 @@ function makeTransaction(overrides = {}) {
   });
 }
 
-function makeFakeFirestore({ migrated = true, balanceMinor = 50000, paymentRecord = null } = {}) {
+function makeFakeFirestore({ migrated = true, balanceMinor = 50000, reservedMinor = 0, paymentRecord = null } = {}) {
   const documents = new Map();
   if (migrated) {
     documents.set(`walletBalanceMigrations/${buildWalletBalanceMigrationDocumentId("customer-1")}`, {
@@ -53,6 +53,7 @@ function makeFakeFirestore({ migrated = true, balanceMinor = 50000, paymentRecor
         walletType,
         currency,
         balanceMinor: initialBalance,
+        reservedMinor: walletType === "spend" && currency === "NGN" ? reservedMinor : 0,
       });
     }
   }
@@ -206,6 +207,19 @@ test("rejects a debit that would make the materialized wallet balance negative",
     () => store.post(makeTransaction()),
     (error) => error.code === "WALLET_INSUFFICIENT_FUNDS",
   );
+  assert.equal(documents.has(`walletLedger/${buildLedgerDocumentId("customer-1", "purchase-0001")}`), false);
+});
+
+test("does not let other wallet debits consume funds reserved for a withdrawal", async () => {
+  const { db, documents } = makeFakeFirestore({ balanceMinor: 50000, reservedMinor: 30000 });
+  const store = createFirestoreLedgerStore({ db, serverTimestamp: () => "SERVER_TIMESTAMP" });
+  await assert.rejects(
+    () => store.post(makeTransaction()),
+    (error) => error.code === "WALLET_INSUFFICIENT_FUNDS",
+  );
+  const balance = documents.get(`walletAccounts/${buildWalletBalanceDocumentId("customer-1", "spend", "NGN")}`);
+  assert.equal(balance.balanceMinor, 50000);
+  assert.equal(balance.reservedMinor, 30000);
   assert.equal(documents.has(`walletLedger/${buildLedgerDocumentId("customer-1", "purchase-0001")}`), false);
 });
 
