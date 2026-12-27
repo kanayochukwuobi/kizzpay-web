@@ -86,7 +86,7 @@ export function createPaystackTestProvider({ secretKey, callbackUrl, fetchImpl =
     },
 
     async resolveBankAccount({ accountNumber, bankCode }) {
-      if (typeof accountNumber !== "string" || !/^\\d{10}$/.test(accountNumber)
+      if (typeof accountNumber !== "string" || !/^\d{10}$/.test(accountNumber)
         || typeof bankCode !== "string" || !/^[A-Za-z0-9_-]{1,16}$/.test(bankCode)) {
         throw new TypeError("A valid ten-digit account number and bank code are required.");
       }
@@ -104,7 +104,7 @@ export function createPaystackTestProvider({ secretKey, callbackUrl, fetchImpl =
     },
 
     async createTransferRecipient({ accountNumber, bankCode, accountName, bankName }) {
-      if (typeof accountNumber !== "string" || !/^\\d{10}$/.test(accountNumber)
+      if (typeof accountNumber !== "string" || !/^\d{10}$/.test(accountNumber)
         || typeof bankCode !== "string" || !/^[A-Za-z0-9_-]{1,16}$/.test(bankCode)
         || typeof accountName !== "string" || accountName.trim().length < 2
         || accountName.trim().length > 120
