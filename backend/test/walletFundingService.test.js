@@ -56,13 +56,23 @@ function makeHarness({ provider: suppliedProvider, now } = {}) {
       payments.set(reference, { ...record, status, providerStatus });
       return { status, paymentStatus: status };
     },
-    async markPending(reference, ownerUid, providerStatus) {
+    async markPending(reference, ownerUid, providerStatus, diagnostics = {}) {
       const record = payments.get(reference);
       if (!record || record.ownerUid !== ownerUid) throw new Error("payment owner mismatch");
       if (record.status === "credited") throw Object.assign(new Error("already credited"), { code: "PAYMENT_STATE_CONFLICT" });
-      if (record.status === "pending") return { status: "already_pending", paymentStatus: "pending" };
-      payments.set(reference, { ...record, status: "pending", providerStatus });
-      return { status: "pending", paymentStatus: "pending" };
+      const updated = {
+        ...record,
+        status: "pending",
+        providerStatus,
+        providerVerificationReason: diagnostics.reason || null,
+        providerReportedAmountMinor: diagnostics.reportedAmountMinor ?? null,
+        providerRequestedAmountMinor: diagnostics.requestedAmountMinor ?? null,
+        providerFeeMinor: diagnostics.feeMinor ?? null,
+        providerAmountMatchMode: diagnostics.amountMatchMode || "unknown",
+        providerDomain: diagnostics.domain || null,
+      };
+      payments.set(reference, updated);
+      return { status: record.status === "pending" ? "already_pending" : "pending", paymentStatus: "pending" };
     },
   };
   const ledgerStore = {
@@ -252,6 +262,53 @@ test("wallet funding posts one balanced ledger journal and atomically credits it
   assert.equal(result.currency, "NGN");
   assert.equal(result.createdAt, payments.get(initialized.reference).createdAt);
   assert.equal(payments.get(initialized.reference).status, "credited");
+});
+
+test("wallet funding credits only the requested amount when Paystack passes fees to the customer", async () => {
+  const provider = {
+    async initialize() { return { status: "pending" }; },
+    async verify({ reference, expectedAmountMinor, expectedCurrency }) {
+      return {
+        verified: true, status: "successful", providerStatus: "success", reference,
+        amountMinor: expectedAmountMinor + 200000, requestedAmountMinor: expectedAmountMinor,
+        feeMinor: 200000, amountMatches: true, amountMatchMode: "customer_paid_fee",
+        currency: expectedCurrency, domain: "test",
+      };
+    },
+  };
+  const { service, ledgerCalls, payments } = makeHarness({ provider });
+  const initialized = await service.initialize({ ownerUid: "customer-a", amount: "5000" });
+  const result = await service.verify({ ownerUid: "customer-a", reference: initialized.reference });
+  assert.equal(result.status, "credited");
+  assert.equal(result.amountMinor, 500000);
+  assert.equal(ledgerCalls.length, 1);
+  assert.equal(ledgerCalls[0].record.entries.find((entry) => entry.accountKind === "wallet").amountMinor, 500000);
+  assert.equal(payments.get(initialized.reference).status, "credited");
+});
+
+test("wallet funding records amount mismatch diagnostics but never credits", async () => {
+  const provider = {
+    async initialize() { return { status: "pending" }; },
+    async verify({ reference, expectedCurrency }) {
+      return {
+        verified: false, status: "pending", providerStatus: "success", reference,
+        amountMinor: 502000, requestedAmountMinor: 500000, feeMinor: 1500,
+        amountMatches: false, amountMatchMode: "mismatch", reason: "amount_mismatch",
+        currency: expectedCurrency, domain: "test",
+      };
+    },
+  };
+  const { service, ledgerCalls, payments } = makeHarness({ provider });
+  const initialized = await service.initialize({ ownerUid: "customer-a", amount: "5000" });
+  const result = await service.verify({ ownerUid: "customer-a", reference: initialized.reference });
+  const stored = payments.get(initialized.reference);
+  assert.equal(result.status, "pending");
+  assert.equal(result.verificationReason, "amount_mismatch");
+  assert.equal(stored.providerVerificationReason, "amount_mismatch");
+  assert.equal(stored.providerReportedAmountMinor, 502000);
+  assert.equal(stored.providerRequestedAmountMinor, 500000);
+  assert.equal(stored.providerFeeMinor, 1500);
+  assert.equal(ledgerCalls.length, 0);
 });
 
 test("wallet funding prevents another customer from verifying the payment", async () => {

@@ -155,7 +155,10 @@ test("Paystack verification requires successful status and exact owner, referenc
       );
       return jsonResponse({
         reference: payment.reference,
+        domain: "test",
         amount: payment.amountMinor,
+        requested_amount: payment.amountMinor,
+        fees: 0,
         currency: "NGN",
         status: "success",
         metadata: {
@@ -176,6 +179,66 @@ test("Paystack verification requires successful status and exact owner, referenc
   assert.equal(result.reference, payment.reference);
   assert.equal(result.amountMinor, payment.amountMinor);
   assert.equal(result.currency, "NGN");
+});
+
+test("Paystack verification accepts customer-paid fees while matching the original requested amount", async () => {
+  const provider = createPaystackTestProvider({
+    secretKey: "sk_test_example123",
+    fetchImpl: async () => jsonResponse({
+      reference: payment.reference, domain: "test", amount: payment.amountMinor + 2000,
+      requested_amount: payment.amountMinor, fees: 2000, currency: "NGN", status: "success",
+      metadata: { customer_uid: payment.customerUid, kizzpay_reference: payment.reference },
+    }),
+  });
+  const result = await provider.verify({
+    reference: payment.reference, expectedAmountMinor: payment.amountMinor,
+    expectedCurrency: "NGN", expectedCustomerUid: payment.customerUid,
+  });
+  assert.equal(result.verified, true);
+  assert.equal(result.amountMinor, payment.amountMinor + 2000);
+  assert.equal(result.requestedAmountMinor, payment.amountMinor);
+  assert.equal(result.feeMinor, 2000);
+  assert.equal(result.amountMatches, true);
+  assert.equal(result.amountMatchMode, "customer_paid_fee");
+});
+
+test("Paystack verification accepts the exact requested amount when KizzPay absorbs fees", async () => {
+  const provider = createPaystackTestProvider({
+    secretKey: "sk_test_example123",
+    fetchImpl: async () => jsonResponse({
+      reference: payment.reference, domain: "test", amount: payment.amountMinor,
+      requested_amount: payment.amountMinor, fees: 2000, currency: "NGN", status: "success",
+      metadata: { customer_uid: payment.customerUid, kizzpay_reference: payment.reference },
+    }),
+  });
+  const result = await provider.verify({
+    reference: payment.reference, expectedAmountMinor: payment.amountMinor,
+    expectedCurrency: "NGN", expectedCustomerUid: payment.customerUid,
+  });
+  assert.equal(result.verified, true);
+  assert.equal(result.amountMatchMode, "exact_amount");
+});
+
+test("Paystack verification rejects an unexplained gross amount and non-Test Mode response", async () => {
+  let transaction = {
+    reference: payment.reference, domain: "test", amount: payment.amountMinor + 2000,
+    requested_amount: payment.amountMinor, fees: 1999, currency: "NGN", status: "success",
+    metadata: { customer_uid: payment.customerUid, kizzpay_reference: payment.reference },
+  };
+  const provider = createPaystackTestProvider({
+    secretKey: "sk_test_example123", fetchImpl: async () => jsonResponse(transaction),
+  });
+  const expected = {
+    reference: payment.reference, expectedAmountMinor: payment.amountMinor,
+    expectedCurrency: "NGN", expectedCustomerUid: payment.customerUid,
+  };
+  const badFee = await provider.verify(expected);
+  assert.equal(badFee.verified, false);
+  assert.equal(badFee.reason, "amount_mismatch");
+  transaction = { ...transaction, fees: 2000, domain: "live" };
+  const wrongEnvironment = await provider.verify(expected);
+  assert.equal(wrongEnvironment.verified, false);
+  assert.equal(wrongEnvironment.reason, "wrong_provider_environment");
 });
 
 test("Paystack verification refuses owner, amount, currency and unsuccessful-status mismatches", async () => {

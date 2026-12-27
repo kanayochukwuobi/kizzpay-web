@@ -36,6 +36,14 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
         reference, status: "credited", credited: true, alreadyCredited: true,
         amountMinor: current.amountMinor, currency: current.currency,
         ledgerId: current.ledgerId, createdAt: current.createdAt,
+        verificationReason: current.providerVerificationReason || null,
+        providerStatus: current.providerStatus || null,
+        providerReportedAmountMinor: Number.isSafeInteger(current.providerReportedAmountMinor)
+          ? current.providerReportedAmountMinor : null,
+        providerRequestedAmountMinor: Number.isSafeInteger(current.providerRequestedAmountMinor)
+          ? current.providerRequestedAmountMinor : null,
+        providerFeeMinor: Number.isSafeInteger(current.providerFeeMinor) ? current.providerFeeMinor : null,
+        providerAmountMatchMode: current.providerAmountMatchMode || null,
       });
     }
     if (["failed", "abandoned", "cancelled", "initialization_failed"].includes(current.status)) {
@@ -170,15 +178,33 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
         reference, expectedAmountMinor: payment.amountMinor,
         expectedCurrency: payment.currency, expectedCustomerUid: payment.ownerUid,
       });
+      const amountMatches = result.amountMatches === true
+        || (result.amountMatches == null && result.amountMinor === payment.amountMinor);
       const identityMatches = result.reference === payment.reference
-        && result.amountMinor === payment.amountMinor && result.currency === payment.currency;
+        && amountMatches && result.currency === payment.currency;
+      const verificationDiagnostics = {
+        reason: result.reason || (!amountMatches ? "amount_mismatch" : null),
+        reportedAmountMinor: result.amountMinor,
+        requestedAmountMinor: result.requestedAmountMinor,
+        feeMinor: result.feeMinor,
+        amountMatchMode: result.amountMatchMode,
+        domain: result.domain,
+      };
       if (!identityMatches) {
+        if (typeof paymentStore.markPending === "function") {
+          try {
+            await paymentStore.markPending(reference, payment.ownerUid, result.providerStatus, verificationDiagnostics);
+          } catch (error) {
+            if (error?.code !== "PAYMENT_STATE_CONFLICT") throw error;
+            return currentPaymentResult(reference, payment.ownerUid);
+          }
+        }
+        const current = await currentPaymentResult(reference, payment.ownerUid);
         return Object.freeze({
-          reference, status: "pending", credited: false,
-          verificationReason: result.reason || "provider_verification_incomplete",
+          ...current,
+          verificationReason: result.reason || (!amountMatches ? "amount_mismatch" : "provider_verification_incomplete"),
         });
       }
-
       if (["failed", "abandoned", "cancelled"].includes(result.status)) {
         try {
           const transition = await paymentStore.markProviderStatus(
@@ -196,7 +222,10 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
       }
       if (result.status === "pending" && typeof paymentStore.markPending === "function") {
         try {
-          await paymentStore.markPending(reference, payment.ownerUid, result.providerStatus);
+          await paymentStore.markPending(reference, payment.ownerUid, result.providerStatus, {
+            ...verificationDiagnostics,
+            reason: result.reason || "provider_status_pending",
+          });
         } catch (error) {
           if (error?.code !== "PAYMENT_STATE_CONFLICT") throw error;
           return currentPaymentResult(reference, payment.ownerUid);

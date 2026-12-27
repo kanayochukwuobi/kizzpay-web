@@ -344,9 +344,23 @@ export function createPaystackTestProvider({ secretKey, callbackUrl, fetchImpl =
 
       const data = await request(`/transaction/verify/${encodeURIComponent(reference)}`);
       const metadata = data.metadata && typeof data.metadata === "object" ? data.metadata : {};
+      const amountMinor = Number.isSafeInteger(data.amount) && data.amount >= 0 ? data.amount : null;
+      const requestedAmountMinor = Number.isSafeInteger(data.requested_amount) && data.requested_amount >= 0
+        ? data.requested_amount : null;
+      const feeMinor = Number.isSafeInteger(data.fees) && data.fees >= 0 ? data.fees : null;
+      const requestedAmountMatches = requestedAmountMinor === null || requestedAmountMinor === expectedAmountMinor;
+      const exactAmountMatch = amountMinor === expectedAmountMinor && requestedAmountMatches;
+      const customerPaidFeeMatch = amountMinor !== null && amountMinor > expectedAmountMinor
+        && requestedAmountMinor === expectedAmountMinor
+        && feeMinor !== null
+        && amountMinor - feeMinor === expectedAmountMinor;
+      const amountMatches = exactAmountMatch || customerPaidFeeMatch;
+      const amountMatchMode = exactAmountMatch ? "exact_amount"
+        : customerPaidFeeMatch ? "customer_paid_fee" : "mismatch";
       let reason = null;
       if (data.reference !== reference) reason = "reference_mismatch";
-      else if (data.amount !== expectedAmountMinor) reason = "amount_mismatch";
+      else if (data.domain !== "test") reason = "wrong_provider_environment";
+      else if (!amountMatches) reason = "amount_mismatch";
       else if (data.currency !== expectedCurrency || expectedCurrency !== "NGN") reason = "currency_mismatch";
       else if (metadata.customer_uid !== expectedCustomerUid) reason = "owner_metadata_mismatch";
       else if (metadata.kizzpay_reference !== reference) reason = "kizzpay_reference_mismatch";
@@ -366,8 +380,13 @@ export function createPaystackTestProvider({ secretKey, callbackUrl, fetchImpl =
         providerStatus,
         reason,
         reference: typeof data.reference === "string" ? data.reference : null,
-        amountMinor: Number.isSafeInteger(data.amount) ? data.amount : null,
+        amountMinor,
+        requestedAmountMinor,
+        feeMinor,
+        amountMatches,
+        amountMatchMode,
         currency: typeof data.currency === "string" ? data.currency : null,
+        domain: typeof data.domain === "string" ? data.domain : null,
       });
     },
   });

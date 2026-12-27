@@ -357,6 +357,26 @@ test("a provider-pending recheck reopens a prior terminal payment", async () => 
 });
 
 
+test("refreshes provider fee diagnostics on an already-pending payment", async () => {
+  const { store, documents } = makeStore();
+  await store.create(payment());
+  const result = await store.markPending(payment().reference, "customer-a", "success", {
+    reason: "amount_mismatch", reportedAmountMinor: 252000, requestedAmountMinor: 250000,
+    feeMinor: 1999, amountMatchMode: "mismatch", domain: "test",
+  });
+  const stored = [...documents.values()][0];
+  assert.equal(result.status, "already_pending");
+  assert.equal(stored.status, "pending");
+  assert.equal(stored.providerStatus, "success");
+  assert.equal(stored.providerVerificationReason, "amount_mismatch");
+  assert.equal(stored.providerReportedAmountMinor, 252000);
+  assert.equal(stored.providerRequestedAmountMinor, 250000);
+  assert.equal(stored.providerFeeMinor, 1999);
+  assert.equal(stored.providerAmountMatchMode, "mismatch");
+  assert.equal(stored.providerDomain, "test");
+  assert.equal(stored.providerVerifiedAt, "SERVER_TIMESTAMP");
+});
+
 test("lists the newest funding attempts for only the authenticated owner before applying the limit", async () => {
   const { store } = makeStore();
   await store.create(payment());

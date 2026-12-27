@@ -306,7 +306,7 @@ export function createFirestorePaymentStore({ db, serverTimestamp }) {
       });
     },
 
-    async markPending(reference, ownerUid, providerStatus) {
+    async markPending(reference, ownerUid, providerStatus, diagnostics = {}) {
       if (typeof ownerUid !== "string" || !ownerUid.trim()) {
         throw new TypeError("A payment owner is required.");
       }
@@ -324,23 +324,40 @@ export function createFirestorePaymentStore({ db, serverTimestamp }) {
           error.code = "PAYMENT_STATE_CONFLICT";
           throw error;
         }
-        if (payment.status === "pending") {
-          return Object.freeze({ status: "already_pending", paymentStatus: "pending" });
-        }
-        if (!["failed", "abandoned", "cancelled", "initialization_failed"].includes(payment.status)) {
+        if (payment.status !== "pending"
+          && !["failed", "abandoned", "cancelled", "initialization_failed"].includes(payment.status)) {
           const error = new Error("Payment cannot be reopened from its current state.");
           error.code = "PAYMENT_STATE_CONFLICT";
           throw error;
         }
-        transaction.update(ref, {
-          status: "pending",
-          providerStatus: typeof providerStatus === "string" ? providerStatus.slice(0, 40) : "pending",
-          checkoutAuthorizationUrl: null,
-          checkoutAccessCode: null,
-          resolvedAt: null,
+        const safeDiagnostics = diagnostics && typeof diagnostics === "object" ? diagnostics : {};
+        const patch = {
+          providerStatus: typeof providerStatus === "string" ? providerStatus.slice(0, 40) : "unknown",
+          providerVerificationReason: typeof safeDiagnostics.reason === "string"
+            && /^[a-z][a-z0-9_]{0,79}$/.test(safeDiagnostics.reason) ? safeDiagnostics.reason : null,
+          providerReportedAmountMinor: Number.isSafeInteger(safeDiagnostics.reportedAmountMinor)
+            && safeDiagnostics.reportedAmountMinor >= 0 ? safeDiagnostics.reportedAmountMinor : null,
+          providerRequestedAmountMinor: Number.isSafeInteger(safeDiagnostics.requestedAmountMinor)
+            && safeDiagnostics.requestedAmountMinor >= 0 ? safeDiagnostics.requestedAmountMinor : null,
+          providerFeeMinor: Number.isSafeInteger(safeDiagnostics.feeMinor)
+            && safeDiagnostics.feeMinor >= 0 ? safeDiagnostics.feeMinor : null,
+          providerAmountMatchMode: ["exact_amount", "customer_paid_fee", "mismatch"].includes(safeDiagnostics.amountMatchMode)
+            ? safeDiagnostics.amountMatchMode : "unknown",
+          providerDomain: safeDiagnostics.domain === "test" || safeDiagnostics.domain === "live" ? safeDiagnostics.domain : null,
+          providerVerifiedAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
+        };
+        if (payment.status !== "pending") {
+          patch.status = "pending";
+          patch.checkoutAuthorizationUrl = null;
+          patch.checkoutAccessCode = null;
+          patch.resolvedAt = null;
+        }
+        transaction.update(ref, patch);
+        return Object.freeze({
+          status: payment.status === "pending" ? "already_pending" : "pending",
+          paymentStatus: "pending",
         });
-        return Object.freeze({ status: "pending", paymentStatus: "pending" });
       });
     },
 
