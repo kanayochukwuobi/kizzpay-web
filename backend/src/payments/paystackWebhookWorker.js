@@ -57,6 +57,7 @@ export function createPaystackWebhookWorker({
   eventStore,
   paymentStore,
   fundingService,
+  withdrawalService,
   pollIntervalMs = DEFAULTS.pollIntervalMs,
   batchSize = DEFAULTS.batchSize,
   leaseMs = DEFAULTS.leaseMs,
@@ -90,6 +91,29 @@ export function createPaystackWebhookWorker({
 
     const event = claim.event;
     try {
+      if (typeof event.eventType === "string" && event.eventType.startsWith("transfer.")) {
+        if (!withdrawalService || typeof withdrawalService.reconcileTransferWebhook !== "function") {
+          throw Object.assign(new Error("Withdrawal webhook reconciliation is unavailable."), {
+            code: "WITHDRAWAL_RECONCILIATION_UNAVAILABLE",
+          });
+        }
+        const result = await withdrawalService.reconcileTransferWebhook({ reference: event.reference });
+        if (!result?.found) {
+          await eventStore.complete(event.id, leaseToken, "ignored_missing_withdrawal");
+          return "ignored";
+        }
+        if (["successful", "failed", "reversed"].includes(result.status)) {
+          await eventStore.complete(event.id, leaseToken, "withdrawal_" + result.status);
+          return "completed";
+        }
+        const retry = await eventStore.reschedule(event.id, leaseToken, {
+          delayMs: retryDelay(event.attemptCount, baseDelayMs, maxDelayMs),
+          maxAttempts,
+          errorCode: "WITHDRAWAL_PENDING",
+        });
+        return retry.status === "failed" ? "failed" : "rescheduled";
+      }
+
       const payment = await paymentStore.get(event.reference);
       if (!payment) {
         await eventStore.complete(event.id, leaseToken, "ignored_missing_payment");
