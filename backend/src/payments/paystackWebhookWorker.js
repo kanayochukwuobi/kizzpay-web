@@ -19,7 +19,7 @@ function safeErrorCode(error) {
 
   const grpcCode = typeof code === "number" && Number.isInteger(code)
     ? String(code)
-    : typeof code === "string" && /^\\d{1,2}$/.test(code) ? code : null;
+    : typeof code === "string" && /^\d{1,2}$/.test(code) ? code : null;
   if (grpcCode !== null) return `GRPC_${grpcCode}`;
 
   const normalized = typeof code === "string" ? code.toLowerCase().replaceAll("_", "-") : "";
@@ -42,9 +42,9 @@ function safeErrorMessage(error) {
   return error.message
     .replace(/(?:sk|rk)_(?:test|live)_[A-Za-z0-9]+/g, "[redacted]")
     .replace(/whsec_[A-Za-z0-9]+/g, "[redacted]")
-    .replace(/Bearer\\s+[^\\s,;]+/gi, "Bearer [redacted]")
-    .replace(/https?:\\/\\/[^\\s]+/g, "[url]")
-    .replace(/[\\r\\n\\t]+/g, " ")
+    .replace(/Bearer\s+[^\s,;]+/gi, "Bearer [redacted]")
+    .replace(/https?:\/\/[^\s]+/g, "[url]")
+    .replace(/[\r\n\t]+/g, " ")
     .slice(0, 240);
 }
 
