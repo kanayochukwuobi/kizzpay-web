@@ -28,7 +28,7 @@ test("approves only a request matched by the withdrawal service", async () => {
       body: JSON.stringify({
         reference: "kizzpay_wd_" + "a".repeat(32),
         amount: 190000,
-        recipient: "RCP_test12345",
+        recipient: 12345678,
         currency: "NGN",
         source: "balance",
         domain: "test",
@@ -36,7 +36,7 @@ test("approves only a request matched by the withdrawal service", async () => {
     });
     assert.equal(response.status, 200);
     assert.equal(received.amountMinor, 190000);
-    assert.equal(received.recipientCode, "RCP_test12345");
+    assert.equal(received.recipientId, 12345678);
     assert.equal(received.currency, "NGN");
   });
 });
@@ -49,7 +49,7 @@ test("rejects non-Test domain and unmatched transfer", async () => {
       body: JSON.stringify({
         reference: "kizzpay_wd_" + "a".repeat(32),
         amount: 190000,
-        recipient: "RCP_test12345",
+        recipient: 12345678,
         currency: "NGN",
         source: "balance",
         domain: "live",
@@ -62,7 +62,7 @@ test("rejects non-Test domain and unmatched transfer", async () => {
       body: JSON.stringify({
         reference: "kizzpay_wd_" + "a".repeat(32),
         amount: 190000,
-        recipient: "RCP_wrong",
+        recipient: 98765432,
         currency: "NGN",
         source: "balance",
         domain: "test",
