@@ -131,7 +131,8 @@ test("stores verified beneficiary details without a full account number", async 
 
   assert.equal(beneficiary.bankName, "Zenith Bank");
   assert.equal(beneficiary.accountName, "John Doe");
-  assert.equal(beneficiary.recipientId, 12345678);
+  assert.equal(beneficiaryRecord.recipientId, 12345678);
+  assert.equal(Object.hasOwn(beneficiary, "recipientId"), false);
   assert.equal(beneficiary.accountNumberLast4, "0001");
   assert.equal(beneficiaryRecord.accountNumberLast4, "0001");
   assert.equal(Object.hasOwn(beneficiaryRecord, "accountNumber"), false);
