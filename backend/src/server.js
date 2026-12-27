@@ -343,6 +343,10 @@ if (paymentProvider) {
     provider: paymentProvider,
     withdrawalStore,
     getFeatureSnapshot: () => withdrawalDb.collection("platformSettings").doc("features").get(),
+    getCustomerProfile: async (uid) => {
+      const snapshot = await withdrawalDb.collection("users").doc(uid).get();
+      return snapshot.exists ? snapshot.data() : null;
+    },
   });
   app.use("/api/withdrawals", createWithdrawalRouter({
     requireFirebaseAuth,
