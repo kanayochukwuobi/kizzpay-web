@@ -131,7 +131,8 @@ export function createTransactionPinService({
         transaction.update(ref, { failedAttempts: 0, lockedUntil: 0, updatedAt: now() });
         return { valid: true };
       }
-      const attempts = (Number(latest.failedAttempts) || 0) + 1;
+      const attempts = latestLock > 0 && latestLock <= now()
+        ? 1 : (Number(latest.failedAttempts) || 0) + 1;
       const nextLockedUntil = attempts >= LOCK_THRESHOLD ? now() + LOCK_DURATION_MS : 0;
       transaction.update(ref, { failedAttempts: attempts, lockedUntil: nextLockedUntil, updatedAt: now() });
       return { valid: false, lockedUntil: nextLockedUntil };
