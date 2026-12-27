@@ -123,6 +123,7 @@ test("validates webhook event payload references and bounded batch sizes", async
   const { store } = makeStore();
   await assert.rejects(() => store.enqueue({ ...event, reference: "bad", rawBody }), /valid payment reference/);
   await assert.rejects(() => store.enqueue({ ...event, eventType: "transfer.success", rawBody }), /supported Paystack event/);
+  await assert.rejects(() => store.enqueue({ ...event, reference: "kizzpay_wd_" + "a".repeat(32), rawBody }), /supported Paystack event/);
   await assert.rejects(() => store.enqueue({ ...event, rawBody: Buffer.alloc(0) }), /bounded webhook body/);
   await assert.rejects(() => store.listDue(0), /batch size/);
 });
