@@ -45,6 +45,7 @@ function makeHarness({
     transferAmountMinor: 190000,
     currency: "NGN",
     status: reserveCreated ? "reserved" : "pending",
+    providerStatus: null,
     createdAt: "2026-12-27T10:00:00.000Z",
   };
 
@@ -135,6 +136,10 @@ function makeHarness({
       const reservedRequest = { ...request, ...input, id: requestId };
       if (!reserveCreated) reservedRequest.status = "pending";
       return { created: reserveCreated, request: reservedRequest };
+    },
+    async getRequestByReference(value) {
+      calls.push({ method: "getRequestByReference", reference: value });
+      return value === reference ? request : null;
     },
     async getRequest(ownerUid, id) {
       calls.push({ method: "getRequest", ownerUid, id });
@@ -464,4 +469,44 @@ test("a different or missing approval request cannot be finalized", async () => 
     }),
     (error) => error.code === "WITHDRAWAL_NOT_FOUND",
   );
+});
+
+
+test("automatic approval accepts an exact reserved withdrawal reference, amount and recipient", async () => {
+  const { service, request, calls } = makeHarness();
+  const approved = await service.validatePaystackTransferApproval({
+    reference,
+    amountMinor: request.transferAmountMinor,
+    recipientCode: request.recipientCode,
+    currency: "NGN",
+    source: "balance",
+  });
+  assert.equal(approved, true);
+  assert.equal(calls.some((call) => call.method === "getRequestByReference" && call.reference === reference), true);
+});
+
+test("automatic approval rejects an altered amount, recipient, or unresolved request state", async () => {
+  const { service, request } = makeHarness();
+  assert.equal(await service.validatePaystackTransferApproval({
+    reference,
+    amountMinor: request.transferAmountMinor + 1,
+    recipientCode: request.recipientCode,
+    currency: "NGN",
+    source: "balance",
+  }), false);
+  assert.equal(await service.validatePaystackTransferApproval({
+    reference,
+    amountMinor: request.transferAmountMinor,
+    recipientCode: "RCP_wrong",
+    currency: "NGN",
+    source: "balance",
+  }), false);
+  request.status = "pending";
+  assert.equal(await service.validatePaystackTransferApproval({
+    reference,
+    amountMinor: request.transferAmountMinor,
+    recipientCode: request.recipientCode,
+    currency: "NGN",
+    source: "balance",
+  }), false);
 });
