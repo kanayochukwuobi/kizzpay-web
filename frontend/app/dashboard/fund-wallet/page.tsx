@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, CheckCircle2, Clock3, LockKeyhole, ShieldCheck, Wallet, Zap } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import { useKizzPayTheme } from "@/lib/useKizzPayTheme";
-import { getFundingAttemptDisposition, getFundingVerificationFailure, getFundingCheckoutDeadline } from "@/lib/fundingAttemptState.mjs";
+import { getFundingAttemptDisposition, getFundingVerificationFailure, getFundingCheckoutDeadline, hasFundingCheckoutExpired } from "@/lib/fundingAttemptState.mjs";
 
 function fundingIdempotencyStorageKey(uid: string) {
   return "kizzpay:funding-init:" + uid;
@@ -460,6 +460,8 @@ const { user, loading } = useAuth();
       sessionStorage.removeItem("kizzpay_funding_checkout_deadline");
     } catch {}
     if (user) clearFundingIdempotencyKey(user.uid, fundingIdempotencyFallback);
+    paystackPopupRef.current = null;
+    checkoutActiveRef.current = false;
     setReference((current) => current === targetReference ? "" : current);
     setCheckoutActive(false);
     setCheckoutClosed(false);
@@ -505,6 +507,29 @@ const { user, loading } = useAuth();
     void recordCheckoutAbandonment(interruptedCheckoutReference, "interrupted");
     setInterruptedCheckoutReference("");
   }, [interruptedCheckoutReference, user, recordCheckoutAbandonment]);
+
+  useEffect(() => {
+    if (!checkoutActive || !reference) return;
+    const checkCheckoutDeadline = () => {
+      const deadline = checkoutDeadlineRef.current;
+      const transactionId = checkoutTransactionIdRef.current;
+      const popup = paystackPopupRef.current;
+      if (!hasFundingCheckoutExpired(deadline) || transactionId === null
+        || checkoutAbandonmentRef.current === reference) return;
+      try {
+        popup?.cancelTransaction(transactionId);
+      } catch {
+        // Still return the customer to KizzPay if the provider popup cannot close.
+      }
+      void recordCheckoutAbandonment(reference, "timeout");
+    };
+    window.addEventListener("focus", checkCheckoutDeadline);
+    document.addEventListener("visibilitychange", checkCheckoutDeadline);
+    return () => {
+      window.removeEventListener("focus", checkCheckoutDeadline);
+      document.removeEventListener("visibilitychange", checkCheckoutDeadline);
+    };
+  }, [checkoutActive, reference, recordCheckoutAbandonment]);
 
   useEffect(() => {
     if (!reference || checkoutClosed || checkoutActive) return;
