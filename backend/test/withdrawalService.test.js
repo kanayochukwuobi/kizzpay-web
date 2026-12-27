@@ -135,6 +135,7 @@ function makeHarness({
     },
     async reserve(input) {
       calls.push({ method: "reserve", input });
+      Object.assign(request, input);
       const reservedRequest = { ...request, ...input, id: requestId };
       if (!reserveCreated) reservedRequest.status = "pending";
       return { created: reserveCreated, request: reservedRequest };
@@ -158,6 +159,33 @@ function makeHarness({
     async getRequestForAdmin(id) {
       calls.push({ method: "getRequestForAdmin", id });
       return id === requestId ? request : null;
+    },
+    async listAllRequestsForAdmin(input) {
+      calls.push({ method: "listAllRequestsForAdmin", input });
+      return { withdrawals: [{ id: requestId, ...request }], nextCursor: null };
+    },
+    async claimOwnerApproval(input) {
+      calls.push({ method: "claimOwnerApproval", input });
+      if (input.requestId !== requestId || request.status !== "reserved"
+        || request.ownerApprovalStatus !== "pending_owner") {
+        throw Object.assign(new Error("Owner approval is not pending"), { code: "WITHDRAWAL_OWNER_APPROVAL_NOT_REQUIRED" });
+      }
+      request.ownerApprovalStatus = "approved";
+      request.ownerApprovedBy = input.operatorUid;
+      request.ownerApprovalProcessingAt = new Date();
+      return { ...request, id: requestId };
+    },
+    async completeOwnerApproval(input) {
+      calls.push({ method: "completeOwnerApproval", input });
+      request.ownerApprovalProcessingAt = null;
+      return { status: "approved" };
+    },
+    async releaseOwnerApproval(input) {
+      calls.push({ method: "releaseOwnerApproval", input });
+      request.ownerApprovalStatus = "pending_owner";
+      request.ownerApprovedBy = null;
+      request.ownerApprovalProcessingAt = null;
+      return { released: true };
     },
     async claimOtpFinalization(input) {
       calls.push({ method: "claimOtpFinalization", input });
@@ -215,12 +243,19 @@ function makeHarness({
   const service = createWithdrawalService({
     provider,
     withdrawalStore,
+    getCustomerProfile: async () => ({
+      fullName: "Test Customer",
+      phone: "08012345678",
+    }),
     getFeatureSnapshot: async () => ({
       exists: true,
       data: () => ({
         withdrawalEnabled: enabled,
         withdrawalFeeMinor: 10000,
         withdrawalMinimumMinor: 100000,
+        withdrawalMonitorThresholdMinor: 10000000,
+        withdrawalOwnerApprovalThresholdMinor: 50000000,
+        withdrawalCriticalThresholdMinor: 100000000,
       }),
     }),
   });
@@ -525,4 +560,61 @@ test("ignores a transfer webhook reference not belonging to a KizzPay withdrawal
     reference: "kizzpay_wd_" + "f".repeat(32),
   });
   assert.deepEqual(result, { found: false, status: "ignored" });
+});
+
+
+test("high-value withdrawals stay reserved until owner approval", async () => {
+  const { service, calls } = makeHarness();
+  const result = await service.createRequest({
+    ownerUid: "customer-a",
+    amount: "600000.00",
+    beneficiaryId,
+    idempotencyKey,
+  });
+  const reserve = calls.find((call) => call.method === "reserve");
+  assert.equal(result.status, "pending");
+  assert.equal(result.ownerApprovalRequired, true);
+  assert.equal(reserve.input.customerFullName, "Test Customer");
+  assert.equal(reserve.input.customerPhone, "08012345678");
+  assert.equal(reserve.input.riskTier, "high");
+  assert.equal(reserve.input.ownerApprovalRequired, true);
+  assert.equal(calls.some((call) => call.method === "initiateTransfer"), false);
+});
+
+test("critical withdrawals require the exact reference before owner approval", async () => {
+  const { service, calls, request } = makeHarness();
+  const held = await service.createRequest({
+    ownerUid: "customer-a",
+    amount: "1000000.00",
+    beneficiaryId,
+    idempotencyKey,
+  });
+  assert.equal(held.status, "pending");
+  assert.equal(request.riskTier, "critical");
+  assert.equal(request.ownerApprovalStatus, "pending_owner");
+  await assert.rejects(
+    () => service.approveHighValueWithdrawal({
+      requestId,
+      operatorUid: "configured-owner",
+      criticalConfirmation: "wrong-reference",
+    }),
+    { code: "WITHDRAWAL_CRITICAL_CONFIRMATION_REQUIRED" },
+  );
+  const approved = await service.approveHighValueWithdrawal({
+    requestId,
+    operatorUid: "configured-owner",
+    criticalConfirmation: reference,
+  });
+  assert.equal(approved.status, "successful");
+  assert.equal(request.ownerApprovalStatus, "approved");
+  assert.equal(calls.some((call) => call.method === "claimOwnerApproval"), true);
+  assert.equal(calls.some((call) => call.method === "completeOwnerApproval"), true);
+  assert.equal(calls.some((call) => call.method === "initiateTransfer"), true);
+});
+
+test("withdrawal register service forwards a bounded page request", async () => {
+  const { service, calls } = makeHarness();
+  const page = await service.listAdminWithdrawals({ limit: 25, cursor: requestId });
+  assert.equal(page.withdrawals.length, 1);
+  assert.equal(calls.find((call) => call.method === "listAllRequestsForAdmin").input.cursor, requestId);
 });
