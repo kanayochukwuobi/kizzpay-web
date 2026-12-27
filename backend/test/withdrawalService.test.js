@@ -35,6 +35,7 @@ function makeHarness({
     ownerUid: "customer-a",
     reference,
     recipientCode,
+    recipientId: 12345678,
     beneficiaryId,
     bankCode: "057",
     bankName: "Zenith Bank",
@@ -64,6 +65,7 @@ function makeHarness({
       return {
         domain: providerDomain,
         recipientCode,
+        recipientId: 12345678,
         bankCode: input.bankCode,
         bankName: input.bankName,
         accountName: input.accountName,
@@ -477,7 +479,7 @@ test("automatic approval accepts an exact reserved withdrawal reference, amount 
   const approved = await service.validatePaystackTransferApproval({
     reference,
     amountMinor: request.transferAmountMinor,
-    recipientCode: request.recipientCode,
+    recipientId: request.recipientId,
     currency: "NGN",
     source: "balance",
   });
