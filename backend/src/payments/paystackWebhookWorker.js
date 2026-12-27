@@ -14,9 +14,38 @@ function retryDelay(attemptCount, baseDelayMs, maxDelayMs) {
 }
 
 function safeErrorCode(error) {
-  return typeof error?.code === "string" && /^[A-Z0-9_]{1,80}$/.test(error.code)
-    ? error.code
-    : "WEBHOOK_PROCESSING_FAILED";
+  const code = error?.code;
+  if (typeof code === "string" && /^[A-Z0-9_]{1,80}$/.test(code)) return code;
+
+  const grpcCode = typeof code === "number" && Number.isInteger(code)
+    ? String(code)
+    : typeof code === "string" && /^\\d{1,2}$/.test(code) ? code : null;
+  if (grpcCode !== null) return `GRPC_${grpcCode}`;
+
+  const normalized = typeof code === "string" ? code.toLowerCase().replaceAll("_", "-") : "";
+  const knownCodes = {
+    "failed-precondition": "FAILED_PRECONDITION",
+    "permission-denied": "PERMISSION_DENIED",
+    unavailable: "UNAVAILABLE",
+    "deadline-exceeded": "DEADLINE_EXCEEDED",
+    "not-found": "NOT_FOUND",
+    "already-exists": "ALREADY_EXISTS",
+    "resource-exhausted": "RESOURCE_EXHAUSTED",
+    unauthenticated: "UNAUTHENTICATED",
+    "invalid-argument": "INVALID_ARGUMENT",
+  };
+  return knownCodes[normalized] || "WEBHOOK_PROCESSING_FAILED";
+}
+
+function safeErrorMessage(error) {
+  if (typeof error?.message !== "string") return "No diagnostic message was provided.";
+  return error.message
+    .replace(/(?:sk|rk)_(?:test|live)_[A-Za-z0-9]+/g, "[redacted]")
+    .replace(/whsec_[A-Za-z0-9]+/g, "[redacted]")
+    .replace(/Bearer\\s+[^\\s,;]+/gi, "Bearer [redacted]")
+    .replace(/https?:\\/\\/[^\\s]+/g, "[url]")
+    .replace(/[\\r\\n\\t]+/g, " ")
+    .slice(0, 240);
 }
 
 /**
@@ -122,7 +151,7 @@ export function createPaystackWebhookWorker({
     try {
       await runOnce();
     } catch (error) {
-      logger.error("Paystack webhook worker failed:", safeErrorCode(error));
+      logger.error("Paystack webhook worker failed:", safeErrorCode(error), safeErrorMessage(error));
     } finally {
       running = false;
     }
