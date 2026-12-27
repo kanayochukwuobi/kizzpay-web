@@ -81,6 +81,24 @@ function makeHarness({
         transferCode: "TRF_test12345",
       };
     },
+    async finalizeTransfer(input) {
+      calls.push({ method: "finalizeTransfer", input });
+      if (input.otp === "000000" && verifyError === "invalid_otp") {
+        throw Object.assign(new Error("provider rejected OTP"), { code: "PAYMENT_PROVIDER_UNAVAILABLE" });
+      }
+      return {
+        domain: "test",
+        transferCode: input.transferCode,
+        reference: input.expectedReference,
+        amountMinor: input.expectedAmountMinor,
+        currency: "NGN",
+        status: "success",
+      };
+    },
+    async resendTransferOtp(input) {
+      calls.push({ method: "resendTransferOtp", input });
+      return { requested: true };
+    },
     async verifyTransfer(input) {
       calls.push({ method: "verifyTransfer", input });
       if (typeof verifyError === "function") verifyError(calls.filter((call) => call.method === "verifyTransfer").length);
@@ -126,10 +144,34 @@ function makeHarness({
       calls.push({ method: "listRequests", ownerUid });
       return [];
     },
+    async listOtpPendingRequests() {
+      calls.push({ method: "listOtpPendingRequests" });
+      return request.providerStatus === "otp" ? [request] : [];
+    },
+    async getRequestForAdmin(id) {
+      calls.push({ method: "getRequestForAdmin", id });
+      return id === requestId ? request : null;
+    },
+    async claimOtpFinalization(input) {
+      calls.push({ method: "claimOtpFinalization", input });
+      if (request.status !== "pending" || request.providerStatus !== "otp") {
+        throw Object.assign(new Error("OTP not pending"), { code: "WITHDRAWAL_OTP_NOT_PENDING" });
+      }
+      request.providerStatus = "otp_processing";
+      return { ...request, providerTransferCode: request.providerTransferCode, id: requestId };
+    },
+    async releaseOtpFinalization(input) {
+      calls.push({ method: "releaseOtpFinalization", input });
+      if (request.providerStatus === "otp_processing") {
+        request.providerStatus = input.restoreOtp ? "otp" : "unknown";
+      }
+      return { released: true };
+    },
     async markPending(input) {
       calls.push({ method: "markPending", input });
       request.status = "pending";
       request.providerStatus = input.providerStatus;
+      if (input.transferCode) request.providerTransferCode = input.transferCode;
       return { status: "pending" };
     },
     async settleSuccess(input) {
