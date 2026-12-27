@@ -54,7 +54,7 @@ function safeTransferResult(result, request) {
         accountName: request.accountName,
         accountNumberLast4: request.accountNumberLast4,
       },
-      ...(result.ledgerId ? { ledgerId: result.ledgerId } : {}),
+      // Internal ledger identifiers are never included in customer responses.
     },
   });
 }
@@ -327,7 +327,7 @@ export function createWithdrawalService({ provider, withdrawalStore, getFeatureS
             message: request.status === "successful"
               ? "This withdrawal has already been completed."
               : "This withdrawal request has already been resolved.",
-            ...(request.ledgerId ? { ledgerId: request.ledgerId } : {}),
+
           }, request);
         }
         try {
