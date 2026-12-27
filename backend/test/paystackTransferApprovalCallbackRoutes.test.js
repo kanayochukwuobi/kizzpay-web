@@ -61,7 +61,7 @@ test("rejects a non-transfer source and an unmatched recipient", async () => {
         reference: "kizzpay_wd_" + "a".repeat(32),
         amount: 190000,
         recipient: 12345678,
-        source: "balance",
+        source: "wallet",
       }),
     });
     assert.equal(foreign.status, 400);
@@ -72,7 +72,7 @@ test("rejects a non-transfer source and an unmatched recipient", async () => {
         reference: "kizzpay_wd_" + "a".repeat(32),
         amount: 190000,
         recipient: 98765432,
-        source: "wallet",
+        source: "balance",
         domain: "test",
       }),
     });
