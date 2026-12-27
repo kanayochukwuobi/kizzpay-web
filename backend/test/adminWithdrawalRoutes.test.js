@@ -13,8 +13,8 @@ async function withApi({ authenticated = true, admin = true, owner = true, authA
         return res.status(401).json({ error: "Authentication is required." });
       }
       req.firebaseUser = {
-        uid: "owner-uid",
-        email: "owner@example.com",
+        uid: owner ? "owner-uid" : "admin-uid",
+        email: owner ? "owner@example.com" : "admin@example.com",
         email_verified: true,
         auth_time: Math.floor(Date.now() / 1000) - authAgeSeconds,
       };
@@ -29,6 +29,8 @@ async function withApi({ authenticated = true, admin = true, owner = true, authA
       if (!owner) return res.status(403).json({ error: "Super administrator access is required." });
       return next();
     },
+    superAdminUid: "owner-uid",
+    superAdminEmail: "owner@example.com",
     withdrawalService: service || {
       async listAdminWithdrawals(input) {
         return { withdrawals: [], nextCursor: null, input };
