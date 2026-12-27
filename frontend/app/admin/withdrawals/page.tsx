@@ -104,6 +104,7 @@ export default function AdminWithdrawalsPage() {
   const [loadingRows, setLoadingRows] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [statusFilter, setStatusFilter] = useState("all");
+  const [searchQuery, setSearchQuery] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [passwords, setPasswords] = useState<Record<string, string>>({});
@@ -174,12 +175,21 @@ export default function AdminWithdrawalsPage() {
     return () => { cancelled = true; };
   }, [user, loading, router, loadPage]);
 
-  const filtered = useMemo(() => statusFilter === "all"
-    ? withdrawals
-    : withdrawals.filter((item) => {
-      if (statusFilter === "pending") return ["pending", "reserved"].includes(item.status);
-      return item.status === statusFilter;
-    }), [withdrawals, statusFilter]);
+  const filtered = useMemo(() => withdrawals.filter((item) => {
+    const matchesStatus = statusFilter === "all" ? true
+      : statusFilter === "pending" ? ["pending", "reserved"].includes(item.status)
+        : item.status === statusFilter;
+    const term = searchQuery.trim().toLowerCase();
+    const matchesSearch = !term || [
+      item.customerFullName,
+      item.customerPhone,
+      item.reference,
+      item.beneficiary.accountName,
+      item.beneficiary.bankName,
+      item.beneficiary.accountNumberLast4,
+    ].some((value) => String(value || "").toLowerCase().includes(term));
+    return matchesStatus && matchesSearch;
+  }), [withdrawals, statusFilter, searchQuery]);
 
   const summary = useMemo(() => ({
     successful: withdrawals.filter((item) => item.status === "successful").length,
@@ -305,6 +315,16 @@ export default function AdminWithdrawalsPage() {
               <h2><ClipboardList size={18} /> All withdrawals</h2>
               <p>{filtered.length} matching record{filtered.length === 1 ? "" : "s"} in the loaded pages.</p>
             </div>
+            <label style={{ display: "grid", gap: 6, minWidth: 260, fontSize: 12, fontWeight: 700 }}>
+              Search customers or references
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                placeholder="Name, phone, reference or bank"
+                style={{ minWidth: 260, border: "1px solid var(--line,#e5e9f2)", borderRadius: 9, padding: "9px 10px", background: "var(--panel,#fff)", color: "var(--text,#172033)", font: "inherit" }}
+              />
+            </label>
             <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, fontWeight: 700 }}>
               Status
               <select
