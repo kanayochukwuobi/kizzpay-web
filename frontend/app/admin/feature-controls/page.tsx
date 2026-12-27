@@ -41,6 +41,8 @@ export default function AdminFeatureControlsPage() {
   const [savedWithdrawalEnabled, setSavedWithdrawalEnabled] = useState(false);
   const [withdrawalFeeInput, setWithdrawalFeeInput] = useState("0.00");
   const [savedWithdrawalFeeInput, setSavedWithdrawalFeeInput] = useState("0.00");
+  const [withdrawalMinimumInput, setWithdrawalMinimumInput] = useState("1000.00");
+  const [savedWithdrawalMinimumInput, setSavedWithdrawalMinimumInput] = useState("1000.00");
   const [savingWithdrawal, setSavingWithdrawal] = useState(false);
   const [withdrawalNotice, setWithdrawalNotice] = useState("");
   const [withdrawalError, setWithdrawalError] = useState("");
@@ -65,6 +67,11 @@ export default function AdminFeatureControlsPage() {
       const feeInput = (feeMinor / 100).toFixed(2);
       setWithdrawalFeeInput(feeInput);
       setSavedWithdrawalFeeInput(feeInput);
+      const minimumMinor = Number.isSafeInteger(data.withdrawalMinimumMinor) && data.withdrawalMinimumMinor > 0
+        ? data.withdrawalMinimumMinor : 100000;
+      const minimumInput = (minimumMinor / 100).toFixed(2);
+      setWithdrawalMinimumInput(minimumInput);
+      setSavedWithdrawalMinimumInput(minimumInput);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load platform settings.");
     }
@@ -130,8 +137,17 @@ export default function AdminFeatureControlsPage() {
   async function saveWithdrawalSettings() {
     if (!user) return;
     const feeMinor = parseNairaAmount(withdrawalFeeInput);
+    const minimumMinor = parseNairaAmount(withdrawalMinimumInput);
     if (feeMinor === null) {
       setWithdrawalError("Enter a valid fee amount with up to two decimal places.");
+      return;
+    }
+    if (minimumMinor === null || minimumMinor <= 0) {
+      setWithdrawalError("Enter a minimum withdrawal greater than ₦0.00.");
+      return;
+    }
+    if (minimumMinor <= feeMinor) {
+      setWithdrawalError("The minimum withdrawal must be greater than the withdrawal fee.");
       return;
     }
 
@@ -143,7 +159,11 @@ export default function AdminFeatureControlsPage() {
       const response = await fetch(`${apiBase}/api/admin/platform/features`, {
         method: "PUT",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ withdrawalEnabled, withdrawalFeeMinor: feeMinor }),
+        body: JSON.stringify({
+          withdrawalEnabled,
+          withdrawalFeeMinor: feeMinor,
+          withdrawalMinimumMinor: minimumMinor,
+        }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Could not save withdrawal settings.");
@@ -155,7 +175,12 @@ export default function AdminFeatureControlsPage() {
       setSavedWithdrawalEnabled(savedEnabled);
       setWithdrawalFeeInput(savedFeeInput);
       setSavedWithdrawalFeeInput(savedFeeInput);
-      setWithdrawalNotice(`Withdrawal settings saved. Fee: ${formatNaira(savedFeeMinor)} per withdrawal.`);
+      const savedMinimumMinor = Number.isSafeInteger(data.withdrawalMinimumMinor) && data.withdrawalMinimumMinor > 0
+        ? data.withdrawalMinimumMinor : minimumMinor;
+      const savedMinimumInput = (savedMinimumMinor / 100).toFixed(2);
+      setWithdrawalMinimumInput(savedMinimumInput);
+      setSavedWithdrawalMinimumInput(savedMinimumInput);
+      setWithdrawalNotice(`Withdrawal settings saved. Fee: ${formatNaira(savedFeeMinor)} · Minimum: ${formatNaira(savedMinimumMinor)}.`);
     } catch (err) {
       setWithdrawalError(err instanceof Error ? err.message : "Could not save withdrawal settings.");
     } finally {
@@ -167,7 +192,9 @@ export default function AdminFeatureControlsPage() {
   if (!authorized) return <main className="kp-admin-loading"><p>{error || "Unable to verify administrator access."}</p><Link href="/admin">Return to admin overview</Link></main>;
 
   const dirty = walletComingSoon !== savedWalletComingSoon;
-  const withdrawalDirty = withdrawalEnabled !== savedWithdrawalEnabled || withdrawalFeeInput !== savedWithdrawalFeeInput;
+  const withdrawalDirty = withdrawalEnabled !== savedWithdrawalEnabled
+    || withdrawalFeeInput !== savedWithdrawalFeeInput
+    || withdrawalMinimumInput !== savedWithdrawalMinimumInput;
 
   return (
     <main className="kp-admin-page">
@@ -221,7 +248,7 @@ export default function AdminFeatureControlsPage() {
           <div className="kp-admin-panel-heading">
             <div>
               <h2>Withdrawal controls</h2>
-              <p>Set customer withdrawal availability and the flat NGN fee shown on the withdrawal page.</p>
+              <p>Set customer withdrawal availability, the flat NGN fee, and the minimum amount shown on the withdrawal page.</p>
             </div>
             <span style={{ width: 46, height: 46, borderRadius: 14, display: "grid", placeItems: "center", color: "#075bff", background: "#edf3ff" }}>
               <Wallet size={22} />
@@ -258,7 +285,22 @@ export default function AdminFeatureControlsPage() {
               aria-label="Flat withdrawal fee in Nigerian naira"
               style={{ width: "100%", minHeight: 44, padding: "10px 12px", border: "1px solid var(--line,#e5e9f2)", borderRadius: 11, background: "var(--panel,#fff)", color: "var(--text,#172033)", font: "inherit", fontWeight: 700 }}
             />
-            <small style={{ color: "var(--muted,#69718a)", fontSize: 11 }}>A fixed charge applied to each withdrawal.</small>
+            <small style={{ color: "var(--muted,#69718a)", fontSize: 11 }}>A fixed charge deducted from the amount entered.</small>
+          </label>
+
+          <label style={{ display: "grid", gap: 8, maxWidth: 320, marginTop: 18 }}>
+            <span style={{ fontSize: 13, fontWeight: 800, color: "var(--text,#172033)" }}>Minimum withdrawal (NGN)</span>
+            <input
+              type="number"
+              min="0.01"
+              step="0.01"
+              inputMode="decimal"
+              value={withdrawalMinimumInput}
+              onChange={(event) => { setWithdrawalMinimumInput(event.target.value); setWithdrawalNotice(""); }}
+              aria-label="Minimum withdrawal amount in Nigerian naira"
+              style={{ width: "100%", minHeight: 44, padding: "10px 12px", border: "1px solid var(--line,#e5e9f2)", borderRadius: 11, background: "var(--panel,#fff)", color: "var(--text,#172033)", font: "inherit", fontWeight: 700 }}
+            />
+            <small style={{ color: "var(--muted,#69718a)", fontSize: 11 }}>The minimum total amount a customer must enter, including the fee.</small>
           </label>
 
           {withdrawalError && <p className="kp-admin-notice" role="alert">{withdrawalError}</p>}
@@ -275,6 +317,7 @@ export default function AdminFeatureControlsPage() {
               onClick={() => {
                 setWithdrawalEnabled(savedWithdrawalEnabled);
                 setWithdrawalFeeInput(savedWithdrawalFeeInput);
+                setWithdrawalMinimumInput(savedWithdrawalMinimumInput);
                 setWithdrawalError("");
                 setWithdrawalNotice("");
               }}
