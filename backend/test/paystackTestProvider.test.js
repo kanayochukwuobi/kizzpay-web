@@ -403,7 +403,7 @@ test("Paystack recipient creation rejects a live-domain or mismatched bank respo
     bankCode: testWithdrawal.bankCode,
     accountName: "John Doe",
     bankName: "Zenith Bank",
-  }), { code: "PAYMENT_PROVIDER_UNAVAILABLE" });
+  }), { code: "PAYMENT_PROVIDER_RESPONSE_INVALID" });
 });
 
 test("Paystack Test Mode initiates a transfer using the net amount and recipient reference", async () => {
