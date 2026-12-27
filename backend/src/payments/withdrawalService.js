@@ -90,6 +90,9 @@ function safeTransferResult(result, request) {
       transferAmountMinor: request.transferAmountMinor,
       currency: "NGN",
       status: result.status,
+      riskTier: request.riskTier || "standard",
+      ownerApprovalRequired: request.ownerApprovalRequired === true,
+      ownerApprovalStatus: request.ownerApprovalStatus || "not_required",
       beneficiary: {
         bankName: request.bankName,
         accountName: request.accountName,
@@ -369,18 +372,39 @@ export function createWithdrawalService({
         throw serviceError("The Paystack Test Mode beneficiary was not found.", "WITHDRAWAL_BENEFICIARY_NOT_FOUND");
       }
 
+      const profile = await getCustomerProfile(ownerUid).catch(() => null);
+      const customerFullName = typeof profile?.fullName === "string"
+        ? profile.fullName.trim().replace(/\\s+/g, " ").slice(0, 120) : "";
+      const customerPhone = typeof profile?.phone === "string"
+        ? profile.phone.trim().replace(/[\\s()-]/g, "").slice(0, 20) : "";
+      const riskTier = amountMinor >= settings.criticalThresholdMinor ? "critical"
+        : amountMinor >= settings.ownerApprovalThresholdMinor ? "high"
+          : amountMinor >= settings.monitorThresholdMinor ? "elevated" : "standard";
+      const ownerApprovalRequired = amountMinor >= settings.ownerApprovalThresholdMinor;
+
       const reservation = await withdrawalStore.reserve({
         ownerUid,
         idempotencyKey,
         beneficiaryId,
+        customerFullName,
+        customerPhone,
         amountMinor,
         feeMinor: settings.feeMinor,
         transferAmountMinor: amountMinor - settings.feeMinor,
         minimumMinor: settings.minimumMinor,
+        riskTier,
+        ownerApprovalRequired,
       });
       const request = reservation.request;
 
       if (!reservation.created) {
+        if (request.ownerApprovalStatus === "pending_owner" || request.ownerApprovalStatus === "processing") {
+          return safeTransferResult({
+            status: "pending",
+            ownerApprovalRequired: true,
+            message: "This high-value withdrawal is waiting for owner approval. The amount remains reserved.",
+          }, request);
+        }
         if (request.status === "successful" || request.status === "failed" || request.status === "reversed") {
           return safeTransferResult({
             status: request.status,
@@ -396,6 +420,13 @@ export function createWithdrawalService({
           if (error?.code !== "TRANSFER_NOT_FOUND") throw error;
           return initiateReserved(ownerUid, request);
         }
+      }
+      if (request.ownerApprovalRequired === true && request.ownerApprovalStatus === "pending_owner") {
+        return safeTransferResult({
+          status: "pending",
+          ownerApprovalRequired: true,
+          message: "This high-value withdrawal is waiting for owner approval. The amount remains reserved.",
+        }, request);
       }
       return initiateReserved(ownerUid, request);
     },
@@ -449,6 +480,7 @@ export function createWithdrawalService({
       }
       const request = await withdrawalStore.getRequestByReference(reference);
       if (!request || request.status !== "reserved" || request.providerStatus !== null) return false;
+      if (request.ownerApprovalRequired === true && request.ownerApprovalStatus !== "approved") return false;
       return request.reference === reference
         && request.transferAmountMinor === amountMinor
         && request.currency === "NGN"
@@ -456,6 +488,47 @@ export function createWithdrawalService({
         && Number.isSafeInteger(request.amountMinor)
         && Number.isSafeInteger(request.feeMinor)
         && request.amountMinor === request.feeMinor + request.transferAmountMinor;
+    },
+
+    async listAdminWithdrawals({ limit = 50, cursor = null } = {}) {
+      if (typeof withdrawalStore.listAllRequestsForAdmin !== "function") {
+        throw serviceError("The withdrawal register is unavailable.", "WITHDRAWAL_ADMIN_LIST_UNAVAILABLE");
+      }
+      return withdrawalStore.listAllRequestsForAdmin({ limit, cursor });
+    },
+
+    async approveHighValueWithdrawal({ requestId, operatorUid, criticalConfirmation }) {
+      assertRequestId(requestId);
+      if (typeof operatorUid !== "string" || !operatorUid.trim()) {
+        throw new TypeError("A verified owner account is required.");
+      }
+      const request = await withdrawalStore.getRequestForAdmin(requestId);
+      if (!request) throw serviceError("Withdrawal request was not found.", "WITHDRAWAL_NOT_FOUND");
+      if (request.status !== "reserved" || request.ownerApprovalRequired !== true) {
+        throw serviceError("This withdrawal does not require owner approval.", "WITHDRAWAL_OWNER_APPROVAL_NOT_REQUIRED");
+      }
+      if (request.riskTier === "critical" && criticalConfirmation !== request.reference) {
+        throw serviceError("Enter the exact withdrawal reference to confirm this critical-value request.", "WITHDRAWAL_CRITICAL_CONFIRMATION_REQUIRED");
+      }
+      if (typeof withdrawalStore.claimOwnerApproval !== "function"
+        || typeof withdrawalStore.completeOwnerApproval !== "function"
+        || typeof withdrawalStore.releaseOwnerApproval !== "function") {
+        throw serviceError("The owner approval workflow is unavailable.", "WITHDRAWAL_OWNER_APPROVAL_UNAVAILABLE");
+      }
+
+      const claimed = await withdrawalStore.claimOwnerApproval({ requestId, operatorUid });
+      try {
+        const result = await initiateReserved(claimed.ownerUid, claimed);
+        await withdrawalStore.completeOwnerApproval({ requestId, operatorUid });
+        return Object.freeze({
+          ...result,
+          ownerApprovalRequired: true,
+          ownerApprovalStatus: "approved",
+        });
+      } catch (error) {
+        await withdrawalStore.releaseOwnerApproval({ requestId, operatorUid }).catch(() => {});
+        throw error;
+      }
     },
 
     async listPaystackTransferApprovals() {
