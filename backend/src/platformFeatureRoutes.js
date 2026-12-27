@@ -5,12 +5,15 @@ function getFeatureSettings(snapshot) {
   const walletComingSoon = settings.walletComingSoon !== false;
   const withdrawalFeeMinor = Number.isSafeInteger(settings.withdrawalFeeMinor)
     && settings.withdrawalFeeMinor >= 0 ? settings.withdrawalFeeMinor : 0;
+  const withdrawalMinimumMinor = Number.isSafeInteger(settings.withdrawalMinimumMinor)
+    && settings.withdrawalMinimumMinor > 0 ? settings.withdrawalMinimumMinor : 100_000;
 
   return {
     walletComingSoon,
     walletStatus: walletComingSoon ? "coming_soon" : "temporarily_unavailable",
     withdrawalEnabled: settings.withdrawalEnabled === true,
     withdrawalFeeMinor,
+    withdrawalMinimumMinor,
   };
 }
 
@@ -37,7 +40,7 @@ export function createPlatformFeatureRouter({ getDb, requireFirebaseAuth, requir
   router.put("/admin/platform/features", requireFirebaseAuth, requireSuperAdmin, async (req, res) => {
     const body = req.body && typeof req.body === "object" && !Array.isArray(req.body)
       ? req.body : {};
-    const allowedKeys = new Set(["walletComingSoon", "withdrawalEnabled", "withdrawalFeeMinor"]);
+    const allowedKeys = new Set(["walletComingSoon", "withdrawalEnabled", "withdrawalFeeMinor", "withdrawalMinimumMinor"]);
     const keys = Object.keys(body);
 
     if (keys.length === 0 || keys.some((key) => !allowedKeys.has(key))) {
@@ -53,9 +56,24 @@ export function createPlatformFeatureRouter({ getDb, requireFirebaseAuth, requir
       && (!Number.isSafeInteger(body.withdrawalFeeMinor) || body.withdrawalFeeMinor < 0)) {
       return res.status(400).json({ error: "withdrawalFeeMinor must be a non-negative safe integer." });
     }
+    if (Object.hasOwn(body, "withdrawalMinimumMinor")
+      && (!Number.isSafeInteger(body.withdrawalMinimumMinor) || body.withdrawalMinimumMinor <= 0)) {
+      return res.status(400).json({ error: "withdrawalMinimumMinor must be a positive safe integer." });
+    }
 
     try {
       const settingsRef = getDb().collection("platformSettings").doc("features");
+      const existingSnapshot = await settingsRef.get();
+      const current = getFeatureSettings(existingSnapshot);
+      const nextFeeMinor = Object.hasOwn(body, "withdrawalFeeMinor")
+        ? body.withdrawalFeeMinor : current.withdrawalFeeMinor;
+      const nextMinimumMinor = Object.hasOwn(body, "withdrawalMinimumMinor")
+        ? body.withdrawalMinimumMinor : current.withdrawalMinimumMinor;
+      if (nextMinimumMinor <= nextFeeMinor) {
+        return res.status(400).json({
+          error: "The minimum withdrawal must be greater than the withdrawal fee.",
+        });
+      }
       await settingsRef.set({
         ...body,
         updatedAt: new Date().toISOString(),
