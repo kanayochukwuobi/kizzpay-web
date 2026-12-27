@@ -357,6 +357,7 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
         if (!["pending_owner", "approved"].includes(current.ownerApprovalStatus)) {
           throw fail("This withdrawal is not awaiting owner approval.", "WITHDRAWAL_OWNER_APPROVAL_NOT_REQUIRED");
         }
+        const recovered = current.ownerApprovalStatus === "approved";
         const updated = {
           ...current,
           id: requestId,
@@ -372,7 +373,7 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           ownerApprovalProcessingAt: updated.ownerApprovalProcessingAt,
           updatedAt: serverTimestamp(),
         });
-        return Object.freeze(updated);
+        return Object.freeze({ ...updated, ownerApprovalRecovered: recovered });
       });
     },
 
