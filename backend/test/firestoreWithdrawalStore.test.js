@@ -396,3 +396,29 @@ test("does not restore an OTP claim after a transfer has already settled", async
   assert.equal(request.status, "successful");
   assert.equal(request.providerStatus, "success");
 });
+
+
+test("makes abandoned OTP finalization claims visible again after the lease expires", async () => {
+  const { store, documents, beneficiary } = await setup();
+  const reserved = await store.reserve(reservation({ beneficiaryId: beneficiary.id }));
+  await store.markPending({
+    ownerUid: "customer-a",
+    requestId: reserved.request.id,
+    providerStatus: "otp",
+    transferCode: "TRF_test12345",
+  });
+  await store.claimOtpFinalization({
+    requestId: reserved.request.id,
+    operatorUid: "configured-super-admin",
+  });
+  const requestPath = "withdrawalRequests/" + reserved.request.id;
+  documents.set(requestPath, {
+    ...documents.get(requestPath),
+    otpFinalizationClaimedAt: new Date(Date.now() - 121_000),
+  });
+
+  const visible = await store.listOtpPendingRequests();
+  assert.equal(visible.length, 1);
+  assert.equal(visible[0].id, reserved.request.id);
+  assert.equal(visible[0].providerStatus, "otp_processing");
+});
