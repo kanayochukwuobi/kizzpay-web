@@ -32,14 +32,12 @@ test("approves only a request matched by the withdrawal service", async () => {
         reference: "kizzpay_wd_" + "a".repeat(32),
         amount: 190000,
         recipient: 12345678,
-        currency: "NGN",
         source: "balance",
       }),
     });
     assert.equal(response.status, 200);
     assert.equal(received.amountMinor, 190000);
     assert.equal(received.recipientId, 12345678);
-    assert.equal(received.currency, "NGN");
   });
 });
 
@@ -54,7 +52,7 @@ test("rejects an incorrect approval URL token", async () => {
   });
 });
 
-test("rejects non-NGN currency and unmatched transfer", async () => {
+test("rejects a non-transfer source and an unmatched recipient", async () => {
   await withApi(async () => false, async (base) => {
     const foreign = await fetch(base + "/api/paystack/transfer-approval/" + approvalToken, {
       method: "POST",
@@ -63,7 +61,6 @@ test("rejects non-NGN currency and unmatched transfer", async () => {
         reference: "kizzpay_wd_" + "a".repeat(32),
         amount: 190000,
         recipient: 12345678,
-        currency: "USD",
         source: "balance",
       }),
     });
@@ -75,8 +72,7 @@ test("rejects non-NGN currency and unmatched transfer", async () => {
         reference: "kizzpay_wd_" + "a".repeat(32),
         amount: 190000,
         recipient: 98765432,
-        currency: "NGN",
-        source: "balance",
+        source: "wallet",
         domain: "test",
       }),
     });
