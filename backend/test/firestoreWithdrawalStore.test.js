@@ -54,6 +54,40 @@ function makeFakeFirestore({ ownerUid = "customer-a", balanceMinor = 100000, res
             },
           };
         },
+        orderBy(field, direction = "asc") {
+          let cursorPath = null;
+          return {
+            startAfter(snapshot) {
+              cursorPath = name + "/" + snapshot.id;
+              return this;
+            },
+            limit(count) {
+              return {
+                async get() {
+                  let entries = [...documents.entries()]
+                    .filter(([entryPath]) => entryPath.startsWith(name + "/"))
+                    .sort((left, right) => {
+                      const a = left[1]?.[field] || "";
+                      const b = right[1]?.[field] || "";
+                      const comparison = String(a).localeCompare(String(b))
+                        || left[0].localeCompare(right[0]);
+                      return direction === "desc" ? -comparison : comparison;
+                    });
+                  if (cursorPath) {
+                    const cursorIndex = entries.findIndex(([entryPath]) => entryPath === cursorPath);
+                    if (cursorIndex < 0) entries = [];
+                    else entries = entries.slice(cursorIndex + 1);
+                  }
+                  const docs = entries.slice(0, count).map(([entryPath, value]) => ({
+                    id: entryPath.split("/").at(-1),
+                    data: () => structuredClone(value),
+                  }));
+                  return { docs, empty: docs.length === 0 };
+                },
+              };
+            },
+          };
+        },
       };
     },
     async runTransaction(callback) {
@@ -427,4 +461,57 @@ test("makes abandoned OTP finalization claims visible again after the lease expi
   assert.equal(visible.length, 1);
   assert.equal(visible[0].id, reserved.request.id);
   assert.equal(visible[0].providerStatus, "otp_processing");
+});
+
+
+test("admin withdrawal register paginates and includes customer profile snapshots", async () => {
+  const { store, beneficiary } = await setup({ balanceMinor: 100000 });
+  for (let index = 1; index <= 3; index += 1) {
+    await store.reserve(reservation({
+      beneficiaryId: beneficiary.id,
+      idempotencyKey: "withdrawal-page-key-" + index.toString().padStart(2, "0"),
+      customerFullName: "Customer " + index,
+      customerPhone: "0801234567" + index,
+    }));
+  }
+
+  const first = await store.listAllRequestsForAdmin({ limit: 2 });
+  assert.equal(first.withdrawals.length, 2);
+  assert.ok(first.nextCursor);
+  assert.equal(first.withdrawals[0].customerFullName.startsWith("Customer "), true);
+  assert.equal(first.withdrawals[0].customerPhone.startsWith("080"), true);
+  assert.equal(first.withdrawals[0].beneficiary.accountNumberLast4, "0001");
+  const second = await store.listAllRequestsForAdmin({ limit: 2, cursor: first.nextCursor });
+  assert.equal(second.withdrawals.length, 1);
+  assert.equal(second.nextCursor, null);
+  assert.equal(new Set([...first.withdrawals, ...second.withdrawals].map((item) => item.id)).size, 3);
+});
+
+test("owner approval claim is atomic and records the approving operator", async () => {
+  const { store, beneficiary } = await setup();
+  const reserved = await store.reserve(reservation({
+    beneficiaryId: beneficiary.id,
+    ownerApprovalRequired: true,
+    riskTier: "high",
+    customerFullName: "Test Customer",
+    customerPhone: "08012345678",
+  }));
+  const claimed = await store.claimOwnerApproval({
+    requestId: reserved.request.id,
+    operatorUid: "configured-owner",
+  });
+  assert.equal(claimed.ownerApprovalStatus, "approved");
+  assert.equal(claimed.ownerApprovedBy, "configured-owner");
+  await assert.rejects(
+    store.claimOwnerApproval({ requestId: reserved.request.id, operatorUid: "configured-owner" }),
+    { code: "WITHDRAWAL_OWNER_APPROVAL_IN_PROGRESS" },
+  );
+  await store.completeOwnerApproval({
+    requestId: reserved.request.id,
+    operatorUid: "configured-owner",
+  });
+  const final = await store.getRequestForAdmin(reserved.request.id);
+  assert.equal(final.ownerApprovalStatus, "approved");
+  assert.equal(final.ownerApprovalProcessingAt, null);
+  assert.equal(final.ownerApprovedBy, "configured-owner");
 });
