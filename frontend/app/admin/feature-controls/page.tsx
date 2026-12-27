@@ -43,6 +43,12 @@ export default function AdminFeatureControlsPage() {
   const [savedWithdrawalFeeInput, setSavedWithdrawalFeeInput] = useState("0.00");
   const [withdrawalMinimumInput, setWithdrawalMinimumInput] = useState("1000.00");
   const [savedWithdrawalMinimumInput, setSavedWithdrawalMinimumInput] = useState("1000.00");
+  const [withdrawalMonitorInput, setWithdrawalMonitorInput] = useState("100000.00");
+  const [savedWithdrawalMonitorInput, setSavedWithdrawalMonitorInput] = useState("100000.00");
+  const [withdrawalOwnerApprovalInput, setWithdrawalOwnerApprovalInput] = useState("500000.00");
+  const [savedWithdrawalOwnerApprovalInput, setSavedWithdrawalOwnerApprovalInput] = useState("500000.00");
+  const [withdrawalCriticalInput, setWithdrawalCriticalInput] = useState("1000000.00");
+  const [savedWithdrawalCriticalInput, setSavedWithdrawalCriticalInput] = useState("1000000.00");
   const [savingWithdrawal, setSavingWithdrawal] = useState(false);
   const [withdrawalNotice, setWithdrawalNotice] = useState("");
   const [withdrawalError, setWithdrawalError] = useState("");
@@ -72,6 +78,18 @@ export default function AdminFeatureControlsPage() {
       const minimumInput = (minimumMinor / 100).toFixed(2);
       setWithdrawalMinimumInput(minimumInput);
       setSavedWithdrawalMinimumInput(minimumInput);
+      const monitorMinor = Number.isSafeInteger(data.withdrawalMonitorThresholdMinor) && data.withdrawalMonitorThresholdMinor > 0
+        ? data.withdrawalMonitorThresholdMinor : 10_000_000;
+      const ownerApprovalMinor = Number.isSafeInteger(data.withdrawalOwnerApprovalThresholdMinor) && data.withdrawalOwnerApprovalThresholdMinor > 0
+        ? data.withdrawalOwnerApprovalThresholdMinor : 50_000_000;
+      const criticalMinor = Number.isSafeInteger(data.withdrawalCriticalThresholdMinor) && data.withdrawalCriticalThresholdMinor > 0
+        ? data.withdrawalCriticalThresholdMinor : 100_000_000;
+      setWithdrawalMonitorInput((monitorMinor / 100).toFixed(2));
+      setSavedWithdrawalMonitorInput((monitorMinor / 100).toFixed(2));
+      setWithdrawalOwnerApprovalInput((ownerApprovalMinor / 100).toFixed(2));
+      setSavedWithdrawalOwnerApprovalInput((ownerApprovalMinor / 100).toFixed(2));
+      setWithdrawalCriticalInput((criticalMinor / 100).toFixed(2));
+      setSavedWithdrawalCriticalInput((criticalMinor / 100).toFixed(2));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load platform settings.");
     }
@@ -138,6 +156,9 @@ export default function AdminFeatureControlsPage() {
     if (!user) return;
     const feeMinor = parseNairaAmount(withdrawalFeeInput);
     const minimumMinor = parseNairaAmount(withdrawalMinimumInput);
+    const monitorMinor = parseNairaAmount(withdrawalMonitorInput);
+    const ownerApprovalMinor = parseNairaAmount(withdrawalOwnerApprovalInput);
+    const criticalMinor = parseNairaAmount(withdrawalCriticalInput);
     if (feeMinor === null) {
       setWithdrawalError("Enter a valid fee amount with up to two decimal places.");
       return;
@@ -148,6 +169,11 @@ export default function AdminFeatureControlsPage() {
     }
     if (minimumMinor <= feeMinor) {
       setWithdrawalError("The minimum withdrawal must be greater than the withdrawal fee.");
+      return;
+    }
+    if (monitorMinor === null || ownerApprovalMinor === null || criticalMinor === null
+      || monitorMinor <= 0 || ownerApprovalMinor < monitorMinor || criticalMinor < ownerApprovalMinor) {
+      setWithdrawalError("Set valid risk thresholds in increasing order: monitoring, owner approval, then critical.");
       return;
     }
 
@@ -163,6 +189,9 @@ export default function AdminFeatureControlsPage() {
           withdrawalEnabled,
           withdrawalFeeMinor: feeMinor,
           withdrawalMinimumMinor: minimumMinor,
+          withdrawalMonitorThresholdMinor: monitorMinor,
+          withdrawalOwnerApprovalThresholdMinor: ownerApprovalMinor,
+          withdrawalCriticalThresholdMinor: criticalMinor,
         }),
       });
       const data = await response.json();
@@ -180,7 +209,16 @@ export default function AdminFeatureControlsPage() {
       const savedMinimumInput = (savedMinimumMinor / 100).toFixed(2);
       setWithdrawalMinimumInput(savedMinimumInput);
       setSavedWithdrawalMinimumInput(savedMinimumInput);
-      setWithdrawalNotice(`Withdrawal settings saved. Fee: ${formatNaira(savedFeeMinor)} · Minimum: ${formatNaira(savedMinimumMinor)}.`);
+      const savedMonitor = Number.isSafeInteger(data.withdrawalMonitorThresholdMinor) ? data.withdrawalMonitorThresholdMinor : monitorMinor;
+      const savedOwnerApproval = Number.isSafeInteger(data.withdrawalOwnerApprovalThresholdMinor) ? data.withdrawalOwnerApprovalThresholdMinor : ownerApprovalMinor;
+      const savedCritical = Number.isSafeInteger(data.withdrawalCriticalThresholdMinor) ? data.withdrawalCriticalThresholdMinor : criticalMinor;
+      setWithdrawalMonitorInput((savedMonitor / 100).toFixed(2));
+      setSavedWithdrawalMonitorInput((savedMonitor / 100).toFixed(2));
+      setWithdrawalOwnerApprovalInput((savedOwnerApproval / 100).toFixed(2));
+      setSavedWithdrawalOwnerApprovalInput((savedOwnerApproval / 100).toFixed(2));
+      setWithdrawalCriticalInput((savedCritical / 100).toFixed(2));
+      setSavedWithdrawalCriticalInput((savedCritical / 100).toFixed(2));
+      setWithdrawalNotice(`Withdrawal settings saved. Fee: ${formatNaira(savedFeeMinor)} · Minimum: ${formatNaira(savedMinimumMinor)} · Owner approval from ${formatNaira(savedOwnerApproval)}.`);
     } catch (err) {
       setWithdrawalError(err instanceof Error ? err.message : "Could not save withdrawal settings.");
     } finally {
@@ -194,7 +232,10 @@ export default function AdminFeatureControlsPage() {
   const dirty = walletComingSoon !== savedWalletComingSoon;
   const withdrawalDirty = withdrawalEnabled !== savedWithdrawalEnabled
     || withdrawalFeeInput !== savedWithdrawalFeeInput
-    || withdrawalMinimumInput !== savedWithdrawalMinimumInput;
+    || withdrawalMinimumInput !== savedWithdrawalMinimumInput
+    || withdrawalMonitorInput !== savedWithdrawalMonitorInput
+    || withdrawalOwnerApprovalInput !== savedWithdrawalOwnerApprovalInput
+    || withdrawalCriticalInput !== savedWithdrawalCriticalInput;
 
   return (
     <main className="kp-admin-page">
@@ -303,6 +344,33 @@ export default function AdminFeatureControlsPage() {
             <small style={{ color: "var(--muted,#69718a)", fontSize: 11 }}>The minimum total amount a customer must enter, including the fee.</small>
           </label>
 
+          <div style={{ marginTop: 22, paddingTop: 18, borderTop: "1px solid var(--line,#e8ebf3)" }}>
+            <h3 style={{ fontSize: 14, margin: 0 }}>High-value withdrawal policy</h3>
+            <p style={{ margin: "6px 0 16px", color: "var(--muted,#69718a)", fontSize: 12, lineHeight: 1.6 }}>
+              Amounts are based on the customer's total requested withdrawal. High-value requests remain reserved until the owner approves them.
+            </p>
+            {([
+              ["Monitoring threshold (NGN)", withdrawalMonitorInput, setWithdrawalMonitorInput, "Flag requests for monitoring."],
+              ["Owner approval threshold (NGN)", withdrawalOwnerApprovalInput, setWithdrawalOwnerApprovalInput, "Require owner re-authentication before Paystack initiation."],
+              ["Critical review threshold (NGN)", withdrawalCriticalInput, setWithdrawalCriticalInput, "Also require typing the exact withdrawal reference."],
+            ] as const).map(([label, value, setter, help]) => (
+              <label key={label} style={{ display: "grid", gap: 7, maxWidth: 360, marginTop: 14 }}>
+                <span style={{ fontSize: 13, fontWeight: 800, color: "var(--text,#172033)" }}>{label}</span>
+                <input
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  inputMode="decimal"
+                  value={value}
+                  onChange={(event) => { setter(event.target.value); setWithdrawalNotice(""); }}
+                  aria-label={label}
+                  style={{ width: "100%", minHeight: 44, padding: "10px 12px", border: "1px solid var(--line,#e5e9f2)", borderRadius: 11, background: "var(--panel,#fff)", color: "var(--text,#172033)", font: "inherit", fontWeight: 700 }}
+                />
+                <small style={{ color: "var(--muted,#69718a)", fontSize: 11 }}>{help}</small>
+              </label>
+            ))}
+          </div>
+
           {withdrawalError && <p className="kp-admin-notice" role="alert">{withdrawalError}</p>}
           {withdrawalNotice && <p className="kp-admin-notice" role="status">{withdrawalNotice}</p>}
 
@@ -318,6 +386,9 @@ export default function AdminFeatureControlsPage() {
                 setWithdrawalEnabled(savedWithdrawalEnabled);
                 setWithdrawalFeeInput(savedWithdrawalFeeInput);
                 setWithdrawalMinimumInput(savedWithdrawalMinimumInput);
+                setWithdrawalMonitorInput(savedWithdrawalMonitorInput);
+                setWithdrawalOwnerApprovalInput(savedWithdrawalOwnerApprovalInput);
+                setWithdrawalCriticalInput(savedWithdrawalCriticalInput);
                 setWithdrawalError("");
                 setWithdrawalNotice("");
               }}
