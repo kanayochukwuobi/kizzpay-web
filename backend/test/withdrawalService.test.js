@@ -15,6 +15,7 @@ function makeHarness({
   reserveCreated = true,
   recipientCode = "RCP_test12345",
   providerDomain = "test",
+  customerProfile = { fullName: "Test Customer", phone: "08012345678" },
   verifiedAmountMinor,
   verifiedRecipientCode,
 } = {}) {
@@ -245,10 +246,7 @@ function makeHarness({
   const service = createWithdrawalService({
     provider,
     withdrawalStore,
-    getCustomerProfile: async () => ({
-      fullName: "Test Customer",
-      phone: "08012345678",
-    }),
+    getCustomerProfile: async () => customerProfile,
     getFeatureSnapshot: async () => ({
       exists: true,
       data: () => ({
@@ -523,6 +521,25 @@ test("automatic approval accepts an exact reserved withdrawal reference, amount 
   assert.equal(calls.some((call) => call.method === "getRequestByReference" && call.reference === reference), true);
 });
 
+test("automatic transfer approval rejects high-value requests until owner approval is recorded", async () => {
+  const { service, request } = makeHarness();
+  request.ownerApprovalRequired = true;
+  request.ownerApprovalStatus = "pending_owner";
+  assert.equal(await service.validatePaystackTransferApproval({
+    reference,
+    amountMinor: request.transferAmountMinor,
+    recipientCode: request.recipientCode,
+    source: "balance",
+  }), false);
+  request.ownerApprovalStatus = "approved";
+  assert.equal(await service.validatePaystackTransferApproval({
+    reference,
+    amountMinor: request.transferAmountMinor,
+    recipientCode: request.recipientCode,
+    source: "balance",
+  }), true);
+});
+
 test("automatic approval rejects an altered amount, recipient, or unresolved request state", async () => {
   const { service, request } = makeHarness();
   assert.equal(await service.validatePaystackTransferApproval({
@@ -619,4 +636,20 @@ test("withdrawal register service forwards a bounded page request", async () => 
   const page = await service.listAdminWithdrawals({ limit: 25, cursor: requestId });
   assert.equal(page.withdrawals.length, 1);
   assert.equal(calls.find((call) => call.method === "listAllRequestsForAdmin").input.cursor, requestId);
+});
+
+
+test("withdrawal requires a valid full name and Nigerian phone in the saved customer profile", async () => {
+  const { service, calls } = makeHarness({ customerProfile: { fullName: "", phone: "123" } });
+  await assert.rejects(
+    () => service.createRequest({
+      ownerUid: "customer-a",
+      amount: "2000.00",
+      beneficiaryId,
+      idempotencyKey,
+    }),
+    { code: "WITHDRAWAL_PROFILE_INCOMPLETE" },
+  );
+  assert.equal(calls.some((call) => call.method === "reserve"), false);
+  assert.equal(calls.some((call) => call.method === "initiateTransfer"), false);
 });
