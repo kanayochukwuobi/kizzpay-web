@@ -65,7 +65,7 @@ function fakeDb(documents) {
   };
 }
 
-function fakeSummaryDb(ownerUid, { migrationStatus = "complete", ledgerRecords = [] } = {}) {
+function fakeSummaryDb(ownerUid, { migrationStatus = "complete", ledgerRecords = [], reservedMinor = 0 } = {}) {
   const docs = new Map();
   const migrationId = buildWalletBalanceMigrationDocumentId(ownerUid);
   if (migrationStatus) {
@@ -84,6 +84,7 @@ function fakeSummaryDb(ownerUid, { migrationStatus = "complete", ledgerRecords =
     ]) {
       docs.set(`walletAccounts/${buildWalletBalanceDocumentId(ownerUid, walletType, currency)}`, {
         ownerUid, walletType, currency, balanceMinor,
+        reservedMinor: walletType === "spend" && currency === "NGN" ? reservedMinor : 0,
       });
     }
   }
@@ -136,6 +137,19 @@ test("reads four migrated wallet balances from summary documents", async () => {
   const balances = await store.getOwnerWalletBalances("customer-a");
   assert.deepEqual(balances, [
     { walletType: "spend", currency: "NGN", balanceMinor: 12000 },
+    { walletType: "savings", currency: "NGN", balanceMinor: 0 },
+    { walletType: "savings", currency: "USD", balanceMinor: 2500 },
+    { walletType: "savings", currency: "GBP", balanceMinor: 0 },
+  ]);
+});
+
+test("returns spend wallet balance net of active withdrawal reservations", async () => {
+  const store = createFirestoreWalletReadStore({
+    db: fakeSummaryDb("customer-with-reservation", { reservedMinor: 4000 }),
+  });
+  const balances = await store.getOwnerWalletBalances("customer-with-reservation");
+  assert.deepEqual(balances, [
+    { walletType: "spend", currency: "NGN", balanceMinor: 8000 },
     { walletType: "savings", currency: "NGN", balanceMinor: 0 },
     { walletType: "savings", currency: "USD", balanceMinor: 2500 },
     { walletType: "savings", currency: "GBP", balanceMinor: 0 },
