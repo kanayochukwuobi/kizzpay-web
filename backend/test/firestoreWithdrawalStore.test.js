@@ -379,7 +379,8 @@ test("exposes provider verification mismatch details to admin only", async () =>
 
   const adminPage = await store.listAllRequestsForAdmin({ limit: 10 });
   const adminRow = adminPage.withdrawals.find((item) => item.id === reserved.request.id);
-  const customerView = await store.getRequest("customer-a", reserved.request.id);
+  const customerRows = await store.listRequests("customer-a");
+  const customerView = customerRows.find((item) => item.id === reserved.request.id);
 
   assert.equal(adminRow.providerStatus, "success");
   assert.equal(adminRow.providerVerificationReason, "amount_mismatch");
