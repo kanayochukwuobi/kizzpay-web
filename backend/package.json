@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "node --watch src/server.js",
     "start": "node src/server.js",
-    "test": "node --test",
+    "test": "node scripts/runUnitTests.js",
     "test:firestore-emulator": "node --test test/firestore-emulator.integration.test.js",
     "wallet:backfill-balances": "node scripts/backfillWalletBalances.js",
     "catalogue:normalize": "node scripts/normalizeCatalogueFields.js",
