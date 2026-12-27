@@ -193,8 +193,8 @@ export function createPaystackTestProvider({ secretKey, callbackUrl, fetchImpl =
       const status = typeof data.status === "string" ? data.status.toLowerCase() : "unknown";
       const recipient = data.recipient && typeof data.recipient === "object" ? data.recipient : null;
       const recipientMismatch = expectedRecipientCode
-        && typeof recipient?.recipient_code === "string"
-        && recipient.recipient_code !== expectedRecipientCode;
+        && (typeof recipient?.recipient_code !== "string"
+          || recipient.recipient_code !== expectedRecipientCode);
       const reason = data.domain !== "test" ? "wrong_provider_environment"
         : data.reference !== reference ? "reference_mismatch"
           : data.amount !== expectedAmountMinor ? "amount_mismatch"
@@ -215,6 +215,9 @@ export function createPaystackTestProvider({ secretKey, callbackUrl, fetchImpl =
         currency: typeof data.currency === "string" ? data.currency : null,
         transferCode: typeof data.transfer_code === "string"
           && /^TRF_[A-Za-z0-9_-]{4,100}$/.test(data.transfer_code) ? data.transfer_code : null,
+        recipientCode: typeof recipient?.recipient_code === "string"
+          && /^RCP_[A-Za-z0-9_-]{4,100}$/.test(recipient.recipient_code)
+          ? recipient.recipient_code : null,
         domain: typeof data.domain === "string" ? data.domain : null,
       });
     },
