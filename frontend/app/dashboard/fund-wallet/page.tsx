@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, CheckCircle2, Clock3, LockKeyhole, ShieldCheck, Wallet, Zap } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import { useKizzPayTheme } from "@/lib/useKizzPayTheme";
-import { getFundingAttemptDisposition, getFundingVerificationFailure } from "@/lib/fundingAttemptState.mjs";
+import { getFundingAttemptDisposition, getFundingVerificationFailure, getFundingCheckoutDeadline } from "@/lib/fundingAttemptState.mjs";
 
 function fundingIdempotencyStorageKey(uid: string) {
   return "kizzpay:funding-init:" + uid;
@@ -91,10 +91,29 @@ const { user, loading } = useAuth();
   const fundingIdempotencyFallback = useRef<{ uid: string; amount: string; key: string } | null>(null);
   const checkoutActiveRef = useRef(false);
   const verifyController = useRef<AbortController | null>(null);
+  const checkoutTimerRef = useRef<number | null>(null);
+  const checkoutDeadlineRef = useRef<number | null>(null);
+  const checkoutTransactionIdRef = useRef<string | number | null>(null);
+  const checkoutAbandonmentRef = useRef<string | null>(null);
+  const paystackPopupRef = useRef<{ cancelTransaction: (id: string | number) => void } | null>(null);
   const [promotion, setPromotion] = useState<{ label: string; title: string; description: string; action: string; linkUrl: string } | null>(null);
   const [recentFundingAttempts, setRecentFundingAttempts] = useState<FundingAttemptSummary[]>([]);
+  const [interruptedCheckoutReference, setInterruptedCheckoutReference] = useState("");
+
+  function clearCheckoutTimer() {
+    if (checkoutTimerRef.current !== null && typeof window !== "undefined") {
+      window.clearTimeout(checkoutTimerRef.current);
+    }
+    checkoutTimerRef.current = null;
+    checkoutDeadlineRef.current = null;
+    checkoutTransactionIdRef.current = null;
+  }
 
   useEffect(() => { if (!loading && !user) router.replace("/login"); }, [loading, user, router]);
+
+  useEffect(() => () => {
+    clearCheckoutTimer();
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -146,12 +165,14 @@ const { user, loading } = useAuth();
   }, [refreshRecentFundingAttempts]);
 
   useEffect(() => {
+    if (!user) return;
     try {
       const params = new URLSearchParams(window.location.search);
       const callbackReference = params.get("reference") || params.get("trxref");
       const callbackCancelled = params.get("cancelled") === "1";
       const saved = sessionStorage.getItem("kizzpay_pending_funding_reference");
       const savedAmount = sessionStorage.getItem("kizzpay_pending_funding_amount");
+      const savedCheckoutDeadline = sessionStorage.getItem("kizzpay_funding_checkout_deadline");
       const requestedAmount = params.get("amount");
       const amountToRestore = requestedAmount && /^\d+(?:\.\d{1,2})?$/.test(requestedAmount)
         ? requestedAmount : savedAmount;
@@ -161,6 +182,13 @@ const { user, loading } = useAuth();
       const savedClosedReference = sessionStorage.getItem("kizzpay_funding_checkout_closed_reference");
       const checkoutWasLeft = !!candidate && savedClosedReference === candidate;
       const returnedFromCheckout = callbackCancelled || checkoutWasLeft || !!callbackReference;
+      if (candidate && /^kizzpay_[a-f0-9]{32}$/.test(candidate)
+        && savedCheckoutDeadline && !callbackReference) {
+        // A page reload closes the Paystack popup. Do not restore a dead popup
+        // as the active funding form; record its checkout window as abandoned.
+        setInterruptedCheckoutReference(candidate);
+        return;
+      }
       if (candidate && /^kizzpay_[a-f0-9]{32}$/.test(candidate)) {
         setReference(candidate);
         // A browser close/back action is not proof of provider cancellation.
@@ -177,9 +205,10 @@ const { user, loading } = useAuth();
         }
       }
     } catch {}
-  }, []);
+  }, [user]);
 
   const releaseAbandonedFundingAttempt = useCallback((targetReference: string, forceCurrent = false) => {
+    clearCheckoutTimer();
     const isCurrentReference = forceCurrent || reference === targetReference;
     if (isCurrentReference) {
       try {
@@ -190,6 +219,7 @@ const { user, loading } = useAuth();
         if (sessionStorage.getItem("kizzpay_funding_checkout_closed_reference") === targetReference) {
           sessionStorage.removeItem("kizzpay_funding_checkout_closed_reference");
         }
+        sessionStorage.removeItem("kizzpay_funding_checkout_deadline");
       } catch {}
       if (user) clearFundingIdempotencyKey(user.uid, fundingIdempotencyFallback);
       setReference("");
@@ -353,7 +383,7 @@ const { user, loading } = useAuth();
       } else {
         // If an older attempt is checked and is still pending, restore it as the
         // active reference so a second checkout cannot be started over it.
-        if (result.status === "pending" && reference !== targetReference) {
+        if (result.status === "pending" && reference !== targetReference && result.checkoutAbandoned !== true) {
           setReference(targetReference);
           setCheckoutClosed(false);
           setCheckoutActive(false);
@@ -384,7 +414,9 @@ const { user, loading } = useAuth();
         setPaymentHeading(result.status === "credited" ? "Payment credited" : "Payment awaiting confirmation");
         setMayStartNewPayment(false);
         const reasonMessage = reasons[reason] || "Paystack has not yet returned a complete, matching confirmation.";
-        setMessage(reasonMessage + " Your wallet has not been credited. The verification details below show what KizzPay received. You can check again manually.");
+        setMessage(result.checkoutAbandoned === true
+          ? "Paystack still reports this older checkout as pending. The funding form remains available; this reference is retained separately in Recent Funding Attempts for any later confirmation."
+          : reasonMessage + " Your wallet has not been credited. The verification details below show what KizzPay received. You can check again manually.");
       }
     } catch (error) {
       // A timeout is different from an intentional abort during navigation.
@@ -409,6 +441,70 @@ const { user, loading } = useAuth();
       void refreshRecentFundingAttempts();
     }
   }, [user, reference, releaseAbandonedFundingAttempt, refreshRecentFundingAttempts]);
+
+  const recordCheckoutAbandonment = useCallback(async (
+    targetReference: string,
+    reason: "timeout" | "cancelled" | "interrupted" | "error",
+  ) => {
+    if (checkoutAbandonmentRef.current === targetReference) return;
+    checkoutAbandonmentRef.current = targetReference;
+    clearCheckoutTimer();
+    try {
+      if (sessionStorage.getItem("kizzpay_pending_funding_reference") === targetReference) {
+        sessionStorage.removeItem("kizzpay_pending_funding_reference");
+        sessionStorage.removeItem("kizzpay_pending_funding_amount");
+      }
+      if (sessionStorage.getItem("kizzpay_funding_checkout_closed_reference") === targetReference) {
+        sessionStorage.removeItem("kizzpay_funding_checkout_closed_reference");
+      }
+      sessionStorage.removeItem("kizzpay_funding_checkout_deadline");
+    } catch {}
+    if (user) clearFundingIdempotencyKey(user.uid, fundingIdempotencyFallback);
+    setReference((current) => current === targetReference ? "" : current);
+    setCheckoutActive(false);
+    setCheckoutClosed(false);
+    setMayStartNewPayment(false);
+    setPaymentHeading("Checkout session ended");
+    setVerificationDetails(null);
+    setSuccessDetails(null);
+    setStatus("warning");
+    const reasonMessage = reason === "timeout"
+      ? "Your five-minute checkout window has ended. You can start a new funding attempt. The previous reference remains available in Recent Funding Attempts for later reconciliation."
+      : reason === "cancelled"
+        ? "You closed the Paystack checkout. You can start a new funding attempt; the previous reference remains available for reconciliation."
+        : reason === "interrupted"
+          ? "The previous checkout was interrupted when this page was reloaded. You can start a new funding attempt; the old reference is retained for reconciliation."
+          : "Paystack checkout could not continue. You can start a new funding attempt; the previous reference remains available for reconciliation.";
+    setMessage(reasonMessage);
+
+    try {
+      if (!user) throw new Error("Authentication is unavailable.");
+      const token = await user.getIdToken();
+      const api = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+      const response = await fetch(api + "/api/wallet-funding/abandon", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+        body: JSON.stringify({ reference: targetReference }),
+        cache: "no-store",
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Checkout expiry could not be recorded.");
+      if (result.status === "credited" && result.credited === true) {
+        void verifyPayment(false, targetReference);
+        return;
+      }
+    } catch {
+      setMessage(reasonMessage + " KizzPay could not save the expiry marker just now, but it has not deleted the original payment record.");
+    } finally {
+      void refreshRecentFundingAttempts();
+    }
+  }, [user, verifyPayment, refreshRecentFundingAttempts]);
+
+  useEffect(() => {
+    if (!interruptedCheckoutReference || !user) return;
+    void recordCheckoutAbandonment(interruptedCheckoutReference, "interrupted");
+    setInterruptedCheckoutReference("");
+  }, [interruptedCheckoutReference, user, recordCheckoutAbandonment]);
 
   useEffect(() => {
     if (!reference || checkoutClosed || checkoutActive) return;
@@ -515,6 +611,9 @@ const { user, loading } = useAuth();
       setStatus("error"); setMessage("Secure checkout is still loading. Please try again in a moment."); return;
     }
     initializeLock.current = true;
+    clearCheckoutTimer();
+    checkoutAbandonmentRef.current = null;
+    checkoutTransactionIdRef.current = null;
     setSuccessDetails(null);
     setVerificationDetails(null);
     setMayStartNewPayment(false);
@@ -573,28 +672,60 @@ const { user, loading } = useAuth();
       }
       if (typeof result.accessCode !== "string" || !result.accessCode.trim()) throw new Error("A secure checkout session could not be created.");
 
-      // Paystack Popup can render too narrowly in phone-sized viewports.
-      // Use Paystack's hosted checkout page on mobile so it gets the full screen.
-      const isPhoneViewport = window.matchMedia("(max-width: 600px)").matches;
-      if (isPhoneViewport) {
-        if (typeof result.authorizationUrl !== "string" || !/^https:\/\/checkout\.paystack\.com\//.test(result.authorizationUrl)) {
-          throw new Error("A valid secure checkout link could not be created.");
-        }
-        setCheckoutActive(false);
-        setStatus("info");
-        setMessage("Opening secure checkout...");
-        window.location.assign(result.authorizationUrl);
-        return;
-      }
-
-      const PaystackConstructor = (window as Window & { PaystackPop?: new () => { resumeTransaction: (accessCode: string, callbacks?: { onSuccess?: (transaction: { reference?: string }) => void; onCancel?: () => void; onError?: (error: { message?: string }) => void }) => void } }).PaystackPop;
+      // Keep KizzPay in control of checkout on every viewport.
+      // Redirecting away would unload the timer, so use InlineJS Popup plus its
+      // cancelTransaction lifecycle on desktop and mobile.
+      type PaystackCheckoutInstance = {
+        resumeTransaction: (
+          accessCode: string,
+          callbacks?: {
+            onLoad?: (transaction: { id: string | number }) => void;
+            onSuccess?: (transaction: { reference?: string }) => void;
+            onCancel?: () => void;
+            onError?: (error: { message?: string }) => void;
+          },
+        ) => void;
+        cancelTransaction: (id: string | number) => void;
+      };
+      const PaystackConstructor = (window as Window & { PaystackPop?: new () => PaystackCheckoutInstance }).PaystackPop;
       if (!PaystackConstructor) throw new Error("Secure checkout could not be opened. Please refresh and try again.");
       const popup = new PaystackConstructor();
-      setMessage("KizzPay secure checkout is opening. Complete payment in the secure payment window.");
+      paystackPopupRef.current = popup;
+      setMessage("Paystack checkout is opening. Once it loads, you have up to five minutes to complete or cancel this checkout.");
       setCheckoutActive(true);
       popup.resumeTransaction(result.accessCode.trim(), {
+        onLoad: (transaction) => {
+          if (!transaction || (typeof transaction.id !== "string" && typeof transaction.id !== "number")) {
+            setStatus("warning");
+            setMessage("Paystack checkout loaded, but its session identifier was unavailable. Close checkout and check the saved reference before retrying.");
+            return;
+          }
+          checkoutTransactionIdRef.current = transaction.id;
+          const deadline = getFundingCheckoutDeadline(Date.now());
+          if (deadline === null) return;
+          checkoutDeadlineRef.current = deadline;
+          try {
+            sessionStorage.setItem("kizzpay_funding_checkout_deadline", String(deadline));
+          } catch {}
+          if (checkoutTimerRef.current !== null) window.clearTimeout(checkoutTimerRef.current);
+          checkoutTimerRef.current = window.setTimeout(() => {
+            if (checkoutAbandonmentRef.current === result.reference) return;
+            try {
+              popup.cancelTransaction(transaction.id);
+            } catch {
+              // The app-side expiry is still recorded if the provider popup cannot be closed.
+            }
+            void recordCheckoutAbandonment(result.reference, "timeout");
+          }, Math.max(0, deadline - Date.now()));
+        },
         onSuccess: () => {
-          try { sessionStorage.removeItem("kizzpay_funding_checkout_closed_reference"); } catch {}
+          clearCheckoutTimer();
+          paystackPopupRef.current = null;
+          try {
+            sessionStorage.removeItem("kizzpay_funding_checkout_closed_reference");
+            sessionStorage.removeItem("kizzpay_funding_checkout_deadline");
+          } catch {}
+          checkoutAbandonmentRef.current = null;
           setCheckoutActive(false);
           setCheckoutClosed(false);
           setStatus("info");
@@ -602,17 +733,18 @@ const { user, loading } = useAuth();
           void verifyPayment(false, result.reference);
         },
         onCancel: () => {
-          try { sessionStorage.setItem("kizzpay_funding_checkout_closed_reference", result.reference); } catch {}
-          setCheckoutActive(false);
-          setCheckoutClosed(true);
-          setStatus("warning");
-          setMessage("Checkout was closed. This does not establish the final payment status; check the reference before starting another funding request.");
+          if (checkoutAbandonmentRef.current === result.reference) return;
+          clearCheckoutTimer();
+          paystackPopupRef.current = null;
+          void recordCheckoutAbandonment(result.reference, "cancelled");
         },
-        onError: () => {
-          setCheckoutActive(false);
-          setCheckoutClosed(true);
+        onError: (error) => {
+          if (checkoutAbandonmentRef.current === result.reference) return;
+          clearCheckoutTimer();
+          paystackPopupRef.current = null;
           setStatus("error");
-          setMessage("Secure checkout could not continue. Your funding request is saved; check its status before starting another payment.");
+          setMessage(error?.message || "Secure checkout could not continue. Closing this checkout session...");
+          void recordCheckoutAbandonment(result.reference, "error");
         }
       });
     } catch (error) {
@@ -684,6 +816,7 @@ const { user, loading } = useAuth();
               </div>
               <div className="kp-fund-checkout-summary"><span>You'll be adding</span><b>₦{Number(amount.replaceAll(",", "") || 0).toLocaleString("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b></div>
               <button type="button" onClick={startCheckout} disabled={busy || !paystackReady} className="kp-fund-submit">{busy ? "Preparing secure checkout..." : !paystackReady ? "Loading secure checkout..." : "Continue to payment"} <ArrowRight size={17}/></button>
+              <p className="kp-fund-field-hint">For security, each Paystack checkout session stays open for up to five minutes. If a transfer is confirmed later, KizzPay can still reconcile its saved reference.</p>
             </> : <div className="kp-fund-result kp-fund-result-pending">
               <span className="kp-fund-result-icon"><Clock3 size={25}/></span>
               <h3>{paymentHeading}</h3>
