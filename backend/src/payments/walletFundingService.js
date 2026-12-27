@@ -232,6 +232,11 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
         return Object.freeze({ reference, status: "reversal_review", credited: false,
           verificationReason: "transaction_reversed", providerStatus: result.providerStatus || "reversed" });
       }
+      // A credited journal is final. After checking for refunds/reversals, return
+      // its saved result instead of asking the ledger to post the same entry again.
+      if (payment.status === "credited") {
+        return currentPaymentResult(reference, payment.ownerUid);
+      }
       const amountMatches = result.amountMatches === true
         || (result.amountMatches == null && result.amountMinor === payment.amountMinor);
       const identityMatches = result.reference === payment.reference

@@ -400,7 +400,7 @@ test("a processed refund on a previously credited payment is flagged for wallet 
   assert.equal(refunded.walletReconciliationRequired, true);
   assert.equal(payments.get(initialized.reference).status, "credited");
   assert.equal(payments.get(initialized.reference).refundSettlementRequired, true);
-  assert.equal(ledgerCalls.length, 2);
+  assert.equal(ledgerCalls.length, 1);
 });
 
 test("wallet funding prevents another customer from verifying the payment", async () => {
