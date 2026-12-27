@@ -210,14 +210,14 @@ app.use("/api", createServiceProductPaginationRouter({
   readCollectionPage: readCatalogueCollectionPage,
   getDb: () => getFirestore(getFirebaseAdminApp()),
   requireFirebaseAuth,
-  requireAdmin,
+  requireSuperAdmin,
   cursorSecret: process.env.CATALOGUE_CURSOR_SECRET,
 }));
 
 app.use("/api/admin/service-products", createServiceProductAdminRouter({
   getDb: () => getFirestore(getFirebaseAdminApp()),
   requireFirebaseAuth,
-  requireAdmin,
+  requireSuperAdmin,
 }));
 
 app.use("/api", createGamePaginationRouter({

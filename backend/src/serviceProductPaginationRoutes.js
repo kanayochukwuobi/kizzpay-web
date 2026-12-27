@@ -33,14 +33,14 @@ export function createServiceProductPaginationRouter({
   readCollectionPage,
   getDb,
   requireFirebaseAuth,
-  requireAdmin,
+  requireSuperAdmin,
   cursorSecret,
   pageSize = PAGE_SIZE,
   adminPageSize = ADMIN_PAGE_SIZE,
 }) {
   if (typeof readCollectionPage !== "function" || typeof getDb !== "function"
-    || !requireFirebaseAuth || !requireAdmin) {
-    throw new TypeError("Paginated service-product readers and administrator middleware are required.");
+    || !requireFirebaseAuth || !requireSuperAdmin) {
+    throw new TypeError("Paginated service-product readers and super-administrator middleware are required.");
   }
   if (![pageSize, adminPageSize].every((value) => Number.isInteger(value) && value >= 1 && value <= 100)) {
     throw new TypeError("Service-product page sizes must be between 1 and 100.");
@@ -111,7 +111,7 @@ export function createServiceProductPaginationRouter({
   }
 
   router.get("/service-products/page", (req, res) => readPage(req, res, { admin: false }));
-  router.get("/admin/service-products", requireFirebaseAuth, requireAdmin,
+  router.get("/admin/service-products", requireFirebaseAuth, requireSuperAdmin,
     (req, res) => readPage(req, res, { admin: true }));
   return router;
 }

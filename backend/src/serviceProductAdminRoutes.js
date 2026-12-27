@@ -31,12 +31,12 @@ function validateProduct(input) {
   };
 }
 
-export function createServiceProductAdminRouter({ getDb, requireFirebaseAuth, requireAdmin }) {
-  if (typeof getDb !== "function" || !requireFirebaseAuth || !requireAdmin) {
-    throw new TypeError("Firestore and administrator middleware are required.");
+export function createServiceProductAdminRouter({ getDb, requireFirebaseAuth, requireSuperAdmin }) {
+  if (typeof getDb !== "function" || !requireFirebaseAuth || !requireSuperAdmin) {
+    throw new TypeError("Firestore and super-administrator middleware are required.");
   }
   const router = express.Router();
-  router.use(requireFirebaseAuth, requireAdmin);
+  router.use(requireFirebaseAuth, requireSuperAdmin);
 
   async function save(req, res, isCreate) {
     try {
