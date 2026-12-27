@@ -107,14 +107,13 @@ export function createPaystackWebhookRouter({
       return res.status(400).json({ error: "Invalid webhook body." });
     }
 
-    if (!event || event.event !== "charge.success") {
-      return res.sendStatus(200);
-    }
-
-    const reference = event.data?.reference;
-    if (typeof reference !== "string" || !/^kizzpay_[a-f0-9]{32}$/.test(reference)) {
-      return res.sendStatus(200);
-    }
+    const eventType = event?.event;
+    const reference = event?.data?.reference;
+    const supportedCharge = eventType === "charge.success"
+      && typeof reference === "string" && /^kizzpay_[a-f0-9]{32}$/.test(reference);
+    const supportedTransfer = ["transfer.success", "transfer.failed", "transfer.reversed"].includes(eventType)
+      && typeof reference === "string" && /^kizzpay_wd_[a-f0-9]{32}$/.test(reference);
+    if (!supportedCharge && !supportedTransfer) return res.sendStatus(200);
 
     try {
       const queued = await eventStore.enqueue({
