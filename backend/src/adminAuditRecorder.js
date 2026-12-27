@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 
 const WINDOW_MS = 60_000;
 const MAX_WRITES_PER_WINDOW = 60;
-const SENSITIVE_FIELD = /password|token|secret|email|phone|nin|bvn|identity|account|card|payment|pin|credential|authorization/i;
+const SENSITIVE_FIELD = /password|token|secret|otp|email|phone|nin|bvn|identity|account|card|payment|pin|credential|authorization/i;
 const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 function actionFor(method) {
