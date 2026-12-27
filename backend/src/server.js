@@ -45,6 +45,7 @@ import { createPlatformFeatureRouter } from "./platformFeatureRoutes.js";
 import { createFirestoreWithdrawalStore } from "./payments/firestoreWithdrawalStore.js";
 import { createWithdrawalService } from "./payments/withdrawalService.js";
 import { createWithdrawalRouter } from "./payments/withdrawalRoutes.js";
+import { createPaystackTransferApprovalRouter } from "./payments/paystackTransferApprovalRoutes.js";
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -326,6 +327,11 @@ if (paymentProvider) {
   });
   app.use("/api/withdrawals", createWithdrawalRouter({
     requireFirebaseAuth,
+    withdrawalService,
+  }));
+  app.use("/api", createPaystackTransferApprovalRouter({
+    requireFirebaseAuth,
+    requireSuperAdmin,
     withdrawalService,
   }));
 
