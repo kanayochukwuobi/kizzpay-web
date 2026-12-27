@@ -374,6 +374,7 @@ if (paymentProvider) {
       eventStore: webhookEventStore,
       paymentStore,
       fundingService,
+      withdrawalService,
     });
     webhookWorker.start();
     app.use("/api/webhooks/paystack", createPaystackWebhookRouter({
