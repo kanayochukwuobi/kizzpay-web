@@ -208,9 +208,9 @@ const { user, loading } = useAuth();
   }, [user]);
 
   const releaseAbandonedFundingAttempt = useCallback((targetReference: string, forceCurrent = false) => {
-    clearCheckoutTimer();
     const isCurrentReference = forceCurrent || reference === targetReference;
     if (isCurrentReference) {
+      clearCheckoutTimer();
       try {
         if (sessionStorage.getItem("kizzpay_pending_funding_reference") === targetReference) {
           sessionStorage.removeItem("kizzpay_pending_funding_reference");
