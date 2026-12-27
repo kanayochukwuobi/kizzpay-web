@@ -44,6 +44,12 @@ before(async () => {
     await setDoc(doc(db, "privateServiceProductConfig/provider"), {
       providerSecret: "emulator-only-fixture",
     });
+    await setDoc(doc(db, "customerTransactionPins/customer-user"), {
+      pinSalt: "emulator-test-salt",
+      pinHash: "emulator-test-hash",
+      failedAttempts: 0,
+      lockedUntil: 0,
+    });
     await setDoc(doc(db, "walletAccounts/customer-user"), { balance: 5000 });
     await setDoc(doc(db, "walletLedger/entry-1"), { ownerUid: "customer-user" });
     await setDoc(doc(db, "walletPayments/payment-1"), {
@@ -128,6 +134,13 @@ test("wallet and migration records deny all client access, including admins", as
   const customerDb = testEnv.authenticatedContext("customer-user").firestore();
   const adminDb = testEnv.authenticatedContext("admin-user", { email_verified: true }).firestore();
   for (const db of [customerDb, adminDb]) {
+    await assertFails(getDoc(doc(db, "customerTransactionPins/customer-user")));
+    await assertFails(setDoc(doc(db, "customerTransactionPins/forged"), {
+      pinSalt: "forged", pinHash: "forged",
+    }));
+    await assertFails(updateDoc(doc(db, "customerTransactionPins/customer-user"), {
+      failedAttempts: 0,
+    }));
     await assertFails(getDoc(doc(db, "walletAccounts/customer-user")));
     await assertFails(setDoc(doc(db, "walletAccounts/forged"), { balance: 999999 }));
     await assertFails(getDoc(doc(db, "walletLedger/entry-1")));
