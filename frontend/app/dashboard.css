@@ -4460,3 +4460,10 @@ html[data-theme="dark"] .kp-app-loading__brand,body[data-theme="dark"] .kp-app-l
   .kp-withdraw-secondary-action{transition:none}
   .kp-withdraw-review-backdrop{backdrop-filter:none}
 }
+
+.kp-withdraw-history-check{
+  justify-self:end;min-height:28px;margin-top:3px;padding:0 8px;
+  border:1px solid var(--kp-border);border-radius:7px;background:var(--kp-surface-2);
+  color:var(--kp-accent);font:inherit;font-size:9px;font-weight:850;cursor:pointer;
+}
+.kp-withdraw-history-check:disabled{opacity:.55;cursor:not-allowed}
