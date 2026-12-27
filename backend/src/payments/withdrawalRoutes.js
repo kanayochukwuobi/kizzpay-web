@@ -41,6 +41,7 @@ function statusForError(error) {
     case "WALLET_INSUFFICIENT_FUNDS":
     case "WITHDRAWAL_BELOW_MINIMUM":
     case "WITHDRAWAL_AMOUNT_TOO_SMALL":
+    case "WITHDRAWAL_PROFILE_INCOMPLETE":
       return 400;
     case "IDEMPOTENCY_KEY_REUSED":
     case "IDEMPOTENCY_KEY_REQUIRED":
