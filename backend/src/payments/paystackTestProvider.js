@@ -1,5 +1,5 @@
 /**
- * Paystack Test Mode adapter for KizzPay wallet funding.
+ * Paystack Test Mode adapter for KizzPay wallet funding and withdrawal transfers.
  *
  * This adapter accepts Paystack Test Mode secret or restricted API keys only. It never logs credentials
  * or provider response bodies. Live payment processing is intentionally
@@ -149,7 +149,7 @@ export function createPaystackTestProvider({ secretKey, callbackUrl, fetchImpl =
       if (typeof reference !== "string" || !/^kizzpay_wd_[a-f0-9]{32}$/.test(reference)) {
         throw new TypeError("A valid KizzPay withdrawal reference is required.");
       }
-      if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0 || amountMinor > 2_000_000_000) {
+      if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0) {
         throw new TypeError("A positive NGN transfer amount is required.");
       }
       if (typeof recipientCode !== "string" || !/^RCP_[A-Za-z0-9_-]{4,100}$/.test(recipientCode)) {
