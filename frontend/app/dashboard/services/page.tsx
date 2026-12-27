@@ -45,20 +45,6 @@ export default function MoreServicesPage() {
   const touchStartX = useRef<number | null>(null);
 
   useEffect(() => {
-    const syncTheme = () => {
-      const saved = localStorage.getItem("kizzpay-dashboard-theme");
-      setTheme(saved === "dark" ? "dark" : "light");
-    };
-    syncTheme();
-    window.addEventListener("storage", syncTheme);
-    window.addEventListener("kizzpay-theme-change", syncTheme);
-    return () => {
-      window.removeEventListener("storage", syncTheme);
-      window.removeEventListener("kizzpay-theme-change", syncTheme);
-    };
-  }, []);
-
-  useEffect(() => {
     let cancelled = false;
     async function loadServices() {
       try {
