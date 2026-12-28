@@ -163,6 +163,7 @@
         attempt.checkoutLoadedAt = Date.now();
         activeReference = reference;
         deadline = attempt.checkoutLoadedAt + timeoutMs;
+        attempt.checkoutDeadline = deadline;
         form.hidden = true;
         checkout.hidden = false;
         history.pushState({ mockCheckout: true, reference }, "", "#mock-checkout");
