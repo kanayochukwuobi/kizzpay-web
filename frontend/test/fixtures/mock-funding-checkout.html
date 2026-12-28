@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KizzPay — Mock Fund Wallet Checkout</title>
+  <style>
+    :root { color-scheme: light; font-family: Inter, ui-sans-serif, system-ui, sans-serif; background:#f4f7fc; color:#17243a; }
+    * { box-sizing:border-box; }
+    body { margin:0; min-height:100vh; padding:32px 16px; }
+    main { width:min(100%,760px); margin:0 auto; }
+    header { display:flex; align-items:center; justify-content:space-between; margin-bottom:30px; }
+    .brand { color:#1559c7; font-weight:800; letter-spacing:.08em; }
+    .tag { border:1px solid #c8d7f0; color:#31598e; border-radius:999px; padding:6px 11px; font-size:12px; font-weight:700; }
+    .panel { background:#fff; border:1px solid #e0e7f2; border-radius:20px; padding:28px; box-shadow:0 12px 32px #17355f0d; }
+    h1 { margin:0 0 8px; font-size:clamp(25px,4vw,34px); }
+    .muted { color:#64748b; line-height:1.55; }
+    label { display:block; font-size:14px; font-weight:700; margin:24px 0 8px; }
+    input { width:100%; padding:14px 15px; border:1px solid #cbd5e1; border-radius:12px; font:inherit; font-size:18px; color:#17243a; }
+    button { border:0; border-radius:12px; padding:13px 17px; font:inherit; font-weight:700; cursor:pointer; }
+    button:focus-visible,input:focus-visible { outline:3px solid #8db8ff; outline-offset:2px; }
+    button:disabled { opacity:.5; cursor:not-allowed; }
+    .primary { width:100%; margin-top:16px; color:white; background:#1761d1; }
+    .secondary { color:#174a91; background:#eaf2ff; }
+    .danger { color:#9b2c2c; background:#fff0f0; }
+    .notice { margin-top:16px; padding:12px 14px; border-radius:12px; background:#edf4ff; color:#244d86; }
+    .notice[hidden], [hidden] { display:none !important; }
+    .checkout { border:1px solid #bed3f6; background:linear-gradient(145deg,#fff,#f2f7ff); }
+    .checkout-head { display:flex; justify-content:space-between; align-items:flex-start; gap:14px; }
+    .timer { font-variant-numeric:tabular-nums; font-size:24px; font-weight:800; color:#174f9e; white-space:nowrap; }
+    .mock-warning { margin:20px 0; border:1px dashed #d7a84b; background:#fff9e9; color:#795413; border-radius:12px; padding:13px; font-size:13px; line-height:1.5; }
+    .actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-top:18px; }
+    .success { color:#17603b; background:#e9f8ef; }
+    .attempts { margin-top:24px; }
+    .attempts h2 { font-size:17px; }
+    .attempt { display:flex; align-items:center; justify-content:space-between; gap:14px; padding:12px 0; border-top:1px solid #edf0f5; }
+    .attempt small { display:block; color:#64748b; margin-top:4px; }
+    .status { font-size:12px; text-transform:uppercase; letter-spacing:.05em; font-weight:800; }
+    .status.abandoned { color:#9b5a12; }
+    .status.credited { color:#187247; }
+    .attempt button { padding:8px 10px; font-size:12px; }
+    .counter { font-weight:800; color:#174f9e; }
+    @media(max-width:540px) { body{padding:20px 12px} .panel{padding:20px} .actions{grid-template-columns:1fr} .attempt{align-items:flex-start;flex-direction:column} }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div class="brand">KIZZPAY</div>
+      <span class="tag">MOCK CHECKOUT TEST</span>
+    </header>
+
+    <section class="panel" id="fund-form" data-testid="fund-form">
+      <h1>Fund Wallet</h1>
+      <p class="muted">Enter an amount to open a simulated checkout. This test page never contacts a payment service or changes a real wallet.</p>
+      <label for="amount">Amount (NGN)</label>
+      <input id="amount" data-testid="amount" type="number" min="100" step="0.01" value="1000">
+      <button id="continue" class="primary" data-testid="continue" type="button">Continue funding</button>
+      <div id="notice" class="notice" data-testid="notice" role="status" aria-live="polite" hidden></div>
+    </section>
+
+    <section class="panel checkout" id="checkout" data-testid="checkout" hidden>
+      <div class="checkout-head">
+        <div>
+          <h1>Secure checkout</h1>
+          <p class="muted">Simulated payment options</p>
+        </div>
+        <div>
+          <div class="muted" style="font-size:11px;text-align:right">TIME REMAINING</div>
+          <div class="timer" data-testid="countdown" aria-live="off">05:00</div>
+        </div>
+      </div>
+      <div class="mock-warning">Simulation only. No bank, card, transfer, provider checkout, or real transaction is available in this test.</div>
+      <p class="muted">This checkout session has a five-minute maximum lifetime. Leaving or cancelling it returns you to Fund Wallet.</p>
+      <div class="actions">
+        <button class="danger" id="cancel" data-testid="cancel" type="button">Cancel checkout</button>
+        <button class="secondary" id="leave" data-testid="leave" type="button">Leave checkout</button>
+        <button class="secondary" id="browser-back" data-testid="browser-back" type="button">Browser Back</button>
+        <button class="success" id="complete" data-testid="complete" type="button">Simulate successful result</button>
+      </div>
+    </section>
+
+    <section class="attempts" aria-labelledby="attempts-title">
+      <h2 id="attempts-title">Recent mock attempts</h2>
+      <div id="attempt-list" data-testid="attempt-list">
+        <p class="muted">No mock attempts yet.</p>
+      </div>
+      <p class="muted">Simulated credits: <span class="counter" id="credit-count" data-testid="credit-count">0</span></p>
+    </section>
+  </main>
+
+  <script>
+    (() => {
+      const configuredTimeout = Number(window.__MOCK_CHECKOUT_TIMEOUT_MS ?? 300000);
+      const timeoutMs = Number.isFinite(configuredTimeout) && configuredTimeout > 0
+        ? Math.min(configuredTimeout, 300000) : 300000;
+      const form = document.getElementById("fund-form");
+      const checkout = document.getElementById("checkout");
+      const amountInput = document.getElementById("amount");
+      const notice = document.getElementById("notice");
+      const countdown = document.querySelector('[data-testid="countdown"]');
+      const attemptList = document.getElementById("attempt-list");
+      const creditCount = document.getElementById("credit-count");
+      const attempts = new Map();
+      let sequence = 0;
+      let activeReference = null;
+      let deadline = null;
+      let timerId = null;
+      let creditedReferences = new Set();
+
+      function showNotice(message) {
+        notice.textContent = message;
+        notice.hidden = false;
+      }
+
+      function stopTimer() {
+        if (timerId !== null) window.clearInterval(timerId);
+        timerId = null;
+        deadline = null;
+      }
+
+      function renderAttempts() {
+        attemptList.replaceChildren();
+        if (attempts.size === 0) {
+          const empty = document.createElement("p");
+          empty.className = "muted";
+          empty.textContent = "No mock attempts yet.";
+          attemptList.append(empty);
+          return;
+        }
+        for (const attempt of attempts.values()) {
+          const row = document.createElement("div");
+          row.className = "attempt";
+          row.dataset.reference = attempt.reference;
+          const details = document.createElement("div");
+          const ref = document.createElement("strong");
+          ref.textContent = attempt.reference;
+          const meta = document.createElement("small");
+          meta.textContent = "NGN " + (attempt.amountMinor / 100).toFixed(2);
+          const state = document.createElement("span");
+          state.className = "status " + attempt.status;
+          state.textContent = attempt.status;
+          details.append(ref, meta, state);
+          row.append(details);
+          if (attempt.status === "abandoned") {
+            const late = document.createElement("button");
+            late.type = "button";
+            late.className = "secondary";
+            late.textContent = "Simulate late success";
+            late.setAttribute("aria-label", "Simulate late success for " + attempt.reference);
+            late.addEventListener("click", () => providerResult(attempt.reference, "success"));
+            row.append(late);
+          }
+          attemptList.append(row);
+        }
+      }
+
+      function openCheckout(reference) {
+        const attempt = attempts.get(reference);
+        if (!attempt || activeReference !== reference) return;
+        attempt.status = "pending";
+        attempt.providerStatus = "pending";
+        attempt.checkoutLoadedAt = Date.now();
+        activeReference = reference;
+        deadline = attempt.checkoutLoadedAt + timeoutMs;
+        form.hidden = true;
+        checkout.hidden = false;
+        history.pushState({ mockCheckout: true, reference }, "", "#mock-checkout");
+        updateCountdown();
+        timerId = window.setInterval(() => {
+          updateCountdown();
+          if (Date.now() >= deadline) abandon(reference, "timeout");
+        }, 25);
+        renderAttempts();
+      }
+
+      function updateCountdown() {
+        if (deadline === null) return;
+        const remaining = Math.max(0, deadline - Date.now());
+        const seconds = Math.ceil(remaining / 1000);
+        const minutes = Math.floor(seconds / 60);
+        countdown.textContent = String(minutes).padStart(2, "0") + ":" + String(seconds % 60).padStart(2, "0");
+      }
+
+      function abandon(reference, reason) {
+        const attempt = attempts.get(reference);
+        if (!attempt || attempt.status === "credited") return false;
+        attempt.status = "abandoned";
+        attempt.customerCheckoutState = "abandoned";
+        attempt.abandonmentReason = reason;
+        attempt.abandonmentPersisted = true;
+        if (activeReference === reference) {
+          activeReference = null;
+          stopTimer();
+          checkout.hidden = true;
+          form.hidden = false;
+          showNotice("Checkout abandoned (" + reason + "). You can start a new funding attempt.");
+        }
+        renderAttempts();
+        return true;
+      }
+
+      function providerResult(reference, result) {
+        const attempt = attempts.get(reference);
+        if (!attempt) return false;
+        attempt.providerStatus = result;
+        if (result !== "success") return false;
+        if (creditedReferences.has(reference)) return false;
+        creditedReferences.add(reference);
+        attempt.status = "credited";
+        attempt.customerCheckoutState = "completed";
+        attempt.ledgerEntryId = "mock-ledger-" + reference;
+        if (activeReference === reference) {
+          activeReference = null;
+          stopTimer();
+          checkout.hidden = true;
+          form.hidden = false;
+        }
+        creditCount.textContent = String(creditedReferences.size);
+        showNotice("Mock success reconciled for " + reference + ". Simulated credit recorded once.");
+        renderAttempts();
+        return true;
+      }
+
+      document.getElementById("continue").addEventListener("click", () => {
+        const amount = Number(amountInput.value);
+        if (!Number.isFinite(amount) || amount < 100) {
+          showNotice("Enter a valid mock amount of at least NGN 100.");
+          return;
+        }
+        if (activeReference !== null) {
+          showNotice("A mock checkout is already active.");
+          return;
+        }
+        notice.hidden = true;
+        const reference = "mock_attempt_" + (++sequence);
+        attempts.set(reference, {
+          reference,
+          amountMinor: Math.round(amount * 100),
+          status: "initializing",
+          providerStatus: "not_started",
+          customerCheckoutState: "open",
+          checkoutLoadedAt: null,
+        });
+        activeReference = reference;
+        window.setTimeout(() => openCheckout(reference), 30);
+        renderAttempts();
+      });
+
+      document.getElementById("cancel").addEventListener("click", () => {
+        if (activeReference) abandon(activeReference, "cancelled");
+      });
+      document.getElementById("leave").addEventListener("click", () => {
+        if (activeReference) abandon(activeReference, "leave_page");
+      });
+      document.getElementById("browser-back").addEventListener("click", () => history.back());
+      document.getElementById("complete").addEventListener("click", () => {
+        if (activeReference) providerResult(activeReference, "success");
+      });
+      window.addEventListener("popstate", () => {
+        if (activeReference) abandon(activeReference, "browser_back");
+      });
+
+      window.__mockFundingDemo = Object.freeze({
+        snapshot: () => ({
+          activeReference,
+          attempts: Array.from(attempts.values()).map((attempt) => ({ ...attempt })),
+          creditCount: creditedReferences.size,
+          isCheckoutVisible: !checkout.hidden,
+          isFundFormVisible: !form.hidden,
+        }),
+        providerResult,
+      });
+    })();
+  </script>
+</body>
+</html>
