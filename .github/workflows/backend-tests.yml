@@ -168,6 +168,13 @@ jobs:
 
       - name: Install frontend dependencies
         run: npm ci --prefix frontend
+      - name: Install temporary Playwright browser-test tooling
+        run: |
+          npm install --no-save --package-lock=false --prefix frontend playwright@1.66.1
+          frontend/node_modules/.bin/playwright install --with-deps chromium
+
+      - name: Run browser-level mock funding tests
+        run: node --test frontend/test/mockFundingBrowser.test.mjs
 
       - name: Run frontend funding state regression tests
         run: node --test frontend/test/fundingAttemptState.test.mjs frontend/test/mockFundingLifecycle.test.mjs
