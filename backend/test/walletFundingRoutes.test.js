@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
 import { createWalletFundingRouter } from "../src/payments/walletFundingRoutes.js";
+import { createWalletFundingAttemptsRouter } from "../src/payments/walletFundingAttemptsRoutes.js";
 
 function makeApp({ uid = "customer-a", service, paymentStore, authenticated = true } = {}) {
   const app = express();
@@ -18,10 +19,13 @@ function makeApp({ uid = "customer-a", service, paymentStore, authenticated = tr
       return { reference: input.reference, status: "pending", credited: false, checkoutAbandoned: true };
     },
   };
+  app.use("/api/wallet-funding", createWalletFundingAttemptsRouter({
+    requireFirebaseAuth: auth,
+    paymentStore,
+  }));
   app.use("/api/wallet-funding", createWalletFundingRouter({
     requireFirebaseAuth: auth,
     fundingService,
-    paymentStore,
   }));
   return app;
 }
