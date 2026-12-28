@@ -1,6 +1,6 @@
 # Mock Funding Checkout Lifecycle
 
-**Scope:** Test-only acceptance model. This fixture is disconnected from payment providers, network APIs, authentication, credentials, and wallet data. It does not change the live Fund Wallet page.
+**Scope:** Test-only acceptance model and browser demonstration. These fixtures are disconnected from payment providers, network APIs, authentication, credentials, and wallet data. They do not change the live Fund Wallet page.
 
 ## Acceptance rules
 
@@ -13,10 +13,34 @@
 7. A late result for an older reference must not interrupt a newer checkout currently in progress.
 8. A provider-pending result must not silently reactivate an abandoned checkout in the foreground.
 
-## Running the mock tests
+## Unit tests
 
 ```sh
 node --test frontend/test/fundingAttemptState.test.mjs frontend/test/mockFundingLifecycle.test.mjs
 ```
 
-The suite uses a deterministic clock. It does not wait five real minutes and makes no external requests.
+These deterministic tests do not wait five real minutes and make no external requests.
+
+## Browser tests
+
+Install the pinned browser-test tooling without changing the frontend manifest or lockfile:
+
+```sh
+npm install --no-save --package-lock=false --prefix frontend playwright@1.66.1
+```
+
+Install Chromium once:
+
+```sh
+frontend/node_modules/.bin/playwright install chromium
+```
+
+Run the real-browser mock tests:
+
+```sh
+node --test frontend/test/mockFundingBrowser.test.mjs
+```
+
+On Windows CMD, the Playwright executable is `frontend\\node_modules\\.bin\\playwright.cmd`.
+
+The browser fixture is a standalone simulated screen served only on loopback. It has no provider SDK, external requests, credentials, or connection to wallet records. The browser tests shorten the timer using an injected test-only value; production-like default fixture behaviour remains five minutes.
