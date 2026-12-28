@@ -34,6 +34,8 @@ import {
   createFirebaseWalletFundingComponents,
 } from "./payments/firebaseWalletFunding.js";
 import { createWalletFundingRouter } from "./payments/walletFundingRoutes.js";
+import { createWalletFundingAttemptsRouter } from "./payments/walletFundingAttemptsRoutes.js";
+import { createFirestorePaymentAttemptReadStore } from "./payments/firestorePaymentAttemptReadStore.js";
 import {
   createPaystackWebhookRouter,
   getPaystackWebhookSecret,
@@ -325,6 +327,14 @@ app.use("/api/wallets", createWalletRouter({
   walletReadStore,
 }));
 
+// This authenticated, owner-scoped read-only endpoint remains available even
+// when payment processing is disabled. It cannot initialize or verify payments.
+const paymentAttemptReadStore = createFirestorePaymentAttemptReadStore({ db: transactionPinDb });
+app.use("/api/wallet-funding", createWalletFundingAttemptsRouter({
+  requireFirebaseAuth,
+  paymentStore: paymentAttemptReadStore,
+}));
+
 // Payment processing remains disabled unless PAYMENT_PROVIDER=paystack_test.
 // The webhook endpoint is mounted only when a separate Test Mode signing
 // secret is configured. Live provider modes are deliberately unsupported.
@@ -336,7 +346,6 @@ if (paymentProvider) {
   app.use("/api/wallet-funding", createWalletFundingRouter({
     requireFirebaseAuth,
     fundingService,
-    paymentStore,
   }));
 
   // Bank payout APIs are mounted only when the validated Test Mode provider
