@@ -356,27 +356,19 @@ export default function CustomerSettingsPage() {
       </aside>
 
       <section className="kp-main">
-        <header className="kp-topbar kp-settings-topbar">
-          <div className="kp-mobile-brand">
-            <Image src="/images/kizzpay-logo.png" alt="KizzPay" width={34} height={34}/>
-            <div><b>KizzPay</b><span>Account settings</span></div>
-          </div>
-          <div className="kp-desktop-brand">Account Settings</div>
-          <div className="kp-topbar-actions">
-            <Link href="/dashboard" className="kp-settings-back-dashboard"><ArrowLeft size={17}/> Dashboard</Link>
-            <span className="kp-avatar">{(profile?.fullName || user.displayName || user.email || "K").trim().charAt(0).toUpperCase()}</span>
-          </div>
-        </header>
-
         <div className="kp-content kp-settings-content">
-          <div className="kp-settings-page-heading">
-            <div>
-              <span className="kp-settings-eyebrow">ACCOUNT CENTRE</span>
-              <h1>{titleForView[view]}</h1>
-              <p>{view === "main" ? "Manage your profile, security and preferences." : "Manage your KizzPay account securely."}</p>
-            </div>
-            {view !== "main" && <button type="button" className="kp-settings-back-button" onClick={() => openView("main")}><ArrowLeft size={17}/> Back to Settings</button>}
-          </div>
+          <header className="kp-customer-page-header kp-settings-page-header">
+            {view === "main" ? (
+              <Link href="/dashboard" aria-label="Back to dashboard">
+                <ArrowLeft size={21} />
+              </Link>
+            ) : (
+              <button type="button" aria-label="Back to Settings" onClick={() => openView("main")}>
+                <ArrowLeft size={21} />
+              </button>
+            )}
+            <h1>{titleForView[view]}</h1>
+          </header>
 
           {message && <div role="status" aria-live="polite" className={"kp-settings-notice " + messageKind}>{message}</div>}
 
