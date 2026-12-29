@@ -7,7 +7,6 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, Clock3, RefreshCw } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import { useKizzPayTheme } from "@/lib/useKizzPayTheme";
-import "./history.css";
 
 type AuthUserLike = {
   getIdToken: () => Promise<string>;
