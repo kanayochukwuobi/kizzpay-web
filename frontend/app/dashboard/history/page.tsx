@@ -213,6 +213,10 @@ export default function TransactionHistoryPage() {
                   : attempt.status === "initialization_failed" ? "failed" : attempt.status;
           const existingIndex = records.findIndex((record) =>
             record.reference === attempt.reference || record.paymentReference === attempt.reference);
+          if (displayStatus === "abandoned") {
+            if (existingIndex >= 0) records.splice(existingIndex, 1);
+            continue;
+          }
           if (existingIndex >= 0) {
             if (refundStatus && ["refund_pending", "refunded", "partially_refunded", "refund_review"].includes(displayStatus)) {
               records[existingIndex] = { ...records[existingIndex], status: displayStatus, paymentReference: attempt.reference };
