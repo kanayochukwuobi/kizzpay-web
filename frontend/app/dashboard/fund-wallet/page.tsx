@@ -841,7 +841,7 @@ const { user, loading } = useAuth();
               </div>
               <div className="kp-fund-checkout-summary"><span>You'll be adding</span><b>₦{Number(amount.replaceAll(",", "") || 0).toLocaleString("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b></div>
               <button type="button" onClick={startCheckout} disabled={busy || !paystackReady} className="kp-fund-submit">{busy ? "Preparing secure checkout..." : !paystackReady ? "Loading secure checkout..." : "Continue to payment"} <ArrowRight size={17}/></button>
-              <p className="kp-fund-field-hint">For security, each Paystack checkout session stays open for up to five minutes. If a transfer is confirmed later, KizzPay can still reconcile its saved reference.</p>
+              <p className="kp-fund-field-hint">KizzPay checkout stays open for up to five minutes. If a transfer is confirmed later, KizzPay can still reconcile it.</p>
             </> : <div className="kp-fund-result kp-fund-result-pending">
               <span className="kp-fund-result-icon"><Clock3 size={25}/></span>
               <h3>{paymentHeading}</h3>
@@ -892,38 +892,11 @@ const { user, loading } = useAuth();
           </div>
         </section>
       </div>}
-      {!reference && recentFundingAttempts.some((attempt) => attempt.status !== "credited") && (
-        <section
-          className="kp-fund-result kp-fund-result-pending"
-          aria-label="Recent funding attempts"
-          style={{ marginTop: 18, padding: 18, border: "1px solid var(--line, #e5e9f2)", borderRadius: 16, background: "var(--panel, #fff)" }}
-        >
-          <h3 style={{ margin: "0 0 6px", color: "var(--text, #172033)" }}>Recent funding attempts</h3>
-          <p style={{ margin: "0 0 12px", color: "var(--muted, #667085)", fontSize: 13 }}>
-            Abandoned checkouts remain available here so you can check the reference again if needed.
-          </p>
-          {recentFundingAttempts.filter((attempt) => attempt.status !== "credited").slice(0, 3).map((attempt) => (
-            <div key={attempt.reference} style={{ padding: "12px 0", borderTop: "1px solid var(--line, #e5e9f2)" }}>
-              <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 8 }}>
-                <b style={{ color: "var(--text, #172033)" }}>
-                  {new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", minimumFractionDigits: 2 }).format(attempt.amountMinor / 100)}
-                </b>
-                <small style={{ color: "var(--muted, #667085)", textTransform: "capitalize" }}>{attempt.status.replaceAll("_", " ")}</small>
-              </div>
-              <small className="kp-fund-reference" style={{ overflowWrap: "anywhere" }}>Reference: {attempt.reference}</small>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 9 }}>
-                <button type="button" className="kp-fund-secondary-action" disabled={busy} onClick={() => {
-                  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-                    void navigator.clipboard.writeText(attempt.reference)
-                      .then(() => { setStatus("success"); setMessage("Payment reference copied."); })
-                      .catch(() => { setStatus("error"); setMessage("The payment reference could not be copied. You can select and copy it manually."); });
-                  }
-                }}>Copy reference</button>
-                <button type="button" className="kp-fund-secondary-action" disabled={busy} onClick={() => void verifyPayment(false, attempt.reference)}>Check status</button>
-              </div>
-            </div>
-          ))}
-        </section>
+      {!reference && recentFundingAttempts.length > 0 && (
+        <Link href="/dashboard/fund-wallet/attempts" className="kp-fund-attempts-link">
+          <span>Recent funding attempts</span>
+          <ArrowRight size={17} />
+        </Link>
       )}
       {promotion && <section className="kp-fund-promotion" aria-label="KizzPay promotion">
         <span>{promotion.label || "KIZZPAY OFFER"}</span>

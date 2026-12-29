@@ -353,15 +353,7 @@ export default function TransactionHistoryPage() {
           ))}</div>}
         {nextCursor && !busy && <div className="kp-history-state"><button onClick={loadMoreTransactions} disabled={loadingMore}>{loadingMore ? "Loading..." : "Load more transactions"}</button></div>}
       </section>
-      {!busy && !error && (
-        <p className="kp-history-footer">
-          {transactions.length === 0
-            ? "No transaction activity is available yet."
-            : nextCursor
-              ? `Showing ${transactions.length} loaded transactions. Load more to include older activity in your download.`
-              : `All available activity is loaded (${transactions.length} transactions). Your download will include the loaded records matching your filters.`}
-        </p>
-      )}
+
     </main>
   );
 }

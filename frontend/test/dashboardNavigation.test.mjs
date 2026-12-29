@@ -75,3 +75,39 @@ test("withdrawal history uses the service-history header and flat blue-accented 
   assert.match(dashboardStyles, /\.kp-withdrawal-history-amount\s*>\s*strong\s*\{[^}]*color:\s*var\(--withdraw-history-blue\)/s);
   assert.match(dashboardStyles, /\.kp-withdrawal-history-item\s*\{[^}]*border-bottom:\s*1px solid/s);
 });
+
+
+const [transactionHistorySource, preferenceStyles, fundingPageSource, fundingAttemptsSource] = await Promise.all([
+  readFile(new URL("../app/dashboard/history/page.tsx", import.meta.url), "utf8"),
+  readFile(new URL("../app/dashboard.css", import.meta.url), "utf8"),
+  readFile(new URL("../app/dashboard/fund-wallet/page.tsx", import.meta.url), "utf8"),
+  readFile(new URL("../app/dashboard/fund-wallet/attempts/page.tsx", import.meta.url), "utf8"),
+]);
+
+test("transaction history has no explanatory loaded-count/download footer", () => {
+  assert.doesNotMatch(transactionHistorySource, /kp-history-footer/);
+});
+
+test("dashboard personalisation labels are larger and use three columns on mobile", () => {
+  assert.match(preferenceStyles, /\.kp-preferred-tile\.selected\s*>\s*strong\s*\{[^}]*font-size:\s*13px/s);
+  assert.match(preferenceStyles, /@media\s*\(max-width:\s*600px\)\s*\{[^}]*\.kp-preferred-dashboard-grid\s*\{[^}]*repeat\(3,\s*minmax\(0,\s*1fr\)\)/s);
+  assert.match(preferenceStyles, /\.kp-preferred-tile-copy strong\s*\{[^}]*font-size:\s*12px/s);
+});
+
+test("funding attempts are opened from a theme-aware navigation link", () => {
+  assert.match(fundingPageSource, /href="\/dashboard\/fund-wallet\/attempts" className="kp-fund-attempts-link"/);
+  assert.doesNotMatch(fundingPageSource, /Abandoned checkouts remain available here/);
+  assert.match(preferenceStyles, /\.kp-fund-attempts-link[\s\S]*background:\s*var\(--kp-surface\)/);
+});
+
+test("funding attempts page is read-only and uses the owner-authenticated GET route", () => {
+  assert.match(fundingAttemptsSource, /wallet-funding\/attempts\?limit=100/);
+  assert.match(fundingAttemptsSource, /Authorization: "Bearer " \+ token/);
+  assert.doesNotMatch(fundingAttemptsSource, /method:\s*["']POST["']/);
+  assert.doesNotMatch(fundingAttemptsSource, /\/api\/wallet-funding\/(?:initialize|verify|reconcile)/);
+});
+
+test("checkout timeout copy names KizzPay without extra Paystack branding", () => {
+  assert.match(fundingPageSource, /KizzPay checkout stays open for up to five minutes\. If a transfer is confirmed later, KizzPay can still reconcile it\./);
+  assert.doesNotMatch(fundingPageSource, /Paystack checkout session stays open for up to five minutes/);
+});
