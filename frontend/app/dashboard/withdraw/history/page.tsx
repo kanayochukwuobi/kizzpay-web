@@ -4,9 +4,10 @@ import AppLoading from "@/components/AppLoading";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, RefreshCw } from "lucide-react";
+import { ArrowLeft, Clock3, RefreshCw } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import { useKizzPayTheme } from "@/lib/useKizzPayTheme";
+import "./history.css";
 
 type AuthUserLike = {
   getIdToken: () => Promise<string>;
@@ -120,16 +121,19 @@ export default function WithdrawalHistoryPage() {
   if (loading || !user) return <AppLoading message="Loading your KizzPay account..." />;
 
   return (
-    <main className="kp-dashboard kp-wallet-flow-page kp-withdraw-page" data-theme={theme}>
-      <div className="kp-wallet-flow-inner kp-withdraw-inner">
-        <header className="kp-wallet-page-header kp-customer-page-header kp-withdraw-page-header">
-          <Link href="/dashboard/withdraw" className="kp-wallet-flow-back" aria-label="Back to withdraw funds">
-            <ArrowLeft size={23} />
+    <main className="kp-withdrawal-history-page" data-theme={theme}>
+      <div className="kp-withdrawal-history-inner">
+        <header className="kp-withdrawal-history-header">
+          <Link href="/dashboard/withdraw" aria-label="Back to Withdraw funds">
+            <ArrowLeft size={20} />
           </Link>
-          <h1>Withdrawal history</h1>
+          <div>
+            <span>WITHDRAWAL</span>
+            <h1>Withdrawal history</h1>
+          </div>
           <button
             type="button"
-            className="kp-withdraw-top-history kp-withdraw-refresh"
+            className="kp-withdrawal-history-refresh"
             onClick={() => void loadHistory()}
             disabled={loadingHistory}
             aria-label="Refresh withdrawal history"
@@ -139,31 +143,29 @@ export default function WithdrawalHistoryPage() {
           </button>
         </header>
 
-        <section className="kp-withdraw-history kp-withdraw-history-page" aria-live="polite">
-          <div className="kp-withdraw-section-heading">
-            <div>
-              <h2>All withdrawals</h2>
-              <p>View the status and destination of your withdrawal requests.</p>
-            </div>
-          </div>
-
+        <section className="kp-withdrawal-history-content" aria-live="polite">
           {loadingHistory ? (
-            <p className="kp-withdraw-status">Loading withdrawal history...</p>
+            <p className="kp-withdrawal-history-state">Loading withdrawal history...</p>
           ) : historyError ? (
-            <p className="kp-withdraw-inline-error" role="alert">{historyError}</p>
+            <p className="kp-withdrawal-history-error" role="alert">{historyError}</p>
           ) : withdrawals.length === 0 ? (
-            <p className="kp-withdraw-empty">No withdrawals yet.</p>
+            <div className="kp-withdrawal-history-empty">
+              <span><Clock3 size={28} /></span>
+              <h2>No withdrawals yet</h2>
+              <p>Your withdrawal records will appear here.</p>
+              <Link href="/dashboard/withdraw">Back to Withdraw funds</Link>
+            </div>
           ) : (
-            <div className="kp-withdraw-history-list">
+            <div className="kp-withdrawal-history-list">
               {withdrawals.map((item) => (
-                <div className="kp-withdraw-history-item" key={item.id}>
-                  <div>
+                <div className="kp-withdrawal-history-item" key={item.id}>
+                  <div className="kp-withdrawal-history-destination">
                     <strong>{item.beneficiary.bankName} ···· {item.beneficiary.accountNumberLast4}</strong>
                     <span>{item.beneficiary.accountName} · {formatDate(item.createdAt)}</span>
                   </div>
-                  <div>
+                  <div className="kp-withdrawal-history-amount">
                     <strong>{formatNaira(item.amountMinor)}</strong>
-                    <span className={`kp-withdraw-history-status kp-withdraw-history-status--${item.status}`}>
+                    <span className={`kp-withdrawal-history-status kp-withdrawal-history-status--${item.status}`}>
                       {statusLabel(item.status)}
                     </span>
                     {item.status === "pending" ? (
