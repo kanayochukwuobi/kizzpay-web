@@ -57,6 +57,7 @@ type FundingAttemptSummary = {
   amountMinor: number;
   currency: string;
   status: string;
+  refundStatus?: string | null;
   createdAt: string | null;
 };
 
@@ -152,6 +153,7 @@ const { user, loading } = useAuth();
           amountMinor: Number.isSafeInteger(attempt.amountMinor) ? attempt.amountMinor : 0,
           currency: typeof attempt.currency === "string" ? attempt.currency : "NGN",
           status: attempt.status,
+          refundStatus: typeof attempt.refundStatus === "string" ? attempt.refundStatus : null,
           createdAt: typeof attempt.createdAt === "string" ? attempt.createdAt : null,
         }))
         .slice(0, 5));
@@ -892,7 +894,10 @@ const { user, loading } = useAuth();
           </div>
         </section>
       </div>}
-      {!reference && recentFundingAttempts.length > 0 && (
+      {!reference && recentFundingAttempts.some((attempt) =>
+        attempt.status !== "credited"
+        || ["pending", "processing", "needs_attention"].includes(attempt.refundStatus || "")
+      ) && (
         <Link href="/dashboard/fund-wallet/attempts" className="kp-fund-attempts-link">
           <span>Recent funding attempts</span>
           <ArrowRight size={17} />
