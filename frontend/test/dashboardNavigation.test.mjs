@@ -43,11 +43,10 @@ const [transactionHistoryPage, dashboardServicesPage, dashboardStyles, withdrawa
   readFile(new URL("../app/dashboard/withdraw/history/page.tsx", import.meta.url), "utf8"),
 ]);
 
-test("transaction history explains pagination only when another page exists", () => {
-  assert.match(transactionHistoryPage, /nextCursor\s*\?/);
-  assert.match(transactionHistoryPage, /All available activity is loaded/);
-  assert.match(transactionHistoryPage, /Load more to include older activity in your download/);
-  assert.doesNotMatch(transactionHistoryPage, /Load more before downloading older activity\./);
+test("transaction history only offers Load more when an older-page cursor exists", () => {
+  assert.match(transactionHistoryPage, /nextCursor\s*&&\s*!busy/);
+  assert.match(transactionHistoryPage, /Load more transactions/);
+  assert.doesNotMatch(transactionHistoryPage, /kp-history-footer|All available activity is loaded|Load more before downloading older activity/);
 });
 
 test("dashboard service editor uses recognizable Internet, Insurance and Social Media icons", () => {
