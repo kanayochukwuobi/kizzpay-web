@@ -4988,3 +4988,82 @@ html[data-theme="dark"] .kp-app-loading__brand,body[data-theme="dark"] .kp-app-l
   .kp-withdrawal-history-item { align-items: flex-start; gap: 10px; }
   .kp-withdrawal-history-amount > strong { font-size: 12px; }
 }
+
+
+/* Personalise dashboard: larger service names with more room at phone widths. */
+.kp-preferred-tile.selected > strong {
+  font-size: 13px; line-height: 1.3; min-height: 34px;
+  white-space: normal; overflow-wrap: anywhere;
+}
+.kp-preferred-tile-copy strong {
+  font-size: 12px; line-height: 1.3; white-space: normal; overflow-wrap: anywhere;
+}
+.kp-preferred-tile-copy small { font-size: 10px; line-height: 1.35; }
+.kp-preferred-section-heading h3 { font-size: 15px; }
+.kp-preferred-section-heading p { font-size: 12px; }
+@media (max-width: 600px) {
+  .kp-preferred-dashboard-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
+  .kp-preferred-tile.selected { min-height: 104px; padding: 27px 7px 9px; gap: 7px; }
+  .kp-preferred-tile.selected > strong { min-height: 32px; font-size: 12px; line-height: 1.25; }
+  .kp-preferred-tile.selected .kp-preferred-tile-icon { width: 32px; height: 32px; }
+  .kp-preferred-tile-copy strong { font-size: 11.5px; }
+  .kp-preferred-tile-copy small { font-size: 9.5px; }
+}
+
+/* Recent funding attempts: a compact, theme-aware link to the separate history view. */
+.kp-fund-attempts-link {
+  width: 100%; min-height: 54px; display: flex; align-items: center; justify-content: space-between;
+  gap: 14px; margin-top: 18px; padding: 0 17px; border: 1px solid var(--kp-border);
+  border-radius: 12px; background: var(--kp-surface); color: var(--kp-text);
+  font-size: 13px; font-weight: 800; text-decoration: none; box-shadow: var(--kp-shadow);
+  transition: border-color .18s ease, color .18s ease, transform .18s ease;
+}
+.kp-fund-attempts-link svg { color: var(--kp-accent); flex: 0 0 auto; }
+.kp-fund-attempts-link:hover { border-color: var(--kp-accent); color: var(--kp-accent); transform: translateY(-1px); }
+
+/* Funding history is a read-only list and inherits the current KizzPay light/dark surfaces. */
+.kp-funding-attempts-page { min-height: 100vh; background: var(--kp-bg); color: var(--kp-text); }
+.kp-funding-attempts-inner { width: min(100%, 880px); margin: 0 auto; }
+.kp-funding-attempts-header { min-height: 54px; display: flex; align-items: center; gap: 13px; margin-bottom: 24px; }
+.kp-funding-attempts-header .kp-wallet-flow-back {
+  width: 38px; height: 38px; flex: 0 0 38px; display: grid; place-items: center;
+  border: 1px solid var(--kp-border); border-radius: 11px; background: var(--kp-surface); color: var(--kp-text);
+}
+.kp-funding-attempts-header h1 { margin: 0; color: var(--kp-text); font: 800 20px/1.25 Manrope, sans-serif; }
+.kp-funding-attempts-refresh {
+  min-height: 38px; display: inline-flex; align-items: center; justify-content: center;
+  gap: 7px; margin-left: auto; padding: 0 8px; border: 0; background: transparent;
+  color: var(--kp-accent); font: 800 12px "DM Sans", sans-serif; cursor: pointer;
+}
+.kp-funding-attempts-refresh:disabled { opacity: .55; cursor: not-allowed; }
+.kp-funding-attempts-content { border-top: 1px solid var(--kp-border); }
+.kp-funding-attempts-state { margin: 0; padding: 22px 0; color: var(--kp-muted); font-size: 13px; line-height: 1.55; }
+.kp-funding-attempts-error { color: #d45b67; }
+.kp-funding-attempts-list { display: grid; }
+.kp-funding-attempt-item {
+  min-width: 0; display: flex; align-items: center; justify-content: space-between;
+  gap: 16px; padding: 17px 2px; border-bottom: 1px solid var(--kp-border);
+}
+.kp-funding-attempt-main { min-width: 0; display: grid; gap: 5px; }
+.kp-funding-attempt-main > strong { color: var(--kp-text); font-size: 14px; font-weight: 850; font-variant-numeric: tabular-nums; }
+.kp-funding-attempt-main > small { color: var(--kp-muted); font-size: 11px; line-height: 1.45; }
+.kp-funding-attempt-main code { color: var(--kp-muted); font: 10px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
+.kp-funding-attempt-status {
+  flex: 0 0 auto; padding: 6px 9px; border: 1px solid var(--kp-border);
+  border-radius: 7px; color: var(--kp-muted); background: var(--kp-surface-2); font-size: 10px;
+  font-weight: 850; text-transform: capitalize;
+}
+.kp-funding-attempt-status--credited { color: var(--kp-accent); border-color: color-mix(in srgb, var(--kp-accent) 28%, var(--kp-border)); }
+.kp-funding-attempt-status--pending,
+.kp-funding-attempt-status--refund-pending { color: #ad7a18; border-color: rgba(173,122,24,.25); }
+.kp-funding-attempt-status--failed,
+.kp-funding-attempt-status--cancelled,
+.kp-funding-attempt-status--initialization-failed,
+.kp-funding-attempt-status--refunded { color: #c45865; border-color: rgba(196,88,101,.25); }
+@media(max-width:600px) {
+  .kp-funding-attempts-header { gap: 10px; }
+  .kp-funding-attempts-header h1 { font-size: 18px; }
+  .kp-funding-attempt-item { align-items: flex-start; gap: 10px; }
+  .kp-funding-attempt-main > strong { font-size: 13px; }
+  .kp-funding-attempt-status { padding: 5px 7px; font-size: 9px; }
+}
