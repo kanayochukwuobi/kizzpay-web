@@ -93,10 +93,18 @@ test("dashboard personalisation labels are larger and use three columns on mobil
   assert.match(preferenceStyles, /\.kp-preferred-tile-copy strong\s*\{[^}]*font-size:\s*12px/s);
 });
 
-test("funding attempts are opened from a theme-aware navigation link", () => {
+test("recent funding attempts link appears only for unresolved attempts or refunds needing attention", () => {
   assert.match(fundingPageSource, /href="\/dashboard\/fund-wallet\/attempts" className="kp-fund-attempts-link"/);
+  assert.match(fundingPageSource, /recentFundingAttempts\.some\(\(attempt\) =>[\s\S]*attempt\.status !== "credited"[\s\S]*needs_attention/);
   assert.doesNotMatch(fundingPageSource, /Abandoned checkouts remain available here/);
   assert.match(preferenceStyles, /\.kp-fund-attempts-link[\s\S]*background:\s*var\(--kp-surface\)/);
+});
+
+test("recent funding attempts page inherits KizzPay theme and hides successful, settled records", () => {
+  assert.match(fundingAttemptsSource, /className="kp-dashboard kp-wallet-flow-page kp-funding-attempts-page"/);
+  assert.match(fundingAttemptsSource, /\.filter\(\(item: FundingAttempt\) => item\.status !== "credited"/);
+  assert.match(fundingAttemptsSource, /No unresolved funding attempts/);
+  assert.match(fundingAttemptsSource, /Recent funding attempts/);
 });
 
 test("funding attempts page is read-only and uses the owner-authenticated GET route", () => {

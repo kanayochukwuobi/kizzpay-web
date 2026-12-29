@@ -13,6 +13,7 @@ type FundingAttempt = {
   amountMinor: number;
   currency: string;
   status: string;
+  refundStatus?: string | null;
   createdAt: string | null;
 };
 
@@ -112,8 +113,11 @@ export default function FundingAttemptsPage() {
           amountMinor: Number.isSafeInteger(item.amountMinor) && item.amountMinor >= 0 ? item.amountMinor : 0,
           currency: typeof item.currency === "string" ? item.currency : "NGN",
           status: item.status,
+          refundStatus: typeof item.refundStatus === "string" ? item.refundStatus : null,
           createdAt: normalizeDate(item.createdAt),
-        })));
+        }))
+        .filter((item: FundingAttempt) => item.status !== "credited"
+          || ["pending", "processing", "needs_attention"].includes(item.refundStatus || "")));
     } catch (error) {
       setHistoryError(error instanceof Error ? error.message : "Funding history could not be loaded.");
     } finally {
@@ -128,13 +132,13 @@ export default function FundingAttemptsPage() {
   if (loading || !user) return <AppLoading message="Loading your KizzPay account..." />;
 
   return (
-    <main className="kp-wallet-flow-page kp-funding-attempts-page" data-theme={theme}>
+    <main className="kp-dashboard kp-wallet-flow-page kp-funding-attempts-page" data-theme={theme}>
       <div className="kp-wallet-flow-inner kp-funding-attempts-inner">
         <header className="kp-funding-attempts-header">
           <Link href="/dashboard/fund-wallet" className="kp-wallet-flow-back" aria-label="Back to Fund Wallet">
             <ArrowLeft size={20} />
           </Link>
-          <h1>Funding history</h1>
+          <h1>Recent funding attempts</h1>
           <button
             type="button"
             className="kp-funding-attempts-refresh"
@@ -153,7 +157,7 @@ export default function FundingAttemptsPage() {
           ) : historyError ? (
             <p className="kp-funding-attempts-state kp-funding-attempts-error" role="alert">{historyError}</p>
           ) : attempts.length === 0 ? (
-            <p className="kp-funding-attempts-state">No funding attempts yet.</p>
+            <p className="kp-funding-attempts-state">No unresolved funding attempts.</p>
           ) : (
             <div className="kp-funding-attempts-list">
               {attempts.map((item) => (
@@ -164,7 +168,9 @@ export default function FundingAttemptsPage() {
                     <code>Reference: {item.reference}</code>
                   </div>
                   <span className={`kp-funding-attempt-status kp-funding-attempt-status--${statusClass(item.status)}`}>
-                    {statusLabel(item.status)}
+                    {item.status === "credited" && item.refundStatus
+                      ? "Refund " + item.refundStatus.replaceAll("_", " ")
+                      : statusLabel(item.status)}
                   </span>
                 </div>
               ))}
