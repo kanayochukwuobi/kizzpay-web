@@ -249,7 +249,7 @@ export default function MoreServicesPage() {
           <small>Services</small>
         </Link>
         <Link href="/dashboard#activity"><History size={21} strokeWidth={2} /><span>History</span></Link>
-        <Link href="/dashboard#settings"><Settings size={21} strokeWidth={2} /><span>Settings</span></Link>
+        <Link href="/dashboard/settings"><Settings size={21} strokeWidth={2} /><span>Settings</span></Link>
       </nav>
     </main>
   );
