@@ -163,6 +163,7 @@ export default function TransactionHistoryPage() {
           if (initialAttemptsResponse.ok) {
             const initialAttemptsData = await initialAttemptsResponse.json();
             attempts = Array.isArray(initialAttemptsData.attempts) ? initialAttemptsData.attempts : [];
+            const reconciliationEnabled = initialAttemptsData.reconciliationEnabled === true;
             const references = attempts
               .filter((attempt) => attempt && typeof attempt.reference === "string"
                 && /^kizzpay_[a-f0-9]{32}$/.test(attempt.reference)
@@ -170,7 +171,7 @@ export default function TransactionHistoryPage() {
                   || ["pending", "processing", "needs_attention"].includes(attempt.refundStatus)))
               .slice(0, 5)
               .map((attempt) => attempt.reference);
-            if (references.length && claimFundingReconcileSlot(user!.uid)) {
+            if (reconciliationEnabled && references.length && claimFundingReconcileSlot(user!.uid)) {
               const reconcileResponse = await fetch(`${api}/api/wallet-funding/reconcile`, {
                 method: "POST",
                 headers: { ...authHeaders, "Content-Type": "application/json" },
