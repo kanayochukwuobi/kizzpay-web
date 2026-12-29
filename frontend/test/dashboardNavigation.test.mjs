@@ -91,6 +91,8 @@ test("abandoned wallet-funding records are excluded from every transaction-histo
   assert.ok(transactionHistorySource.includes("function isAbandonedFundingTransaction(item: Transaction)"));
   assert.equal(transactionHistorySource.split(".filter((item) => !isAbandonedFundingTransaction(item))").length - 1, 2);
   assert.ok(!transactionHistorySource.includes('["pending", "failed", "abandoned", "cancelled"'));
+  assert.ok(transactionHistorySource.includes('if (displayStatus === "abandoned") {'));
+  assert.ok(transactionHistorySource.includes("records.splice(existingIndex, 1)"));
 });
 
 test("dashboard personalisation labels are larger and use three columns on mobile", () => {
