@@ -87,27 +87,35 @@ test("transaction history has no explanatory loaded-count/download footer", () =
   assert.doesNotMatch(transactionHistorySource, /kp-history-footer/);
 });
 
+test("abandoned wallet-funding records are excluded from every transaction-history page", () => {
+  assert.ok(transactionHistorySource.includes("function isAbandonedFundingTransaction(item: Transaction)"));
+  assert.equal(transactionHistorySource.split(".filter((item) => !isAbandonedFundingTransaction(item))").length - 1, 2);
+  assert.ok(!transactionHistorySource.includes('["pending", "failed", "abandoned", "cancelled"'));
+});
+
 test("dashboard personalisation labels are larger and use three columns on mobile", () => {
   assert.match(preferenceStyles, /\.kp-preferred-tile\.selected\s*>\s*strong\s*\{[^}]*font-size:\s*13px/s);
   assert.match(preferenceStyles, /@media\s*\(max-width:\s*600px\)\s*\{[^}]*\.kp-preferred-dashboard-grid\s*\{[^}]*repeat\(3,\s*minmax\(0,\s*1fr\)\)/s);
   assert.match(preferenceStyles, /\.kp-preferred-tile-copy strong\s*\{[^}]*font-size:\s*12px/s);
 });
 
-test("recent funding attempts link appears only for unresolved attempts or refunds needing attention", () => {
+test("abandoned attempts link appears only when an abandoned funding attempt exists", () => {
   assert.match(fundingPageSource, /href="\/dashboard\/fund-wallet\/attempts" className="kp-fund-attempts-link"/);
-  assert.match(fundingPageSource, /recentFundingAttempts\.some\(\(attempt\) =>[\s\S]*attempt\.status !== "credited"[\s\S]*needs_attention/);
-  assert.doesNotMatch(fundingPageSource, /Abandoned checkouts remain available here/);
+  assert.ok(fundingPageSource.includes('recentFundingAttempts.some((attempt) => attempt.status === "abandoned")'));
+  assert.ok(fundingPageSource.includes("<span>Abandoned attempts</span>"));
   assert.match(preferenceStyles, /\.kp-fund-attempts-link[\s\S]*background:\s*var\(--kp-surface\)/);
 });
 
-test("recent funding attempts page inherits KizzPay theme and hides successful, settled records", () => {
-  assert.match(fundingAttemptsSource, /className="kp-dashboard kp-wallet-flow-page kp-funding-attempts-page"/);
-  assert.match(fundingAttemptsSource, /\.filter\(\(item: FundingAttempt\) => item\.status !== "credited"/);
-  assert.match(fundingAttemptsSource, /No unresolved funding attempts/);
-  assert.match(fundingAttemptsSource, /Recent funding attempts/);
+test("abandoned attempts page inherits KizzPay theme and lists only abandoned funding requests", () => {
+  assert.ok(fundingAttemptsSource.includes('className="kp-dashboard kp-wallet-flow-page kp-funding-attempts-page"'));
+  assert.ok(fundingAttemptsSource.includes('.filter((item: FundingAttempt) => item.status.toLowerCase() === "abandoned")'));
+  assert.ok(fundingAttemptsSource.includes("No abandoned attempts."));
+  assert.ok(fundingAttemptsSource.includes("<h1>Abandoned attempts</h1>"));
+  assert.ok(fundingAttemptsSource.includes("kp-customer-page-header"));
+  assert.ok(preferenceStyles.includes(".kp-funding-attempts-header.kp-customer-page-header"));
 });
 
-test("funding attempts page is read-only and uses the owner-authenticated GET route", () => {
+test("abandoned attempts page is read-only and uses the owner-authenticated GET route", () => {
   assert.match(fundingAttemptsSource, /wallet-funding\/attempts\?limit=100/);
   assert.match(fundingAttemptsSource, /Authorization: "Bearer " \+ token/);
   assert.doesNotMatch(fundingAttemptsSource, /method:\s*["']POST["']/);
