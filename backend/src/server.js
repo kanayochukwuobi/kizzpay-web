@@ -327,18 +327,22 @@ app.use("/api/wallets", createWalletRouter({
   walletReadStore,
 }));
 
+// Resolve provider availability once so read-only customer history can
+// tell the frontend whether provider reconciliation is currently available.
+const paymentProvider = createConfiguredPaymentProvider();
+
 // This authenticated, owner-scoped read-only endpoint remains available even
 // when payment processing is disabled. It cannot initialize or verify payments.
 const paymentAttemptReadStore = createFirestorePaymentAttemptReadStore({ db: transactionPinDb });
 app.use("/api/wallet-funding", createWalletFundingAttemptsRouter({
   requireFirebaseAuth,
   paymentStore: paymentAttemptReadStore,
+  reconciliationEnabled: Boolean(paymentProvider),
 }));
 
 // Payment processing remains disabled unless PAYMENT_PROVIDER=paystack_test.
 // The webhook endpoint is mounted only when a separate Test Mode signing
 // secret is configured. Live provider modes are deliberately unsupported.
-const paymentProvider = createConfiguredPaymentProvider();
 if (paymentProvider) {
   const { fundingService, paymentStore } = createFirebaseWalletFundingComponents({
     provider: paymentProvider,
