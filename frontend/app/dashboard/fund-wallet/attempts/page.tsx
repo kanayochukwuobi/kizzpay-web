@@ -116,8 +116,7 @@ export default function FundingAttemptsPage() {
           refundStatus: typeof item.refundStatus === "string" ? item.refundStatus : null,
           createdAt: normalizeDate(item.createdAt),
         }))
-        .filter((item: FundingAttempt) => item.status !== "credited"
-          || ["pending", "processing", "needs_attention"].includes(item.refundStatus || "")));
+        .filter((item: FundingAttempt) => item.status.toLowerCase() === "abandoned"));
     } catch (error) {
       setHistoryError(error instanceof Error ? error.message : "Funding history could not be loaded.");
     } finally {
@@ -134,20 +133,20 @@ export default function FundingAttemptsPage() {
   return (
     <main className="kp-dashboard kp-wallet-flow-page kp-funding-attempts-page" data-theme={theme}>
       <div className="kp-wallet-flow-inner kp-funding-attempts-inner">
-        <header className="kp-funding-attempts-header">
-          <Link href="/dashboard/fund-wallet" className="kp-wallet-flow-back" aria-label="Back to Fund Wallet">
+        <header className="kp-funding-attempts-header kp-customer-page-header">
+          <Link href="/dashboard/fund-wallet" aria-label="Back to Fund Wallet">
             <ArrowLeft size={20} />
           </Link>
-          <h1>Recent funding attempts</h1>
+          <h1>Abandoned attempts</h1>
           <button
             type="button"
             className="kp-funding-attempts-refresh"
             onClick={() => void loadHistory()}
             disabled={loadingHistory}
-            aria-label="Refresh funding history"
+            aria-label="Refresh abandoned attempts"
+            title="Refresh"
           >
-            <RefreshCw size={15} />
-            {loadingHistory ? "Refreshing" : "Refresh"}
+            <RefreshCw size={16} />
           </button>
         </header>
 
@@ -157,7 +156,7 @@ export default function FundingAttemptsPage() {
           ) : historyError ? (
             <p className="kp-funding-attempts-state kp-funding-attempts-error" role="alert">{historyError}</p>
           ) : attempts.length === 0 ? (
-            <p className="kp-funding-attempts-state">No unresolved funding attempts.</p>
+            <p className="kp-funding-attempts-state">No abandoned attempts.</p>
           ) : (
             <div className="kp-funding-attempts-list">
               {attempts.map((item) => (
