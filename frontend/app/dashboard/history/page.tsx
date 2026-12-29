@@ -206,11 +206,12 @@ export default function TransactionHistoryPage() {
         for (const attempt of attempts) {
           if (!attempt || typeof attempt.reference !== "string" || !Number.isSafeInteger(attempt.amountMinor)) continue;
           const refundStatus = typeof attempt.refundStatus === "string" ? attempt.refundStatus : null;
-          const displayStatus = attempt.refundSettlementRequired === true ? "refund_review"
-            : ["pending", "processing", "needs_attention"].includes(refundStatus || "") ? "refund_pending"
-              : refundStatus === "processed" ? (attempt.status === "credited" ? "refund_review" : "refunded")
-                : refundStatus === "partially_refunded" ? "partially_refunded"
-                  : attempt.status === "initialization_failed" ? "failed" : attempt.status;
+          const displayStatus = attempt.status === "abandoned" ? "abandoned"
+            : attempt.refundSettlementRequired === true ? "refund_review"
+              : ["pending", "processing", "needs_attention"].includes(refundStatus || "") ? "refund_pending"
+                : refundStatus === "processed" ? (attempt.status === "credited" ? "refund_review" : "refunded")
+                  : refundStatus === "partially_refunded" ? "partially_refunded"
+                    : attempt.status === "initialization_failed" ? "failed" : attempt.status;
           const existingIndex = records.findIndex((record) =>
             record.reference === attempt.reference || record.paymentReference === attempt.reference);
           if (displayStatus === "abandoned") {
