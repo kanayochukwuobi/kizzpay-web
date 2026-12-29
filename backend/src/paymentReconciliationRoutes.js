@@ -40,11 +40,14 @@ function isMatchingFundingLedger(payment, ledger) {
   return walletCredit && clearingDebit;
 }
 
-function classifyPayment(payment, ledger, ledgerId) {
+function classifyPayment(payment, ledger) {
   const hasLedger = Boolean(ledger);
   const ledgerMatches = hasLedger && isMatchingFundingLedger(payment, ledger);
 
   if (hasLedger && !ledgerMatches) return "ledger_mismatch";
+  if (payment.status === "abandoned") {
+    return hasLedger ? "abandoned_payment_has_ledger" : "abandoned";
+  }
   if (payment.status === "credited") return hasLedger ? "reconciled" : "credited_without_ledger";
   if (payment.status === "pending") return hasLedger ? "ledger_posted_payment_pending" : "pending";
   if (payment.status === "initialization_failed") return hasLedger ? "failed_payment_has_ledger" : "initialization_failed";
@@ -113,7 +116,7 @@ export function createPaymentReconciliationRouter({
         }
         const classification = payment.amountMinor === null || payment.currency !== "NGN"
           ? "payment_record_invalid"
-          : classifyPayment(payment, ledger, ledgerId);
+          : classifyPayment(payment, ledger);
         return {
           id,
           reference: maskReference(payment.reference),

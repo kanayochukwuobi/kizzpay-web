@@ -89,6 +89,38 @@ test("flags a credited payment without a matching ledger entry", async () => {
   });
 });
 
+test("classifies an abandoned payment without a ledger entry as abandoned", async () => {
+  const ownerUid = "customer-owner-123456";
+  await withApi({
+    documents: [{ id: "abandoned-doc", data: {
+      reference: REFERENCE, ownerUid, amountMinor: 25000,
+      currency: "NGN", status: "abandoned",
+    } }],
+  }, async (base) => {
+    const body = await (await fetch(base + "/api/admin/payment-reconciliation/page")).json();
+    assert.equal(body.records[0].paymentStatus, "abandoned");
+    assert.equal(body.records[0].ledgerStatus, "not_found");
+    assert.equal(body.records[0].classification, "abandoned");
+  });
+});
+
+test("flags an abandoned payment that unexpectedly has a matching ledger entry", async () => {
+  const ownerUid = "customer-owner-123456";
+  const ledgerId = buildLedgerDocumentId(ownerUid, `payment:${REFERENCE}`);
+  await withApi({
+    documents: [{ id: "abandoned-doc", data: {
+      reference: REFERENCE, ownerUid, amountMinor: 25000,
+      currency: "NGN", status: "abandoned",
+    } }],
+    ledgerById: new Map([[ledgerId, makeLedger(ownerUid, 25000)]]),
+  }, async (base) => {
+    const body = await (await fetch(base + "/api/admin/payment-reconciliation/page")).json();
+    assert.equal(body.records[0].paymentStatus, "abandoned");
+    assert.equal(body.records[0].ledgerStatus, "matching");
+    assert.equal(body.records[0].classification, "abandoned_payment_has_ledger");
+  });
+});
+
 test("flags a ledger/payment amount mismatch without changing either record", async () => {
   const ownerUid = "customer-owner-123456";
   const ledgerId = buildLedgerDocumentId(ownerUid, `payment:${REFERENCE}`);
