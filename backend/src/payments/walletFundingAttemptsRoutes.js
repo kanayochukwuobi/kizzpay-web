@@ -46,7 +46,7 @@ function createAttemptsRateLimiter({ windowMs, maxRequests }) {
  * provider so customers can view previously saved attempts while processing is
  * disabled. This router exposes no initialize, verify, abandon, or reconcile API.
  */
-export function createWalletFundingAttemptsRouter({ requireFirebaseAuth, paymentStore }) {
+export function createWalletFundingAttemptsRouter({ requireFirebaseAuth, paymentStore, reconciliationEnabled = false }) {
   if (typeof requireFirebaseAuth !== "function") {
     throw new TypeError("Funding-attempt history requires Firebase authentication middleware.");
   }
@@ -66,6 +66,7 @@ export function createWalletFundingAttemptsRouter({ requireFirebaseAuth, payment
     try {
       const records = await paymentStore.listForOwner(req.firebaseUser.uid, limit);
       return res.set("Cache-Control", "no-store").json({
+        reconciliationEnabled: reconciliationEnabled === true,
         attempts: records.map((record) => ({
           reference: record.reference,
           amountMinor: record.amountMinor,
