@@ -894,12 +894,9 @@ const { user, loading } = useAuth();
           </div>
         </section>
       </div>}
-      {!reference && recentFundingAttempts.some((attempt) =>
-        attempt.status !== "credited"
-        || ["pending", "processing", "needs_attention"].includes(attempt.refundStatus || "")
-      ) && (
+      {!reference && recentFundingAttempts.some((attempt) => attempt.status === "abandoned") && (
         <Link href="/dashboard/fund-wallet/attempts" className="kp-fund-attempts-link">
-          <span>Recent funding attempts</span>
+          <span>Abandoned attempts</span>
           <ArrowRight size={17} />
         </Link>
       )}
