@@ -101,7 +101,7 @@ export default function FundingAttemptsPage() {
       if (!response.ok) {
         throw new Error(typeof payload?.error === "string"
           ? payload.error
-          : "Funding history is temporarily unavailable.");
+          : "Abandoned attempts are temporarily unavailable.");
       }
       const rows = Array.isArray(payload?.attempts) ? payload.attempts : [];
       setAttempts(rows
@@ -118,7 +118,7 @@ export default function FundingAttemptsPage() {
         }))
         .filter((item: FundingAttempt) => item.status.toLowerCase() === "abandoned"));
     } catch (error) {
-      setHistoryError(error instanceof Error ? error.message : "Funding history could not be loaded.");
+      setHistoryError(error instanceof Error ? error.message : "Abandoned attempts could not be loaded.");
     } finally {
       setLoadingHistory(false);
     }
@@ -152,7 +152,7 @@ export default function FundingAttemptsPage() {
 
         <section className="kp-funding-attempts-content" aria-live="polite">
           {loadingHistory ? (
-            <p className="kp-funding-attempts-state">Loading funding history...</p>
+            <p className="kp-funding-attempts-state">Loading abandoned attempts...</p>
           ) : historyError ? (
             <p className="kp-funding-attempts-state kp-funding-attempts-error" role="alert">{historyError}</p>
           ) : attempts.length === 0 ? (
