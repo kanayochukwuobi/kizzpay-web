@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import express from "express";
 import { createWalletFundingAttemptsRouter } from "../src/payments/walletFundingAttemptsRoutes.js";
 
-function makeApp({ uid = "customer-a", paymentStore, authenticated = true } = {}) {
+function makeApp({ uid = "customer-a", paymentStore, authenticated = true, reconciliationEnabled = false } = {}) {
   const app = express();
   const auth = (req, res, next) => {
     if (!authenticated) return res.status(401).json({ error: "Authentication is required." });
@@ -13,6 +13,7 @@ function makeApp({ uid = "customer-a", paymentStore, authenticated = true } = {}
   app.use("/api/wallet-funding", createWalletFundingAttemptsRouter({
     requireFirebaseAuth: auth,
     paymentStore,
+    reconciliationEnabled,
   }));
   app.use((req, res) => res.status(404).json({ error: "Route not found" }));
   return app;
@@ -55,6 +56,19 @@ test("read-only attempts route works without mounting payment-processing routes"
   const body = await response.text();
   assert.match(body, /kizzpay_0123456789abcdef0123456789abcdef/);
   assert.doesNotMatch(body, /must-not-be-returned|private-session|private-idempotency-document/);
+  assert.equal(JSON.parse(body).reconciliationEnabled, false);
+});
+
+test("read-only attempts route advertises reconciliation only when the backend enables it", async () => {
+  const app = makeApp({
+    reconciliationEnabled: true,
+    paymentStore: { async listForOwner() { return []; } },
+  });
+  const response = await request(app, "/api/wallet-funding/attempts");
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.reconciliationEnabled, true);
+  assert.deepEqual(body.attempts, []);
 });
 
 test("read-only attempts router does not expose payment initialization, verification, or abandonment", async () => {
