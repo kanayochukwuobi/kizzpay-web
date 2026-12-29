@@ -55,7 +55,13 @@ const dateLabel = (value: string) => {
   const date = parseTransactionDate(value);
   return !date ? "Date unavailable" : new Intl.DateTimeFormat("en-NG", { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true }).format(date);
 };
-const iconFor = (_item: Transaction) => <Image src="/images/kizzpay-logo.png" alt="KizzPay" width={25} height={25} className="kp-transaction-brand-icon" />;
+const iconFor = (_item: Transaction) => <Image src="/images/kizzpay-logo.png" alt="KizzPay" width={25} height={25} className="kp-transaction-brand-icon" />
+
+function isAbandonedFundingTransaction(item: Transaction) {
+  const isFundingRecord = item.type.toLowerCase().includes("funding")
+    || Boolean(item.paymentReference || item.reference?.startsWith("kizzpay_"));
+  return isFundingRecord && item.status.toLowerCase() === "abandoned";
+};
 
 
 const FUNDING_RECONCILE_COOLDOWN_MS = 60_000;
@@ -191,7 +197,8 @@ export default function TransactionHistoryPage() {
         ]);
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "Unable to load history.");
-        const records = Array.isArray(data.transactions) ? data.transactions as Transaction[] : [];
+        const records = (Array.isArray(data.transactions) ? data.transactions as Transaction[] : [])
+        .filter((item) => !isAbandonedFundingTransaction(item));
         if (refreshedAttemptsResponse?.ok) {
           const refreshedAttemptsData = await refreshedAttemptsResponse.json();
           attempts = Array.isArray(refreshedAttemptsData.attempts) ? refreshedAttemptsData.attempts : attempts;
@@ -212,7 +219,7 @@ export default function TransactionHistoryPage() {
             }
             continue;
           }
-          if (!["pending", "failed", "abandoned", "cancelled", "initialization_failed", "refunded", "partially_refunded", "refund_pending", "refund_review"].includes(displayStatus)) continue;
+          if (!["pending", "failed", "cancelled", "initialization_failed", "refunded", "partially_refunded", "refund_pending", "refund_review"].includes(displayStatus)) continue;
           records.push({
             id: "payment_" + attempt.reference,
             paymentReference: attempt.reference,
@@ -254,7 +261,8 @@ export default function TransactionHistoryPage() {
       );
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to load more transactions.");
-      const records = Array.isArray(data.transactions) ? data.transactions as Transaction[] : [];
+      const records = (Array.isArray(data.transactions) ? data.transactions as Transaction[] : [])
+        .filter((item) => !isAbandonedFundingTransaction(item));
       setTransactions((current) => {
         const existing = new Set(current.map((item) => item.id));
         return [...current, ...records.filter((item) => !existing.has(item.id))];
