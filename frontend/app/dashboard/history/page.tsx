@@ -55,13 +55,13 @@ const dateLabel = (value: string) => {
   const date = parseTransactionDate(value);
   return !date ? "Date unavailable" : new Intl.DateTimeFormat("en-NG", { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true }).format(date);
 };
-const iconFor = (_item: Transaction) => <Image src="/images/kizzpay-logo.png" alt="KizzPay" width={25} height={25} className="kp-transaction-brand-icon" />
+const iconFor = (_item: Transaction) => <Image src="/images/kizzpay-logo.png" alt="KizzPay" width={25} height={25} className="kp-transaction-brand-icon" />;
 
 function isAbandonedFundingTransaction(item: Transaction) {
   const isFundingRecord = item.type.toLowerCase().includes("funding")
     || Boolean(item.paymentReference || item.reference?.startsWith("kizzpay_"));
   return isFundingRecord && item.status.toLowerCase() === "abandoned";
-};
+}
 
 
 const FUNDING_RECONCILE_COOLDOWN_MS = 60_000;
