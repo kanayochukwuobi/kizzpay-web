@@ -4500,6 +4500,10 @@ html[data-theme="dark"] .kp-app-loading__brand,body[data-theme="dark"] .kp-app-l
   margin: 0 auto;
   padding-bottom: 42px;
 }
+.kp-settings-screen .kp-settings-page-header {
+  margin: 0 0 20px;
+  color: var(--kp-text);
+}
 .kp-settings-screen .kp-settings-topbar .kp-topbar-actions {
   display: flex;
   align-items: center;
