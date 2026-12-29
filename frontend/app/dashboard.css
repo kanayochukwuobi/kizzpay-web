@@ -4857,3 +4857,134 @@ html[data-theme="dark"] .kp-app-loading__brand,body[data-theme="dark"] .kp-app-l
   .kp-settings-referral-stats b { font-size: 17px; }
   .kp-settings-screen .kp-bottom-nav { display: grid; }
 }
+
+
+/* Dashboard service editor: reserve a clear action area above each selected icon. */
+.kp-preferred-modal { width: min(100%, 740px); max-height: min(88vh, 820px); padding: 24px; }
+.kp-preferred-modal-heading > span { font-size: 10px; letter-spacing: 1.25px; }
+.kp-preferred-section-heading h3 { font-size: 14px; }
+.kp-preferred-section-heading p { font-size: 11px; line-height: 1.45; }
+.kp-preferred-section-heading > span { font-size: 10px; }
+.kp-preferred-dashboard-grid { gap: 9px; }
+.kp-preferred-tile.selected { min-height: 100px; padding: 27px 8px 9px; gap: 6px; }
+.kp-preferred-tile.selected .kp-preferred-tile-icon { width: 34px; height: 34px; border-radius: 10px; }
+.kp-preferred-tile.selected > strong {
+  display: -webkit-box; min-height: 27px; overflow: hidden; font-size: 11px; line-height: 1.25;
+  white-space: normal; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+}
+.kp-preferred-tile.selected .kp-preferred-tile-action,
+.kp-preferred-tile.selected .kp-preferred-tile-lock { top: 5px; right: 5px; width: 23px; height: 23px; }
+.kp-preferred-tile.selected .kp-preferred-tile-action svg,
+.kp-preferred-tile.selected .kp-preferred-tile-lock svg { width: 14px; height: 14px; }
+.kp-preferred-explore-grid { gap: 9px; max-height: min(38vh, 320px); }
+.kp-preferred-tile.available { min-height: 66px; gap: 10px; padding: 8px 40px 8px 10px; }
+.kp-preferred-tile.available .kp-preferred-tile-icon { width: 35px; height: 35px; flex-basis: 35px; }
+.kp-preferred-tile-copy strong { font-size: 11px; line-height: 1.25; white-space: normal; overflow-wrap: anywhere; }
+.kp-preferred-tile-copy small { font-size: 9px; line-height: 1.3; }
+.kp-preferred-tile.available .kp-preferred-tile-action { top: 50%; right: 7px; width: 23px; height: 23px; transform: translateY(-50%); }
+.kp-mobile-service span { font-size: 11.5px; line-height: 1.35; }
+@media (max-width: 600px) {
+  .kp-preferred-modal { width: min(100%, 420px); max-height: 92vh; padding: 18px 15px 14px; }
+  .kp-preferred-dashboard-grid { gap: 7px; }
+  .kp-preferred-tile.selected { min-height: 96px; padding: 25px 5px 8px; }
+  .kp-preferred-tile.selected .kp-preferred-tile-icon { width: 30px; height: 30px; }
+  .kp-preferred-tile.selected > strong { font-size: 10px; min-height: 25px; }
+  .kp-preferred-tile.selected .kp-preferred-tile-action,
+  .kp-preferred-tile.selected .kp-preferred-tile-lock { width: 21px; height: 21px; }
+  .kp-preferred-explore-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-height: min(38vh, 300px); gap: 8px; }
+  .kp-preferred-tile.available { min-height: 64px; padding: 7px 34px 7px 8px; gap: 7px; }
+  .kp-preferred-tile.available .kp-preferred-tile-icon { width: 30px; height: 30px; flex-basis: 30px; }
+  .kp-preferred-tile-copy strong { font-size: 10px; }
+  .kp-preferred-tile-copy small { font-size: 8.5px; }
+}
+
+/* Read-only beneficiary details: this release has no API for custom bank-account entry. */
+.kp-withdraw-beneficiary-details {
+  min-width: 0; flex: 1 1 auto; display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 18px;
+}
+.kp-withdraw-beneficiary-details > div { min-width: 0; display: grid; gap: 4px; }
+.kp-withdraw-beneficiary-details small { color: var(--kp-muted); font-size: 10px; font-weight: 750; }
+.kp-withdraw-beneficiary-details strong { color: var(--kp-text); font-size: 12px; font-weight: 850; overflow-wrap: anywhere; }
+@media(max-width:520px) {
+  .kp-withdraw-beneficiary-details { grid-template-columns: minmax(0, 1fr); gap: 9px; }
+}
+
+/* Withdrawal history follows the service-history header and blue action treatment. */
+.kp-withdrawal-history-page {
+  --withdraw-history-bg: #f3f6ff; --withdraw-history-text: #101b3b;
+  --withdraw-history-muted: #7c8497; --withdraw-history-blue: #1749c9;
+  min-height: 100vh; box-sizing: border-box; padding: 0 18px 40px;
+  overflow-x: clip; background: var(--withdraw-history-bg); color: var(--withdraw-history-text);
+  font-family: "DM Sans", sans-serif;
+}
+.kp-withdrawal-history-inner { width: min(100%, 620px); margin: 0 auto; }
+.kp-withdrawal-history-header { min-height: 76px; display: flex; align-items: center; gap: 14px; }
+.kp-withdrawal-history-header > a {
+  width: 38px; height: 38px; flex: 0 0 38px; display: grid; place-items: center;
+  border-radius: 12px; background: #fff; color: #14234a; text-decoration: none;
+}
+.kp-withdrawal-history-header > div { min-width: 0; }
+.kp-withdrawal-history-header > div > span { color: #7c8ba9; font-size: 9px; font-weight: 850; letter-spacing: 1.4px; }
+.kp-withdrawal-history-header h1 {
+  margin: 2px 0 0; color: var(--withdraw-history-text);
+  font: 800 19px Manrope, sans-serif; line-height: 1.25;
+}
+.kp-withdrawal-history-refresh {
+  min-height: 36px; display: inline-flex; align-items: center; justify-content: center;
+  gap: 7px; margin-left: auto; padding: 0 4px; border: 0; background: transparent;
+  color: var(--withdraw-history-blue); font: 800 12px "DM Sans", sans-serif; cursor: pointer;
+}
+.kp-withdrawal-history-refresh:disabled { opacity: .55; cursor: not-allowed; }
+.kp-withdrawal-history-content { margin-top: 32px; }
+.kp-withdrawal-history-state,
+.kp-withdrawal-history-error {
+  margin: 0; padding: 14px 0; color: var(--withdraw-history-muted); font-size: 12px; line-height: 1.6;
+}
+.kp-withdrawal-history-error { color: #c45663; }
+.kp-withdrawal-history-empty { width: min(100%, 440px); margin: 58px auto 0; padding: 28px 20px; text-align: center; }
+.kp-withdrawal-history-empty > span {
+  width: 62px; height: 62px; display: grid; place-items: center; margin: 0 auto 18px;
+  border-radius: 20px; background: #edf2ff; color: var(--withdraw-history-blue);
+}
+.kp-withdrawal-history-empty h2 { margin: 0 0 9px; font: 800 18px Manrope, sans-serif; }
+.kp-withdrawal-history-empty p {
+  max-width: 330px; margin: 0 auto; color: var(--withdraw-history-muted); font-size: 13px; line-height: 1.6;
+}
+.kp-withdrawal-history-empty a {
+  width: fit-content; margin: 22px auto 0; display: flex; align-items: center; gap: 8px;
+  color: var(--withdraw-history-blue); font-size: 12px; font-weight: 850; text-decoration: none;
+}
+.kp-withdrawal-history-list { display: grid; }
+.kp-withdrawal-history-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 15px 0; border-bottom: 1px solid #e2e9f6;
+}
+.kp-withdrawal-history-destination,
+.kp-withdrawal-history-amount { min-width: 0; display: grid; gap: 5px; }
+.kp-withdrawal-history-destination strong { color: var(--withdraw-history-text); font-size: 12px; font-weight: 800; overflow-wrap: anywhere; }
+.kp-withdrawal-history-destination span { color: var(--withdraw-history-muted); font-size: 10px; line-height: 1.45; }
+.kp-withdrawal-history-amount { flex: 0 0 auto; justify-items: end; text-align: right; }
+.kp-withdrawal-history-amount > strong {
+  color: var(--withdraw-history-blue); font-size: 13px; font-weight: 900; font-variant-numeric: tabular-nums;
+}
+.kp-withdrawal-history-status { font-size: 10px; font-weight: 850; }
+.kp-withdrawal-history-status--successful { color: var(--withdraw-history-blue); }
+.kp-withdrawal-history-status--pending { color: #a87523; }
+.kp-withdrawal-history-status--failed,
+.kp-withdrawal-history-status--reversed { color: #c45663; }
+.kp-withdrawal-history-page[data-theme="dark"] {
+  --withdraw-history-bg: #080f20; --withdraw-history-text: #f1f5ff;
+  --withdraw-history-muted: #a4b0c7; --withdraw-history-blue: #9fc0ff;
+}
+.kp-withdrawal-history-page[data-theme="dark"] .kp-withdrawal-history-header > a { background: #14233d; color: #f1f5ff; }
+.kp-withdrawal-history-page[data-theme="dark"] .kp-withdrawal-history-empty > span { background: #1a3155; }
+.kp-withdrawal-history-page[data-theme="dark"] .kp-withdrawal-history-item { border-color: #263958; }
+@media(max-width:480px) {
+  .kp-withdrawal-history-page { padding-inline: 14px; }
+  .kp-withdrawal-history-header { gap: 10px; }
+  .kp-withdrawal-history-header h1 { font-size: 18px; }
+  .kp-withdrawal-history-refresh { font-size: 11px; }
+  .kp-withdrawal-history-item { align-items: flex-start; gap: 10px; }
+  .kp-withdrawal-history-amount > strong { font-size: 12px; }
+}

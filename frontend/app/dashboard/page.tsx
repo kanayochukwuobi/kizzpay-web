@@ -72,8 +72,17 @@ const fallbackQuickServices: QuickService[] = [
   { id: "games", name: "Games", icon: Gamepad2, href: "/dashboard/services/unavailable?name=Games&status=coming_soon", status: "coming_soon" },
 ];
 const quickServiceIconMap: Record<string, typeof Smartphone> = {
-  Smartphone, Wifi, Zap, Tv, Globe, Gift, Users, Gamepad2, Phone, Grid3X3,
+  Smartphone, Wifi, Zap, Tv, Globe, Gift, Users, Gamepad2, Phone, Grid3X3, ShieldCheck, Megaphone,
 };
+function getQuickServiceIcon(iconName: string, serviceName: string): typeof Smartphone {
+  const mapped = quickServiceIconMap[iconName];
+  if (mapped) return mapped;
+  const name = serviceName.trim().toLowerCase();
+  if (name.includes("internet") || name.includes("wifi") || name.includes("data")) return Wifi;
+  if (name.includes("insurance")) return ShieldCheck;
+  if (name.includes("social") || name.includes("media")) return Megaphone;
+  return Smartphone;
+}
 const serviceRouteMap: Record<string, string> = {
   airtime: "/dashboard/services/airtime",
   "mobile data": "/dashboard/services/data",
@@ -151,7 +160,7 @@ export default function DashboardPage() {
           .map((item: any): QuickService => {
             const status = item.status as QuickService["status"];
             const href = getServiceHref(item.name, status);
-            return { id: String(item.id || item.name), name: item.name, icon: quickServiceIconMap[item.icon] || Smartphone, href, status };
+            return { id: String(item.id || item.name), name: item.name, icon: getQuickServiceIcon(String(item.icon || ""), item.name), href, status };
           });
         if (!cancelled) {
           if (services.length) setQuickServices(services);
@@ -460,7 +469,7 @@ export default function DashboardPage() {
         .map((item: any): QuickService => {
           const status = item.status as QuickService["status"];
           const href = getServiceHref(item.name, status);
-          return { id: String(item.id || item.name), name: item.name, icon: quickServiceIconMap[item.icon] || Smartphone, href, status };
+          return { id: String(item.id || item.name), name: item.name, icon: getQuickServiceIcon(String(item.icon || ""), item.name), href, status };
         });
       setQuickServices((current) => {
         const known = new Set(current.map((service) => service.id));

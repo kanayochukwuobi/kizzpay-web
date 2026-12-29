@@ -170,7 +170,7 @@ export default function WithdrawPage() {
           .find((wallet) => wallet.walletType === "spend" && wallet.currency === "NGN");
         if (!spendWallet || !Number.isSafeInteger(spendWallet.balanceMinor)
           || spendWallet.balanceMinor < 0) {
-          throw new Error("Your Spend Wallet balance is unavailable.");
+          throw new Error("Your Spending Wallet balance is unavailable.");
         }
         if (!cancelled) setBalanceMinor(spendWallet.balanceMinor);
       } catch (error) {
@@ -398,7 +398,7 @@ export default function WithdrawPage() {
           <div className="kp-withdraw-source-card">
             <span className="kp-withdraw-source-icon"><Wallet size={21} /></span>
             <div className="kp-withdraw-source-copy">
-              <strong>Spend Wallet</strong>
+              <strong>Spending Wallet</strong>
               <span>NGN · Nigerian Naira</span>
             </div>
             <div className="kp-withdraw-balance">
@@ -432,9 +432,6 @@ export default function WithdrawPage() {
           {amountError ? <p className="kp-withdraw-field-hint" role="alert">{amountError}</p> : null}
 
           <p className="kp-withdraw-field-hint kp-withdraw-muted-hint">
-            The fee is deducted from the amount you enter. The amount shown below is what remains after the fee.
-          </p>
-          <p className="kp-withdraw-field-hint kp-withdraw-muted-hint">
             Minimum withdrawal: {settingsLoading ? "Loading..." : withdrawalMinimumMinor === null ? "Unavailable" : formatNaira(withdrawalMinimumMinor)}.
           </p>
 
@@ -456,27 +453,27 @@ export default function WithdrawPage() {
             <div className="kp-withdraw-section-heading">
               <div>
                 <h2>Destination account</h2>
-                <p>Only the official Paystack Test Mode bank account is available while testing.</p>
               </div>
               <ShieldCheck size={20} />
             </div>
 
-            <div className="kp-withdraw-test-account">
-              <div>
-                <strong>Zenith Bank · Test Mode</strong>
-                <span>Account number · 1000000001</span>
-              </div>
-              <span className="kp-withdraw-test-tag">TEST</span>
-            </div>
-
             {beneficiaryLoading ? (
-              <p className="kp-withdraw-status">Checking your saved Test Mode beneficiary...</p>
+              <p className="kp-withdraw-status">Loading saved destination account...</p>
             ) : selectedBeneficiary ? (
               <div className="kp-withdraw-beneficiary">
-                <div>
-                  <small>Verified account name</small>
-                  <strong>{selectedBeneficiary.accountName}</strong>
-                  <span>{selectedBeneficiary.bankName} ···· {selectedBeneficiary.accountNumberLast4}</span>
+                <div className="kp-withdraw-beneficiary-details">
+                  <div>
+                    <small>Account name</small>
+                    <strong>{selectedBeneficiary.accountName}</strong>
+                  </div>
+                  <div>
+                    <small>Bank</small>
+                    <strong>{selectedBeneficiary.bankName}</strong>
+                  </div>
+                  <div>
+                    <small>Account number</small>
+                    <strong>•••• {selectedBeneficiary.accountNumberLast4}</strong>
+                  </div>
                 </div>
                 <CheckCircle2 size={19} />
               </div>
@@ -492,9 +489,6 @@ export default function WithdrawPage() {
             )}
 
             {beneficiaryError ? <p className="kp-withdraw-inline-error" role="alert">{beneficiaryError}</p> : null}
-            <p className="kp-withdraw-footnote">
-              This is a simulated Paystack test beneficiary. No real bank account is used and no real money moves.
-            </p>
           </div>
 
           {!settingsLoading && !withdrawalEnabled ? (
