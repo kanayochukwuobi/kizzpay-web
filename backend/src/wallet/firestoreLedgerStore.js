@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { createLedgerTransaction } from "./ledgerModel.js";
 import { buildWalletBalanceDocumentId, buildWalletBalanceMigrationDocumentId } from "./walletBalanceIds.js";
+import { containsLegacyWalletField } from "./legacyWalletFieldDetector.js";
 
 function hash(value) {
   return createHash("sha256").update(value).digest("hex");
@@ -92,6 +93,7 @@ export function createFirestoreLedgerStore({ db, serverTimestamp }) {
       const fingerprint = hash(JSON.stringify(validatedRecord));
       const ledgerRef = db.collection("walletLedger").doc(ledgerId);
       const ownerUid = validatedRecord.ownerUid;
+      const userRef = db.collection("users").doc(ownerUid);
       const migrationRef = db.collection("walletBalanceMigrations")
         .doc(buildWalletBalanceMigrationDocumentId(ownerUid));
       const paymentRef = settlement
@@ -119,6 +121,12 @@ export function createFirestoreLedgerStore({ db, serverTimestamp }) {
 
       return db.runTransaction(async (firestoreTransaction) => {
         // Firestore requires every read to happen before the first write.
+        const userSnapshot = await firestoreTransaction.get(userRef);
+        if (userSnapshot.exists && containsLegacyWalletField(userSnapshot.data() || {})) {
+          const error = new Error("Legacy wallet information requires manual review before posting a new wallet journal.");
+          error.code = "WALLET_BALANCE_MIGRATION_REQUIRED";
+          throw error;
+        }
         const paymentSnapshot = paymentRef ? await firestoreTransaction.get(paymentRef) : null;
         const existingSnapshot = await firestoreTransaction.get(ledgerRef);
         const migrationSnapshot = await firestoreTransaction.get(migrationRef);
