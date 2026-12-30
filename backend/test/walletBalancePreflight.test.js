@@ -859,5 +859,5 @@ test("blocks a refunded payment that claims there is no refund state", () => {
   const report = analyze(fixture);
   assert.equal(report.outcome, "BLOCKED");
   assert.ok(report.owners[0].findings.some((item) =>
-    item.code === "REFUND_SETTLEMENT_FLAG_WITHOUT_REFUND"));
+    item.code === "REFUND_STATUS_CONTRADICTS_PAYMENT_STATE"));
 });
