@@ -37,6 +37,9 @@ function validateGame(input) {
 
 function validatePack(input) {
   const gameId = cleanText(input?.gameId, 128, true);
+  if (!validDocumentId(gameId)) {
+    throw httpError(400, "The selected game identifier is invalid.");
+  }
   const name = cleanText(input?.name, 100, true);
   const description = cleanText(input?.description, 500);
   const price = Number(input?.price);

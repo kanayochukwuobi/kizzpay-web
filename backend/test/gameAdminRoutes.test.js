@@ -245,3 +245,16 @@ test("game catalogue mutations require authentication and validate submitted dat
     assert.equal(response.status, 401);
   }, { authorized: false });
 });
+
+test("game-pack writes reject malformed Firestore parent IDs before opening a transaction", async () => {
+  await withApi(async (base, state) => {
+    for (const gameId of ["bad/id", ".", "..", "__reserved__"]) {
+      const response = await fetch(base + "/api/admin/game-packs", {
+        method: "POST", headers, body: JSON.stringify(makePack(gameId)),
+      });
+      assert.equal(response.status, 400);
+    }
+    assert.equal(state.stores.gamePacks.size, 0);
+    assert.equal(state.stores.adminAuditOutbox.size, 0);
+  });
+});
