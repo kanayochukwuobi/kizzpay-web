@@ -20,7 +20,9 @@ function makeRecord(id, ownerUid, walletType, currency, direction, amountMinor, 
   };
 }
 
-function makeApp({ uid = "customer-a", records = [], fail = false, migrationRequired = false } = {}) {
+function makeApp({
+  uid = "customer-a", records = [], fail = false, migrationRequired = false, summaryInvalid = false,
+} = {}) {
   const app = express();
   const auth = (req, _res, next) => {
     req.firebaseUser = { uid };
@@ -32,6 +34,11 @@ function makeApp({ uid = "customer-a", records = [], fail = false, migrationRequ
       if (migrationRequired) {
         const error = new Error("migration required");
         error.code = "WALLET_BALANCE_MIGRATION_REQUIRED";
+        throw error;
+      }
+      if (summaryInvalid) {
+        const error = new Error("summary requires manual review");
+        error.code = "WALLET_BALANCE_SUMMARY_INVALID";
         throw error;
       }
       const transactions = records
@@ -91,6 +98,16 @@ test("wallet summary returns four separate zero-balance accounts for the authent
 
 test("returns a temporary unavailable response while legacy balances await migration", async () => {
   const response = await request(makeApp({ migrationRequired: true }), "/api/wallets");
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await response.json(), {
+    error: "Your wallet history needs review before balances can be displayed. Please contact support.",
+  });
+});
+
+
+test("returns the support-review response for an invalid wallet summary", async () => {
+  const response = await request(makeApp({ summaryInvalid: true }), "/api/wallets");
   assert.equal(response.status, 503);
   assert.equal(response.headers.get("cache-control"), "no-store");
   assert.deepEqual(await response.json(), {
