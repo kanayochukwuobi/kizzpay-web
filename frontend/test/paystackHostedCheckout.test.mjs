@@ -48,31 +48,37 @@ test("fund wallet Back action is non-blocking and returns to Dashboard", () => {
 });
 
 test("local mock checkout URLs are accepted only for explicit same-origin loopback development", () => {
-  const options = { allowLocalMock: true, expectedOrigin: "http://localhost:3000" };
-  assert.equal(
-    isAllowedPaystackCheckoutUrl(
-      "http://localhost:3000/__test/checkout/kizzpay_0123456789abcdef0123456789abcdef",
-      options,
-    ),
-    true,
-  );
-  for (const value of [
-    "http://127.0.0.1:3000/__test/checkout/kizzpay_0123456789abcdef0123456789abcdef",
-    "http://localhost:3001/__test/checkout/kizzpay_0123456789abcdef0123456789abcdef",
-    "http://localhost:3000/__test/checkout/not-a-reference",
-    "https://localhost:3000/__test/checkout/kizzpay_0123456789abcdef0123456789abcdef",
-  ]) {
-    assert.equal(isAllowedPaystackCheckoutUrl(value, options), false, value);
+  const previousNodeEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = "development";
+  try {
+    const options = { allowLocalMock: true, expectedOrigin: "http://localhost:3000" };
+    assert.equal(
+      isAllowedPaystackCheckoutUrl(
+        "http://localhost:3000/__test/checkout/kizzpay_0123456789abcdef0123456789abcdef",
+        options,
+      ),
+      true,
+    );
+    for (const value of [
+      "http://127.0.0.1:3000/__test/checkout/kizzpay_0123456789abcdef0123456789abcdef",
+      "http://localhost:3001/__test/checkout/kizzpay_0123456789abcdef0123456789abcdef",
+      "http://localhost:3000/__test/checkout/not-a-reference",
+      "https://localhost:3000/__test/checkout/kizzpay_0123456789abcdef0123456789abcdef",
+    ]) {
+      assert.equal(isAllowedPaystackCheckoutUrl(value, options), false, value);
+    }
+    assert.equal(
+      isAllowedPaystackCheckoutUrl(
+        "http://localhost:3000/__test/checkout/kizzpay_0123456789abcdef0123456789abcdef",
+        { allowLocalMock: false, expectedOrigin: "http://localhost:3000" },
+      ),
+      false,
+    );
+  } finally {
+    if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previousNodeEnv;
   }
-  assert.equal(
-    isAllowedPaystackCheckoutUrl(
-      "http://localhost:3000/__test/checkout/kizzpay_0123456789abcdef0123456789abcdef",
-      { allowLocalMock: false, expectedOrigin: "http://localhost:3000" },
-    ),
-    false,
-  );
 });
-
 test("local checkout route is server-guarded and returns after five minutes", () => {
   const source = readFileSync(
     new URL("../app/__test/checkout/[reference]/page.tsx", import.meta.url),
