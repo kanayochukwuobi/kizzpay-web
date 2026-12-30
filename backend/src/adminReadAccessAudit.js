@@ -11,6 +11,8 @@ export const ADMIN_READ_ACCESS_ACTIONS = Object.freeze({
  paystack_transfer_attempts_page:{resourceType:"paystackTransferAttempts",path:"/api/admin/paystack-transfer-attempts/page"},
  admin_withdrawals_page:{resourceType:"withdrawalRequests",path:"/api/admin/withdrawals"},
  paystack_transfer_approvals_page:{resourceType:"withdrawalRequests",path:"/api/admin/paystack-transfer-approvals"},
+ admin_platform_feature_settings_page:{resourceType:"platformSettings",path:"/api/admin/platform/features"},
+ admin_service_products_page:{resourceType:"serviceProducts",path:"/api/admin/service-products"},
 });
 const MAX_WRITE_ATTEMPTS=3;
 export function createAdminReadAccessRecorder({writeEvent,clock=Date.now,maxWriteAttempts=MAX_WRITE_ATTEMPTS,retryDelay=(ms)=>new Promise(resolve=>setTimeout(resolve,ms))}){
