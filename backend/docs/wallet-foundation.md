@@ -72,6 +72,14 @@ The original pure wallet model has since been integrated into the backend. The c
 The source-level implementation is not proof of production readiness. The existing wallet-balance backfill remains unsafe for live data, historical ledger types and wallet schemas still require reconciliation, and missing `reservedMinor` fields are now rejected by wallet reads and write paths. Do not use this document as authorization for a live-money launch or a balance migration. The production controls below remain requirements, not claims that those controls have been completed.
 
 
+## Payment and refund verification
+
+Wallet funding uses the configured Paystack Test Mode adapter only. A successful provider transaction is not posted to the wallet until the service has a valid provider transaction ID and a complete refund lookup. The refund adapter paginates the provider's List Refunds response (100 records per page, at most ten pages) and rejects inconsistent pagination, malformed refund records and refund totals above the charged amount. The funding service also holds records whose creation time falls outside Paystack's documented 1,099-day refund-history window, or whose creation timestamp cannot be validated.
+
+A refund on a payment that has already been credited does not automatically debit the wallet. The payment remains credited and is flagged with `refundSettlementRequired` for independent wallet-side reconciliation. If refund lookup is unavailable for a previously credited payment, the verification result is `refund_verification_unavailable`; the existing ledger and wallet summary remain unchanged, and the webhook worker retries the event rather than completing it as credited. Out-of-window refund history requires manual review. There is no automatic refund-settlement journal in the current wallet implementation.
+
+These safeguards do not activate live payment processing and do not establish that legacy refund history has been fully reconciled.
+
 ## Firestore persistence foundation
 
 The Firestore ledger writer lives in `src/wallet/firestoreLedgerStore.js`. It creates deterministic, owner-scoped `walletLedger` entries and updates each affected `walletAccounts` summary in the same Firestore transaction. For wallet-funding settlement, the payment status and ledger link are also committed atomically. A repeated matching idempotency key returns the existing journal; reuse with different transaction contents is rejected.
