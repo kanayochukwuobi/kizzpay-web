@@ -384,6 +384,39 @@ function appendLedger(fixture, transaction) {
   return id;
 }
 
+
+test("requires source reconciliation for balanced legacy and unknown ledger transaction types", () => {
+  for (const transactionType of ["service_purchase", "wallet_adjustment", "future_wallet_operation"]) {
+    const fixture = baseFixture();
+    const transaction = createLedgerTransaction({
+      ownerUid: OWNER,
+      transactionType,
+      idempotencyKey: `historic-${transactionType}-01`,
+      currency: "NGN",
+      createdAt: CREATED_AT,
+      entries: [
+        {
+          accountKind: "wallet", accountId: "spend_NGN", ownerUid: OWNER,
+          walletType: "spend", currency: "NGN", direction: "credit", amountMinor: 250,
+        },
+        {
+          accountKind: "system", systemAccount: "historical_clearing",
+          currency: "NGN", direction: "debit", amountMinor: 250,
+        },
+      ],
+    });
+    appendLedger(fixture, transaction);
+    fixture.collections.walletAccounts.documents[0].data.balanceMinor += 250;
+
+    const report = analyze(fixture);
+    assert.equal(report.outcome, "MANUAL_REVIEW_REQUIRED", transactionType);
+    assert.ok(report.owners[0].findings.some((item) =>
+      item.code === "LEDGER_TRANSACTION_TYPE_SOURCE_UNVERIFIED"), transactionType);
+    assert.equal(report.owners[0].findings.some((item) =>
+      item.code === "LEDGER_AND_SUMMARY_BALANCE_MISMATCH"), false, transactionType);
+  }
+});
+
 function walletAdjustment({ idempotencyKey, direction, amountMinor }) {
   return createLedgerTransaction({
     ownerUid: OWNER,
@@ -411,6 +444,22 @@ function walletAdjustment({ idempotencyKey, direction, amountMinor }) {
     ],
   });
 }
+
+
+test("does not infer zero reserved funds when a legacy summary omits reservedMinor", () => {
+  const fixture = baseFixture();
+  fixture.collections.withdrawalRequests.documents = [
+    withdrawalRecord("e".repeat(64), "reserved"),
+  ];
+  delete fixture.collections.walletAccounts.documents[0].data.reservedMinor;
+
+  const report = analyze(fixture);
+  assert.equal(report.outcome, "MANUAL_REVIEW_REQUIRED");
+  assert.ok(report.owners[0].findings.some((item) =>
+    item.code === "RESERVED_MINOR_FIELD_ABSENT"));
+  assert.equal(report.owners[0].findings.some((item) =>
+    item.code === "ACTIVE_WITHDRAWAL_RESERVATION_MISMATCH"), false);
+});
 
 test("blocks a negative ledger-derived balance", () => {
   const fixture = baseFixture();
