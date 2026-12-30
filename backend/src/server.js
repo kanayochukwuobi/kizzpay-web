@@ -180,7 +180,20 @@ async function readCatalogueDocument(documentPath) {
   return readFirestoreDocument(db, documentPath);
 }
 
+const adminReadAccessRecorder = createAdminReadAccessRecorder({
+  writeEvent: async (event) => {
+    const db = getFirestore(getFirebaseAdminApp());
+    const eventRef = db.collection("adminReadAccessEvents").doc(event.eventId);
+    try { await eventRef.create(event); }
+    catch (error) {
+      if (error?.code === 6 || error?.code === "6" || error?.code === "already-exists") return;
+      throw error;
+    }
+  },
+});
+
 // Wallet availability is a public read but an owner-only administrative write.
+  recordReadAccess: adminReadAccessRecorder,
 app.use("/api", createPlatformFeatureRouter({
   getDb: () => getFirestore(getFirebaseAdminApp()),
   requireFirebaseAuth,
@@ -232,6 +245,7 @@ app.use("/api/admin/data-plans", createDataPlanAdminRouter({
   cursorSecret: process.env.CATALOGUE_CURSOR_SECRET,
 }));
 
+  recordReadAccess: adminReadAccessRecorder,
 app.use("/api", createServiceProductPaginationRouter({
   readCollectionPage: readCatalogueCollectionPage,
   getDb: () => getFirestore(getFirebaseAdminApp()),
@@ -306,18 +320,6 @@ app.use("/api", createSessionAuditRouter({
     }
   },
 }));
-
-const adminReadAccessRecorder = createAdminReadAccessRecorder({
-  writeEvent: async (event) => {
-    const db = getFirestore(getFirebaseAdminApp());
-    const eventRef = db.collection("adminReadAccessEvents").doc(event.eventId);
-    try { await eventRef.create(event); }
-    catch (error) {
-      if (error?.code === 6 || error?.code === "6" || error?.code === "already-exists") return;
-      throw error;
-    }
-  },
-});
 
 app.use("/api", createPaymentReconciliationRouter({
   recordReadAccess: adminReadAccessRecorder,
