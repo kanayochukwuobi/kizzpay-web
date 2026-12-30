@@ -110,7 +110,7 @@ test("finalize route validates OTP and obtains operator UID only from verified a
   });
 });
 
-test("resend and verify endpoints pass only the selected withdrawal ID", async () => {
+test("resend also receives the authenticated operator UID from verified middleware", async () => {
   const id = "c".repeat(64);
   await withApi({}, async (base, calls) => {
     const headers = { Authorization: "Bearer valid-owner-token" };
@@ -123,7 +123,7 @@ test("resend and verify endpoints pass only the selected withdrawal ID", async (
     assert.equal(resend.status, 200);
     assert.equal(verify.status, 200);
     assert.deepEqual(calls.filter((call) => call.method !== "list").map((call) => call.input), [
-      { requestId: id }, { requestId: id },
+      { requestId: id, operatorUid: "configured-owner-uid" }, { requestId: id },
     ]);
   });
 });

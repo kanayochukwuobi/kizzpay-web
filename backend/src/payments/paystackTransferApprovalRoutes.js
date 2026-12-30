@@ -116,6 +116,7 @@ export function createPaystackTransferApprovalRouter({
     try {
       const result = await withdrawalService.resendPaystackTransferOtp({
         requestId: req.params.requestId,
+        operatorUid: req.firebaseUser.uid,
       });
       return res.set("Cache-Control", "no-store").json(result);
     } catch (error) {

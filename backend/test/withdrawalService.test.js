@@ -19,6 +19,8 @@ function makeHarness({
   verifiedAmountMinor,
   verifiedRecipientCode,
   verificationReason = null,
+  resendError = null,
+  beginAttemptError = null,
 } = {}) {
   const calls = [];
   const beneficiary = {
@@ -102,6 +104,7 @@ function makeHarness({
     },
     async resendTransferOtp(input) {
       calls.push({ method: "resendTransferOtp", input });
+      if (resendError) throw resendError;
       return { requested: true };
     },
     async verifyTransfer(input) {
@@ -177,6 +180,15 @@ function makeHarness({
     async getRequestForAdmin(id) {
       calls.push({ method: "getRequestForAdmin", id });
       return id === requestId ? request : null;
+    },
+    async beginOtpResendAttempt(input) {
+      calls.push({ method: "beginOtpResendAttempt", input });
+      if (beginAttemptError) throw beginAttemptError;
+      return { attemptId: "123e4567-e89b-42d3-a456-426614174000" };
+    },
+    async completeOtpResendAttempt(input) {
+      calls.push({ method: "completeOtpResendAttempt", input });
+      return { recorded: true, alreadyRecorded: false };
     },
     async listAllRequestsForAdmin(input) {
       calls.push({ method: "listAllRequestsForAdmin", input });
@@ -530,11 +542,19 @@ test("resends an OTP only for the same pending Test Mode transfer", async () => 
   await service.createRequest({
     ownerUid: "customer-a", amount: "2000.00", beneficiaryId, idempotencyKey,
   });
-  const result = await service.resendPaystackTransferOtp({ requestId });
-  const resend = calls.find((call) => call.method === "resendTransferOtp");
-  assert.equal(resend.input.transferCode, "TRF_test12345");
+  const result = await service.resendPaystackTransferOtp({
+    requestId, operatorUid: "configured-super-admin",
+  });
+  const beginIndex = calls.findIndex((call) => call.method === "beginOtpResendAttempt");
+  const resendIndex = calls.findIndex((call) => call.method === "resendTransferOtp");
+  const completeIndex = calls.findIndex((call) => call.method === "completeOtpResendAttempt");
+  const completion = calls[completeIndex];
+  assert.equal(beginIndex >= 0 && beginIndex < resendIndex && resendIndex < completeIndex, true);
+  assert.deepEqual(calls[beginIndex].input, { requestId, operatorUid: "configured-super-admin" });
+  assert.equal(calls[resendIndex].input.transferCode, "TRF_test12345");
+  assert.equal(completion.input.outcome, "provider_acknowledged");
+  assert.equal(completion.input.attemptId, "123e4567-e89b-42d3-a456-426614174000");
   assert.equal(result.status, "pending");
-  assert.equal(calls.some((call) => call.method === "initiateTransfer"), true);
   assert.equal(calls.filter((call) => call.method === "initiateTransfer").length, 1);
 });
 
@@ -736,4 +756,35 @@ test("recovered owner approvals verify the existing Paystack reference before re
   assert.equal(result.status, "successful");
   assert.equal(calls.some((call) => call.method === "verifyTransfer"), true);
   assert.equal(calls.some((call) => call.method === "initiateTransfer"), false);
+});
+
+test("records an interrupted OTP resend as unknown and verifies the same transfer reference", async () => {
+  const { service, calls } = makeHarness({
+    initiatedStatus: "otp", verificationStatus: "pending",
+    resendError: Object.assign(new Error("synthetic network interruption"), { code: "ETIMEDOUT" }),
+  });
+  await service.createRequest({ ownerUid: "customer-a", amount: "2000.00", beneficiaryId, idempotencyKey });
+  await assert.rejects(
+    () => service.resendPaystackTransferOtp({ requestId, operatorUid: "configured-super-admin" }),
+    (error) => error.code === "TRANSFER_OTP_RESEND_FAILED",
+  );
+  const completion = calls.find((call) => call.method === "completeOtpResendAttempt");
+  const verify = calls.find((call) => call.method === "verifyTransfer");
+  assert.equal(completion.input.outcome, "provider_outcome_unknown");
+  assert.equal(verify.input.reference, reference);
+  assert.equal(calls.filter((call) => call.method === "initiateTransfer").length, 1);
+});
+
+test("does not call the provider when the OTP resend intent cannot be persisted", async () => {
+  const { service, calls } = makeHarness({
+    initiatedStatus: "otp",
+    beginAttemptError: Object.assign(new Error("synthetic journal write failure"), { code: "unavailable" }),
+  });
+  await service.createRequest({ ownerUid: "customer-a", amount: "2000.00", beneficiaryId, idempotencyKey });
+  await assert.rejects(
+    () => service.resendPaystackTransferOtp({ requestId, operatorUid: "configured-super-admin" }),
+    /synthetic journal write failure/,
+  );
+  assert.equal(calls.some((call) => call.method === "beginOtpResendAttempt"), true);
+  assert.equal(calls.some((call) => call.method === "resendTransferOtp"), false);
 });
