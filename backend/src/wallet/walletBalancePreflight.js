@@ -197,7 +197,8 @@ function inspectRefundState(payment, issues) {
 
   const refundStatus = payment.refundStatus;
   if (NO_REFUND_STATUSES.has(refundStatus)) {
-    if (settlementRequired === true) {
+    if (settlementRequired === true
+      || ["refunded", "partially_refunded"].includes(payment.status)) {
       addIssue(issues, "REFUND_SETTLEMENT_FLAG_WITHOUT_REFUND", "BLOCKED", "walletPayments");
     }
     if (hasRefundMetadata) {
@@ -502,7 +503,8 @@ export function analyzeWalletBalancePreflight(input) {
       } else if (marker.data.status === "complete" && marker.data.version === 1) {
         if (!validMinor(marker.data.ledgerRecords, true)
           || !timestampIsValid(marker.data.completedAt)
-          || !timestampIsValid(marker.data.updatedAt)) {
+          || !timestampIsValid(marker.data.updatedAt)
+          || (marker.data.startedAt !== undefined && !timestampIsValid(marker.data.startedAt))) {
           addIssue(issues, "MIGRATION_MARKER_COMPLETION_METADATA_INVALID", "BLOCKED", "walletBalanceMigrations");
         }
         // A complete marker is only one input; the ledger and all summaries were checked above.
@@ -684,6 +686,9 @@ export function analyzeWalletBalancePreflight(input) {
       }
       if (transactionType === "wallet_withdrawal" && !/^withdrawal:[a-f0-9]{64}$/.test(key)) {
         addIssue(issues, "WALLET_WITHDRAWAL_LEDGER_KEY_INVALID", "BLOCKED", "walletLedger");
+      }
+      if (transactionType === "wallet_refund") {
+        addIssue(issues, "WALLET_REFUND_JOURNAL_UNVERIFIED", "MANUAL_REVIEW_REQUIRED", "walletLedger");
       }
 
       if (isWithdrawalKey) {
