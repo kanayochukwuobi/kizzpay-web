@@ -149,7 +149,7 @@ test("rejects read times finer than Firestore microsecond precision", async () =
       validationNowMs: Date.parse(READ_TIME),
     clock: () => READ_TIME,
     }),
-    (error) => error.code === "PREFLIGHT_READ_TIME_INVALID",
+    (error) => error.code === "PREFLIGHT_READ_TIME_PRECISION_INVALID",
   );
 });
 
