@@ -287,7 +287,14 @@ app.use("/api", createSessionAuditRouter({
   hashSecret: process.env.SECURITY_LOG_HMAC_SECRET || "",
   writeEvent: async (event) => {
     const db = getFirestore(getFirebaseAdminApp());
-    await db.collection("securityEvents").add(event);
+    const eventRef = db.collection("securityEvents").doc(event.eventId);
+    try {
+      await eventRef.create(event);
+    } catch (error) {
+      // A retried create may follow a successful write whose response was lost.
+      if (error?.code === 6 || error?.code === "6" || error?.code === "already-exists") return;
+      throw error;
+    }
   },
 }));
 
