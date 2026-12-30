@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { createFirestoreWithdrawalStore } from "../src/payments/firestoreWithdrawalStore.js";
+import { createLedgerTransaction } from "../src/wallet/ledgerModel.js";
+import { buildLedgerDocumentId } from "../src/wallet/firestoreLedgerStore.js";
 import {
   buildWalletBalanceDocumentId,
   buildWalletBalanceMigrationDocumentId,
@@ -380,6 +383,76 @@ test("lists pending OTP requests without exposing them to customers or exposing 
   assert.equal(pending[0].providerTransferCode, "TRF_test12345");
   assert.equal(await store.getRequestForAdmin("f".repeat(64)), null);
   assert.equal(await store.getRequest("customer-b", reserved.request.id), null);
+});
+
+test("admin withdrawal register independently verifies deterministic ledger links", async () => {
+  const { store, documents } = await setup();
+  const createdAt = "2026-12-27T10:00:00.000Z";
+
+  function seedWithdrawal(id, status, { withLedger = true, corruptLedger = false, ledgerLink = true } = {}) {
+    const ownerUid = "customer-a";
+    const idempotencyKey = "withdrawal:" + id;
+    const ledgerId = buildLedgerDocumentId(ownerUid, idempotencyKey);
+    const transaction = createLedgerTransaction({
+      ownerUid,
+      transactionType: "wallet_withdrawal",
+      idempotencyKey,
+      currency: "NGN",
+      createdAt,
+      entries: [
+        {
+          accountKind: "wallet", accountId: "spend_NGN", ownerUid,
+          walletType: "spend", currency: "NGN", direction: "debit", amountMinor: 20000,
+        },
+        {
+          accountKind: "system", systemAccount: "withdrawal_clearing",
+          currency: "NGN", direction: "credit", amountMinor: 18000,
+        },
+        {
+          accountKind: "system", systemAccount: "withdrawal_fee_revenue",
+          currency: "NGN", direction: "credit", amountMinor: 2000,
+        },
+      ],
+    });
+    documents.set("withdrawalRequests/" + id, {
+      ownerUid,
+      reference: "kizzpay_wd_" + id.slice(0, 32),
+      amountMinor: 20000,
+      feeMinor: 2000,
+      transferAmountMinor: 18000,
+      recipientCode: "RCP_test12345",
+      status,
+      createdAt,
+      ledgerId: ledgerLink ? ledgerId : null,
+      bankName: "Zenith Bank",
+      accountName: "John Doe",
+      accountNumberLast4: "0001",
+    });
+    if (withLedger) {
+      const storedTransaction = structuredClone(transaction);
+      if (corruptLedger) storedTransaction.entries[0].amountMinor += 1;
+      documents.set("walletLedger/" + ledgerId, {
+        ownerUid,
+        idempotencyKey,
+        fingerprint: createHash("sha256").update(JSON.stringify(transaction)).digest("hex"),
+        transaction: storedTransaction,
+        postedAt: createdAt,
+      });
+    }
+    return ledgerId;
+  }
+
+  seedWithdrawal("a".repeat(64), "successful");
+  seedWithdrawal("b".repeat(64), "successful", { withLedger: false });
+  seedWithdrawal("c".repeat(64), "successful", { corruptLedger: true });
+  seedWithdrawal("d".repeat(64), "pending");
+
+  const page = await store.listAllRequestsForAdmin({ limit: 10 });
+  const byId = new Map(page.withdrawals.map((record) => [record.id, record.ledgerIntegrity]));
+  assert.equal(byId.get("a".repeat(64)), "verified");
+  assert.equal(byId.get("b".repeat(64)), "missing_ledger");
+  assert.equal(byId.get("c".repeat(64)), "ledger_mismatch");
+  assert.equal(byId.get("d".repeat(64)), "ledger_without_successful_status");
 });
 
 test("exposes provider verification mismatch details to admin only", async () => {
