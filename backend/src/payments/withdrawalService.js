@@ -178,11 +178,13 @@ export function createWithdrawalService({
         expectedBankCode: request.bankCode,
         expectedAccountNumberLast4: request.accountNumberLast4,
       });
-      if (requireExactTransfer && (!verified || verified.domain !== "test"
-        || verified.reference !== request.reference
-        || verified.amountMinor !== request.transferAmountMinor
-        || verified.currency !== "NGN"
-        || verified.recipientCode !== request.recipientCode)) {
+      const exactTransferMatch = Boolean(verified)
+        && verified.domain === "test"
+        && verified.reference === request.reference
+        && verified.amountMinor === request.transferAmountMinor
+        && verified.currency === "NGN"
+        && verified.recipientCode === request.recipientCode;
+      if (requireExactTransfer && !exactTransferMatch) {
         throw serviceError(
           "Paystack could not confirm the exact existing transfer. Keep the resend attempt under review.",
           "TRANSFER_OTP_RESEND_RECONCILIATION_REQUIRED",
@@ -210,6 +212,24 @@ export function createWithdrawalService({
           status: "successful",
           message: "Your Paystack Test Mode withdrawal was completed successfully.",
           ledgerId: settled.ledgerId,
+        }, request);
+      }
+
+      if ((verified.status === "failed" || verified.status === "reversed") && !exactTransferMatch) {
+        // A negative provider status is not enough to release customer funds.
+        // The provider must have confirmed the exact Test Mode reference,
+        // amount, currency and beneficiary reserved for this request.
+        await withdrawalStore.markPending({
+          ownerUid,
+          requestId: request.id,
+          providerStatus: verified.providerStatus || "unknown",
+          verificationReason: verified.reason || "transfer_details_mismatch",
+          providerReportedAmountMinor: Number.isSafeInteger(verified.amountMinor) && verified.amountMinor >= 0
+            ? verified.amountMinor : null,
+        });
+        return safeTransferResult({
+          status: "pending",
+          message: "The transfer result did not match the original withdrawal details. The reserved amount remains protected while this is reviewed.",
         }, request);
       }
 

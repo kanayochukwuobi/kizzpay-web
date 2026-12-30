@@ -436,6 +436,42 @@ test("releases the reserved amount when Paystack explicitly reports failure", as
   assert.equal(calls.some((call) => call.method === "settleSuccess"), false);
 });
 
+test("does not release a reservation for a failed transfer whose provider details do not match", async () => {
+  for (const overrides of [
+    { providerDomain: "live" },
+    { verifiedAmountMinor: 189999 },
+    { verifiedRecipientCode: "RCP_other99999" },
+  ]) {
+    const { service, calls } = makeHarness({ verificationStatus: "failed", ...overrides });
+    const result = await service.createRequest({
+      ownerUid: "customer-a",
+      amount: "2000.00",
+      beneficiaryId,
+      idempotencyKey,
+    });
+    assert.equal(result.status, "pending");
+    assert.equal(calls.some((call) => call.method === "releaseReservation"), false);
+    const pending = calls.find((call) => call.method === "markPending");
+    assert.ok(pending);
+    assert.equal(pending.input.verificationReason, "transfer_details_mismatch");
+  }
+});
+
+test("does not release a reservation for a reversed transfer whose provider details do not match", async () => {
+  const { service, calls } = makeHarness({
+    verificationStatus: "reversed",
+    verifiedRecipientCode: "RCP_other99999",
+  });
+  const result = await service.createRequest({
+    ownerUid: "customer-a",
+    amount: "2000.00",
+    beneficiaryId,
+    idempotencyKey,
+  });
+  assert.equal(result.status, "pending");
+  assert.equal(calls.some((call) => call.method === "releaseReservation"), false);
+});
+
 test("does not debit the wallet when a provider verification has a beneficiary mismatch", async () => {
   const { service, calls } = makeHarness({ verifiedRecipientCode: "RCP_other99999" });
   const result = await service.createRequest({
