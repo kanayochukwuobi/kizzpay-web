@@ -198,7 +198,7 @@ const { user, loading } = useAuth();
         }
       }
     } catch {}
-  }, [user]);  }, [user]);
+  }, [user]);
 
   const releaseAbandonedFundingAttempt = useCallback((targetReference: string, forceCurrent = false) => {
     const isCurrentReference = forceCurrent || reference === targetReference;
