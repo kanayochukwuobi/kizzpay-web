@@ -799,6 +799,29 @@ test("admin withdrawal register reconciles all active requests against the walle
   assert.equal(page.withdrawals.find((record) => record.id === second.request.id).internalStatus, "reserved");
 });
 
+test("admin reservation integrity reads are capped and oversized owner histories require review", async () => {
+  const { store, documents } = await setup();
+  const createdAt = "2026-12-27T10:00:00.000Z";
+  for (let index = 0; index < 501; index += 1) {
+    const id = index.toString(16).padStart(64, "0");
+    documents.set("withdrawalRequests/" + id, {
+      ownerUid: "customer-a",
+      reference: "kizzpay_wd_" + index.toString(16).padStart(32, "0"),
+      amountMinor: 100,
+      feeMinor: 0,
+      transferAmountMinor: 100,
+      recipientCode: "RCP_test12345",
+      status: "pending",
+      createdAt,
+      ledgerId: null,
+    });
+  }
+
+  const page = await store.listAllRequestsForAdmin({ limit: 1 });
+  assert.equal(page.withdrawals.length, 1);
+  assert.equal(page.withdrawals[0].reservationIntegrity, "verification_limit_exceeded");
+});
+
 test("admin withdrawal register flags a wallet reservation total that differs from active requests", async () => {
   const { store, beneficiary, walletPath, documents } = await setup();
   const reserved = await store.reserve(reservation({ beneficiaryId: beneficiary.id }));

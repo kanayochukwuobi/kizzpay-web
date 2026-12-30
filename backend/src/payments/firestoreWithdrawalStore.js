@@ -16,6 +16,7 @@ const validTransferCode = (value) => typeof value === "string" && /^TRF_[A-Za-z0
 const validUuid = (value) => typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 const OTP_RESEND_LEASE_MS = 120_000;
 const OTP_RESEND_OUTCOMES = new Set(["provider_acknowledged", "provider_outcome_unknown"]);
+const MAX_ACTIVE_RESERVATIONS_FOR_ADMIN_INTEGRITY = 500;
 const PROVIDER_VERIFICATION_REASONS = new Set([
   "wrong_provider_environment",
   "reference_mismatch",
@@ -123,10 +124,15 @@ async function readOwnerReservationIntegrity(db, ownerUid) {
     const activeSnapshot = await db.collection("withdrawalRequests")
       .where("ownerUid", "==", normalizedOwner)
       .where("status", "in", ["reserved", "pending"])
+      .limit(MAX_ACTIVE_RESERVATIONS_FOR_ADMIN_INTEGRITY + 1)
       .get();
+    const activeDocuments = Array.isArray(activeSnapshot.docs) ? activeSnapshot.docs : [];
+    if (activeDocuments.length > MAX_ACTIVE_RESERVATIONS_FOR_ADMIN_INTEGRITY) {
+      return "verification_limit_exceeded";
+    }
 
     let expectedReservedMinor = 0;
-    for (const document of activeSnapshot.docs) {
+    for (const document of activeDocuments) {
       const request = document.data() || {};
       if (request.ownerUid !== normalizedOwner
         || !Number.isSafeInteger(request.amountMinor) || request.amountMinor <= 0) {
