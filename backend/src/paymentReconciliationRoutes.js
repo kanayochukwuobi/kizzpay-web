@@ -95,7 +95,8 @@ function fundingRequestLinkStatus(payment, request) {
   if (request.ownerUid !== payment.ownerUid
     || request.reference !== payment.reference
     || request.amountMinor !== payment.amountMinor
-    || request.currency !== payment.currency) {
+    || request.currency !== payment.currency
+    || request.createdAt !== payment.createdAt) {
     return "mismatch";
   }
 
@@ -320,6 +321,7 @@ export function createPaymentReconciliationRouter({
               const payment = paymentSnapshot.data() || {};
               if (payment.ownerUid !== ownerUid || payment.reference !== reference
                 || payment.amountMinor !== amountMinor || payment.currency !== currency
+                || payment.createdAt !== data.createdAt
                 || payment.idempotencyRequestId !== id) {
                 integrity = "payment_request_mismatch";
               } else if (payment.initializationStatus
