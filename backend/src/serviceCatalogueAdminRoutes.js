@@ -382,8 +382,6 @@ export function createServiceCatalogueAdminRouter({ getDb, requireFirebaseAuth, 
           } else {
             transaction.set(plan.claimRef, { updatedAt: timestamp }, { merge: true });
           }
-        }
-
           const audit = auditEvents[index];
           transaction.create(audit.ref, auditEvent({
             eventId: audit.eventId,
