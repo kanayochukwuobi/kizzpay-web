@@ -9,16 +9,18 @@ import {
   buildWalletBalanceMigrationDocumentId,
 } from "../src/wallet/walletBalanceIds.js";
 
-function makeFakeFirestore({ ownerUid = "customer-a", balanceMinor = 100000, reservedMinor = 0 } = {}) {
+function makeFakeFirestore({
+  ownerUid = "customer-a", balanceMinor = 100000, reservedMinor = 0, includeReservedMinor = true,
+} = {}) {
   const documents = new Map();
   const walletId = buildWalletBalanceDocumentId(ownerUid, "spend", "NGN");
   const migrationId = buildWalletBalanceMigrationDocumentId(ownerUid);
   documents.set("walletBalanceMigrations/" + migrationId, {
     ownerUid, status: "complete", version: 1,
   });
-  documents.set("walletAccounts/" + walletId, {
-    ownerUid, walletType: "spend", currency: "NGN", balanceMinor, reservedMinor,
-  });
+  const walletSummary = { ownerUid, walletType: "spend", currency: "NGN", balanceMinor };
+  if (includeReservedMinor) walletSummary.reservedMinor = reservedMinor;
+  documents.set("walletAccounts/" + walletId, walletSummary);
 
   const snapshotFor = (path, value) => ({
     id: path.split("/").at(-1),
@@ -214,6 +216,17 @@ test("beneficiaries and withdrawal requests cannot be read by another owner", as
   assert.equal(await store.getRequest("customer-b", request.request.id), null);
   assert.deepEqual(await store.listBeneficiaries("customer-b"), []);
   assert.deepEqual(await store.listRequests("customer-b"), []);
+});
+
+
+test("rejects withdrawal reservation when the stored reservation total is absent", async () => {
+  const { store, documents, walletPath, beneficiary } = await setup({ includeReservedMinor: false });
+  await assert.rejects(
+    () => store.reserve(reservation({ beneficiaryId: beneficiary.id })),
+    (error) => error.code === "WALLET_BALANCE_SUMMARY_INVALID",
+  );
+  assert.equal(Object.hasOwn(documents.get(walletPath), "reservedMinor"), false);
+  assert.equal([...documents.keys()].some((path) => path.startsWith("withdrawalRequests/")), false);
 });
 
 test("reserves the full entered amount atomically and returns the same request on idempotent replay", async () => {
