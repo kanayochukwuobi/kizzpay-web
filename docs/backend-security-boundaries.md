@@ -308,3 +308,12 @@ A follow-up inspection of the outbox, security-event viewer, Firestore configura
 - **A future reader should be separate and bounded.** It should require verified super-admin authorization, use a signed cursor and stable ordering, cap page size, return only the validated safe event schema, set `Cache-Control: no-store`, and avoid arbitrary filters or unbounded collection scans. If the existing security-event page is to include both sources, define an explicit merged ordering and cursor strategy rather than silently mixing collection queries.
 
 No TTL policy, worker, reader, Firestore deployment or production data was changed or accessed. This is a source/configuration review only; no tests were run.
+
+
+### Read-only admin audit outbox viewer
+
+A bounded `GET /api/admin/audit-outbox/page` route has been added for the transactional outbox. It requires Firebase authentication and super-admin authorization, uses the existing signed cursor codec and security cursor secret, orders by `occurredAt` and document ID, caps page size at 100, and sets `Cache-Control: no-store`. The reader uses the uncached Firestore page adapter and does not expose arbitrary filters or collection names to the caller.
+
+The response is an allowlisted projection. It requires the stored event ID to match the document ID and checks the expected audit category, successful outcome, action shape, actor/resource identity and parseable timestamp. Changed field names are filtered again for sensitive-name patterns and bounded to 30. Submitted values, expiry metadata and unknown document fields are not returned. Malformed rows are omitted rather than rendered as trusted audit events.
+
+This route makes the currently implemented data-plan outbox records readable through a dedicated super-admin endpoint; it does not merge them into the existing security-event feed. It is read-only and does not claim delivery, acknowledgement, retention enforcement or complete audit coverage for other mutation families. The new route tests are authored but have not been executed. No Firestore data or deployed configuration was accessed or changed.
