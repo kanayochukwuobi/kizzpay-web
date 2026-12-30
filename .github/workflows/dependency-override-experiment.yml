@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - kizzpay-rebuild
+      - main
       - main-integration-preflight
 
 permissions:
