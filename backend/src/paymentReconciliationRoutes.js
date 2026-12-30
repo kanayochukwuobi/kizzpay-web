@@ -9,6 +9,10 @@ const FUNDING_REQUEST_CURSOR_SCOPE = {
   networkId: "wallet_funding_requests",
   category: "payment_reconciliation",
 };
+const WEBHOOK_EVENT_CURSOR_SCOPE = {
+  networkId: "paystack_webhook_events",
+  category: "payment_reconciliation",
+};
 
 function maskReference(reference) {
   return typeof reference === "string" && reference.length > 18
@@ -110,6 +114,84 @@ function fundingRequestLinkStatus(payment, request) {
   return "matching";
 }
 
+function timestampIso(value) {
+  if (typeof value === "string" && Number.isFinite(Date.parse(value))) return value;
+  if (value instanceof Date && Number.isFinite(value.getTime())) return value.toISOString();
+  if (typeof value?.toDate === "function") {
+    const date = value.toDate();
+    return date instanceof Date && Number.isFinite(date.getTime()) ? date.toISOString() : null;
+  }
+  if (Number.isSafeInteger(value) && value >= 0) return new Date(value).toISOString();
+  return null;
+}
+
+function maskEventId(eventId) {
+  return typeof eventId === "string" && eventId.length === 64
+    ? eventId.slice(0, 10) + "…" + eventId.slice(-6)
+    : "unavailable";
+}
+
+function classifyWebhookQueueState(id, event, nowMs) {
+  if (!event || event.eventId !== id
+    || !["charge.success", "refund.pending", "refund.processing", "refund.needs-attention",
+      "refund.failed", "refund.processed", "transfer.success", "transfer.failed", "transfer.reversed"].includes(event.eventType)
+    || !Number.isSafeInteger(event.attemptCount) || event.attemptCount < 0) {
+    return "invalid_event_record";
+  }
+  if (event.status === "failed") return "dead_letter";
+  if (event.status === "completed") {
+    return ["ignored_missing_payment", "ignored_missing_withdrawal"].includes(event.outcome)
+      ? "completed_missing_parent" : "completed";
+  }
+  if (event.status !== "pending" || !Number.isSafeInteger(event.nextAttemptAt)
+    || event.nextAttemptAt < 0) return "invalid_event_state";
+
+  const hasLease = typeof event.leaseToken === "string" && event.leaseToken.length > 0;
+  if (hasLease && event.nextAttemptAt > nowMs) return "leased";
+  if (hasLease) return "lease_expired";
+  return event.nextAttemptAt > nowMs ? "retry_scheduled" : "due";
+}
+
+async function inspectWebhookParent(db, event) {
+  const reference = event?.reference;
+  const isTransfer = typeof event?.eventType === "string" && event.eventType.startsWith("transfer.");
+  const validReference = isTransfer
+    ? typeof reference === "string" && /^kizzpay_wd_[a-f0-9]{32}$/.test(reference)
+    : typeof reference === "string" && /^kizzpay_[a-f0-9]{32}$/.test(reference);
+  if (!validReference) return "invalid_reference";
+
+  try {
+    if (isTransfer) {
+      const snapshot = await db.collection("withdrawalRequests")
+        .where("reference", "==", reference)
+        .limit(2)
+        .get();
+      if (snapshot.docs.length === 0) return "missing";
+      if (snapshot.docs.length > 1) return "duplicate";
+      const parent = snapshot.docs[0].data() || {};
+      return parent.reference === reference && typeof parent.ownerUid === "string" && parent.ownerUid.trim()
+        ? "matching" : "mismatch";
+    }
+
+    const expectedId = createHash("sha256").update(reference).digest("hex");
+    const paymentSnapshot = await db.collection("walletPayments").doc(expectedId).get();
+    const duplicateSnapshot = await db.collection("walletPayments")
+      .where("reference", "==", reference)
+      .limit(2)
+      .get();
+    if (duplicateSnapshot.docs.length > 1) return "duplicate";
+    if (!paymentSnapshot.exists) {
+      return duplicateSnapshot.docs.length === 1 ? "misplaced_document" : "missing";
+    }
+    const payment = paymentSnapshot.data() || {};
+    return payment.reference === reference
+      && typeof payment.ownerUid === "string" && payment.ownerUid.trim()
+      ? "matching" : "mismatch";
+  } catch {
+    return "verification_unavailable";
+  }
+}
+
 function classifyPayment(payment, ledger, expectedLedgerId) {
   const hasLedger = Boolean(ledger);
   const ledgerMatches = hasLedger && isMatchingFundingLedger(payment, ledger);
@@ -146,6 +228,7 @@ export function createPaymentReconciliationRouter({
   requireSuperAdmin,
   cursorSecret,
   pageSize = PAGE_SIZE,
+  now = () => Date.now(),
 }) {
   if (typeof getDb !== "function" || typeof readCollectionPage !== "function"
     || typeof requireFirebaseAuth !== "function" || typeof requireSuperAdmin !== "function") {
@@ -153,6 +236,9 @@ export function createPaymentReconciliationRouter({
   }
   if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) {
     throw new TypeError("Payment reconciliation page size must be between 1 and 100.");
+  }
+  if (typeof now !== "function") {
+    throw new TypeError("A webhook event clock is required.");
   }
 
   const codec = typeof cursorSecret === "string" && Buffer.byteLength(cursorSecret, "utf8") >= 32
@@ -373,6 +459,76 @@ export function createPaymentReconciliationRouter({
     } catch (error) {
       console.error("Funding-request reconciliation page read failed:", error?.code || "read_failed");
       return res.status(503).json({ error: "Funding-request reconciliation data is temporarily unavailable." });
+    }
+  });
+
+
+  router.get("/admin/payment-reconciliation/webhook-events/page", requireFirebaseAuth, requireSuperAdmin, async (req, res) => {
+    if (!codec) return res.status(503).json({ error: "Webhook event reconciliation pagination is not configured." });
+    const token = req.query.cursor === undefined ? "" : String(req.query.cursor);
+    let startAfter = [];
+    if (token) {
+      const decoded = codec.decode(token, WEBHOOK_EVENT_CURSOR_SCOPE);
+      if (!decoded.ok) return res.status(400).json({ error: "The webhook event cursor is invalid or expired. Reload the page." });
+      startAfter = decoded.values;
+    }
+
+    try {
+      const currentTime = now();
+      if (!Number.isSafeInteger(currentTime) || currentTime < 0) {
+        throw new TypeError("The webhook event clock returned an invalid timestamp.");
+      }
+      const page = await readCollectionPage("paystackWebhookEvents", {
+        filters: [],
+        orderBy: [
+          { field: "receivedAt", direction: "desc" },
+          { field: "__name__", direction: "desc" },
+        ],
+        limit: pageSize,
+        startAfter,
+      });
+      const db = getDb();
+      const records = await Promise.all(page.documents.map(async ({ id, data = {} }) => {
+        const queueState = classifyWebhookQueueState(id, data, currentTime);
+        const parentIntegrity = await inspectWebhookParent(db, data);
+        const eventType = typeof data.eventType === "string" ? data.eventType : "unknown";
+        const isMissingParentOutcome = ["ignored_missing_payment", "ignored_missing_withdrawal"].includes(data.outcome);
+        const needsReview = queueState === "dead_letter" || queueState === "completed_missing_parent"
+          || queueState === "invalid_event_record" || queueState === "invalid_event_state"
+          || parentIntegrity !== "matching" && queueState !== "invalid_event_record";
+
+        return {
+          id: maskEventId(id),
+          eventType,
+          reference: maskReference(typeof data.reference === "string" ? data.reference : ""),
+          status: typeof data.status === "string" ? data.status : "unknown",
+          queueState,
+          outcome: typeof data.outcome === "string" ? data.outcome : null,
+          parentIntegrity,
+          parentKind: eventType.startsWith("transfer.") ? "withdrawal" : "payment",
+          attemptCount: Number.isSafeInteger(data.attemptCount) && data.attemptCount >= 0
+            ? data.attemptCount : null,
+          lastErrorCode: typeof data.lastErrorCode === "string" ? data.lastErrorCode.slice(0, 80) : null,
+          receivedAt: timestampIso(data.receivedAt),
+          lastAttemptAt: timestampIso(data.lastAttemptAt),
+          completedAt: timestampIso(data.completedAt),
+          failedAt: timestampIso(data.failedAt),
+          nextAttemptAt: Number.isSafeInteger(data.nextAttemptAt) ? data.nextAttemptAt : null,
+          needsReview: needsReview || isMissingParentOutcome,
+        };
+      }));
+      const nextCursor = page.hasMore && page.nextCursor
+        ? codec.encode({ ...WEBHOOK_EVENT_CURSOR_SCOPE, values: page.nextCursor }) : null;
+      return res.set("Cache-Control", "no-store").json({
+        records,
+        hasMore: page.hasMore === true,
+        nextCursor,
+        pageSize,
+        readOnly: true,
+      });
+    } catch (error) {
+      console.error("Webhook event reconciliation page read failed:", error?.code || "read_failed");
+      return res.status(503).json({ error: "Webhook event reconciliation data is temporarily unavailable." });
     }
   });
 
