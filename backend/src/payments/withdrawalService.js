@@ -831,6 +831,7 @@ export function createWithdrawalService({
         await withdrawalStore.releaseOtpFinalization({
           ownerUid: request.ownerUid,
           requestId,
+          claimId: request.otpFinalizationClaimId,
           restoreOtp: true,
         }).catch(() => {});
       }

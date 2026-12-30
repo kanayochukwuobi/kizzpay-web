@@ -252,6 +252,7 @@ function makeHarness({
         throw Object.assign(new Error("OTP not pending"), { code: "WITHDRAWAL_OTP_NOT_PENDING" });
       }
       request.providerStatus = "otp_processing";
+      request.otpFinalizationClaimId = "33333333-3333-4333-8333-333333333333";
       return { ...request, providerTransferCode: request.providerTransferCode, id: requestId };
     },
     async releaseOtpFinalization(input) {
@@ -542,7 +543,8 @@ test("finalizes an OTP transfer server-side and settles only after exact Test Mo
   assert.equal(Object.hasOwn(request, "otp"), false);
   assert.equal(calls.some((call) => call.method === "settleSuccess"), true);
   assert.equal(calls.some((call) => call.method === "releaseOtpFinalization"
-    && call.input.restoreOtp === true), true);
+    && call.input.restoreOtp === true
+    && call.input.claimId === "33333333-3333-4333-8333-333333333333"), true);
 });
 
 test("rejects malformed Paystack OTP before claiming the transfer", async () => {

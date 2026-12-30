@@ -447,7 +447,7 @@ test("rolls back pending-state, OTP-claim and OTP-release transitions when their
     providerStatus: "otp",
     transferCode: "TRF_test12345",
   });
-  await releaseSetup.store.claimOtpFinalization({
+  const releaseClaim = await releaseSetup.store.claimOtpFinalization({
     requestId: releaseRequest.request.id,
     operatorUid: "configured-super-admin",
   });
@@ -455,6 +455,7 @@ test("rolls back pending-state, OTP-claim and OTP-release transitions when their
   await assert.rejects(releaseSetup.store.releaseOtpFinalization({
     ownerUid: "customer-a",
     requestId: releaseRequest.request.id,
+    claimId: releaseClaim.otpFinalizationClaimId,
     restoreOtp: true,
   }), /synthetic audit outbox failure/);
   const afterReleaseFailure = await releaseSetup.store.getRequest("customer-a", releaseRequest.request.id);
@@ -899,11 +900,13 @@ test("claims a transfer OTP once and releases the claim without writing the OTP"
   const released = await store.releaseOtpFinalization({
     ownerUid: "customer-a",
     requestId: reserved.request.id,
+    claimId: claimed.otpFinalizationClaimId,
     restoreOtp: true,
   });
   assert.equal(released.released, true);
   const request = await store.getRequest("customer-a", reserved.request.id);
   assert.equal(request.providerStatus, "otp");
+  assert.equal(request.otpFinalizationClaimId, null);
   assert.equal(request.otpFinalizationClaimedAt, null);
   assert.equal(request.otpFinalizationOperatorUid, null);
   assert.equal(Object.hasOwn(documents.get("withdrawalRequests/" + reserved.request.id), "otp"), false);
@@ -1079,7 +1082,7 @@ test("does not restore an OTP claim after a transfer has already settled", async
     providerStatus: "otp",
     transferCode: "TRF_test12345",
   });
-  await store.claimOtpFinalization({
+  const claimed = await store.claimOtpFinalization({
     requestId: reserved.request.id,
     operatorUid: "configured-super-admin",
   });
@@ -1105,6 +1108,7 @@ test("does not restore an OTP claim after a transfer has already settled", async
   const released = await store.releaseOtpFinalization({
     ownerUid: "customer-a",
     requestId: reserved.request.id,
+    claimId: claimed.otpFinalizationClaimId,
     restoreOtp: true,
   });
   const request = await store.getRequest("customer-a", reserved.request.id);
@@ -1335,4 +1339,75 @@ test("customer beneficiary and withdrawal lists select the newest records before
   const requests = await store.listRequests("customer-a", 2);
   assert.deepEqual(beneficiaries.map((item) => item.id), ["3".repeat(64), "2".repeat(64)]);
   assert.deepEqual(requests.map((item) => item.id), ["7".repeat(64), "6".repeat(64)]);
+});
+
+
+test("a delayed finalizer cannot release a newer recovered OTP claim", async () => {
+  let clock = Date.parse("2026-12-30T12:00:00.000Z");
+  const { store, beneficiary } = await setup({ now: () => clock });
+  const reserved = await store.reserve(reservation({ beneficiaryId: beneficiary.id }));
+  await store.markPending({
+    ownerUid: "customer-a",
+    requestId: reserved.request.id,
+    providerStatus: "otp",
+    transferCode: "TRF_test12345",
+  });
+  const firstClaim = await store.claimOtpFinalization({
+    requestId: reserved.request.id,
+    operatorUid: "first-super-admin",
+  });
+  clock += 120_001;
+  const recoveredClaim = await store.claimOtpFinalization({
+    requestId: reserved.request.id,
+    operatorUid: "second-super-admin",
+  });
+  assert.notEqual(firstClaim.otpFinalizationClaimId, recoveredClaim.otpFinalizationClaimId);
+  const staleRelease = await store.releaseOtpFinalization({
+    ownerUid: "customer-a",
+    requestId: reserved.request.id,
+    claimId: firstClaim.otpFinalizationClaimId,
+    restoreOtp: true,
+  });
+  assert.equal(staleRelease.released, false);
+  let current = await store.getRequest("customer-a", reserved.request.id);
+  assert.equal(current.providerStatus, "otp_processing");
+  assert.equal(current.otpFinalizationOperatorUid, "second-super-admin");
+  assert.equal(current.otpFinalizationClaimId, recoveredClaim.otpFinalizationClaimId);
+  const currentRelease = await store.releaseOtpFinalization({
+    ownerUid: "customer-a",
+    requestId: reserved.request.id,
+    claimId: recoveredClaim.otpFinalizationClaimId,
+    restoreOtp: true,
+  });
+  assert.equal(currentRelease.released, true);
+  current = await store.getRequest("customer-a", reserved.request.id);
+  assert.equal(current.providerStatus, "otp");
+  assert.equal(current.otpFinalizationClaimId, null);
+});
+
+test("malformed OTP approval lease state fails closed and remains visible for review", async () => {
+  const { store, documents, beneficiary } = await setup();
+  const reserved = await store.reserve(reservation({ beneficiaryId: beneficiary.id }));
+  await store.markPending({
+    ownerUid: "customer-a",
+    requestId: reserved.request.id,
+    providerStatus: "otp",
+    transferCode: "TRF_test12345",
+  });
+  const requestPath = "withdrawalRequests/" + reserved.request.id;
+  documents.set(requestPath, {
+    ...documents.get(requestPath),
+    providerStatus: "otp_processing",
+    otpFinalizationClaimedAt: "not-a-timestamp",
+    otpFinalizationOperatorUid: "previous-super-admin",
+  });
+  await assert.rejects(
+    () => store.claimOtpFinalization({
+      requestId: reserved.request.id,
+      operatorUid: "current-super-admin",
+    }),
+    (error) => error.code === "OTP_APPROVAL_CLAIM_STATE_INVALID",
+  );
+  const pending = await store.listOtpPendingRequests();
+  assert.equal(pending.some((item) => item.id === reserved.request.id), true);
 });

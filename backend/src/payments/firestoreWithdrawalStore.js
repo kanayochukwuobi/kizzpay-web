@@ -811,7 +811,8 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           const claimedAtMs = claimedAt instanceof Date ? claimedAt.getTime()
             : typeof claimedAt?.toMillis === "function" ? claimedAt.toMillis()
               : typeof claimedAt === "string" ? Date.parse(claimedAt) : NaN;
-          return Number.isFinite(claimedAtMs) && now() - claimedAtMs >= 120_000;
+          // Invalid lease metadata remains visible for owner-only review.
+          return !Number.isFinite(claimedAtMs) || now() - claimedAtMs >= 120_000;
         })
         .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))));
     },
@@ -1080,20 +1081,30 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
         const claimedAtMs = claimedAt instanceof Date ? claimedAt.getTime()
           : typeof claimedAt?.toMillis === "function" ? claimedAt.toMillis()
             : typeof claimedAt === "string" ? Date.parse(claimedAt) : NaN;
-        if (current.providerStatus === "otp_processing" && Number.isFinite(claimedAtMs)
-          && now() - claimedAtMs < 120_000) {
-          throw fail("Another approval attempt is already being processed.", "OTP_APPROVAL_IN_PROGRESS");
+        if (current.providerStatus === "otp_processing") {
+          if (!Number.isFinite(claimedAtMs)) {
+            throw fail(
+              "The existing OTP approval claim has invalid lease data. Verify the transfer status before approving it.",
+              "OTP_APPROVAL_CLAIM_STATE_INVALID",
+            );
+          }
+          if (now() - claimedAtMs < 120_000) {
+            throw fail("Another approval attempt is already being processed.", "OTP_APPROVAL_IN_PROGRESS");
+          }
         }
         const recovered = current.providerStatus === "otp_processing";
+        const claimId = randomUUID();
         const claimed = {
           ...current,
           id: requestId,
           providerStatus: "otp_processing",
+          otpFinalizationClaimId: claimId,
           otpFinalizationClaimedAt: new Date(now()),
           otpFinalizationOperatorUid: operatorUid.trim(),
         };
         transaction.update(ref, {
           providerStatus: "otp_processing",
+          otpFinalizationClaimId: claimId,
           otpFinalizationClaimedAt: claimed.otpFinalizationClaimedAt,
           otpFinalizationOperatorUid: claimed.otpFinalizationOperatorUid,
           updatedAt: serverTimestamp(),
@@ -1115,8 +1126,9 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
       });
     },
 
-    async releaseOtpFinalization({ ownerUid, requestId, restoreOtp = true }) {
-      if (!validOwner(ownerUid) || !validId(requestId) || typeof restoreOtp !== "boolean") {
+    async releaseOtpFinalization({ ownerUid, requestId, claimId, restoreOtp = true }) {
+      if (!validOwner(ownerUid) || !validId(requestId) || !validUuid(claimId)
+        || typeof restoreOtp !== "boolean") {
         throw new TypeError("A valid transfer approval release is required.");
       }
       const ref = requestCollection.doc(requestId);
@@ -1129,11 +1141,15 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           return Object.freeze({ released: false });
         }
         const current = snapshot.data();
-        if (current.status !== "pending" || current.providerStatus !== "otp_processing") {
+        // A delayed request may release only its original claim, never a newer
+        // claim recovered by another operator.
+        if (current.otpFinalizationClaimId !== claimId
+          || current.status !== "pending" || current.providerStatus !== "otp_processing") {
           return Object.freeze({ released: false });
         }
         transaction.update(ref, {
           providerStatus: restoreOtp ? "otp" : "unknown",
+          otpFinalizationClaimId: null,
           otpFinalizationClaimedAt: null,
           otpFinalizationOperatorUid: null,
           updatedAt: serverTimestamp(),
