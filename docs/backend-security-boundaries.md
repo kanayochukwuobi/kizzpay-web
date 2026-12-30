@@ -144,27 +144,24 @@ The webhook inbox stores a deterministic event ID derived from the exact signed 
 
 The separate payment-store `markCredited` method remains a legacy status-mutating interface. The inspected `walletFundingService.verify` path calls the atomic ledger writer instead. A targeted review of the main funding composition, webhook, wallet and route modules found no runtime call sites for `markCredited`; store tests still call it directly. This targeted review is not a full-repository proof, so keep the method isolated from the production funding path and verify all references before considering removal.
 
-The withdrawal-history and reservation-history composite indexes, plus the `paystackWebhookEvents(eventType, reference)` composite index used for logical duplicate-delivery checks, are present in `firestore.indexes.json`; they still require deployment and confirmation in the target Firebase project. Regression tests have been added for owner isolation, newest-first history, withdrawal journal integrity, aggregate reservation consistency, payment and funding-request identity links, duplicate references, webhook dead-letter/parent consistency, worker lease visibility, logical duplicate-delivery detection, webhook timestamp-cursor round trips and per-record read failures. They have not yet been executed in this environment.
+The withdrawal-history and reservation-history composite indexes, plus the `paystackWebhookEvents(eventType, reference)` composite index used for logical duplicate-delivery checks, are present in `firestore.indexes.json`; they still require deployment and confirmation in the target Firebase project. Regression tests have been added for owner isolation, newest-first history, withdrawal journal integrity, aggregate reservation consistency, payment and funding-request identity links, duplicate references, webhook dead-letter/parent consistency, worker lease visibility, logical duplicate-delivery detection, webhook timestamp-cursor round trips, per-record read failures and fail-closed wallet initialization when historical records exist. They have not yet been executed in this environment.
 
 ### Remaining orphan/migration concern
 
-New-owner wallet initialization checks for existing wallet-ledger records and wallet summary documents before creating zero-balance summaries. It does not check `walletPayments`, `walletFundingRequests` or `withdrawalRequests` for pre-existing financial records. If a legacy or damaged account has payment/withdrawal records but its ledger and wallet-summary documents are missing, this initialization path may create zero summaries while related financial records remain unresolved. This path was not changed; migration and reconciliation policy should account for those related collections before treating an absent ledger as proof that an account is new.
+New-owner wallet initialization now checks for owner-scoped records in `walletPayments`, `walletFundingRequests` and `withdrawalRequests`, in addition to the wallet ledger and four wallet summary documents, before creating zero-balance summaries. If any such historical financial record exists while the migration marker is absent, automatic zero-summary creation stops with `WALLET_BALANCE_MIGRATION_REQUIRED`. The guard is transactional and read-only with respect to those source collections; it does not derive balances, modify historical records, or attempt a repair. This prevents an absent ledger alone from being treated as proof that an account is new.
 
-#### Wallet initialization safeguards required before modifying this path
+#### Wallet initialization guard and migration boundary
 
-The current initialization transaction proves only that there is no owner ledger row and none of the four expected wallet summary documents. That is insufficient evidence that the owner is a genuinely new wallet user: payment records, initialization reservations or withdrawal requests can exist independently of a healthy ledger/summary set.
+The initializer now checks the owner-scoped collections below inside the same Firestore transaction, before it writes any zero-balance summary or migration marker:
 
-Before changing the initializer, the migration decision should be based on all relevant owner-scoped evidence:
+1. `walletPayments`, including pending, failed, abandoned and refunded payment records.
+2. `walletFundingRequests`, regardless of initialization status.
+3. `withdrawalRequests`, including terminal requests.
+4. `walletLedger`, followed by the existing checks for all four expected `walletAccounts` summaries and `walletBalanceMigrations`.
 
-1. Existing `walletLedger` records.
-2. Any `walletPayments` record, including failed, abandoned, refunded or pending records.
-3. Any `walletFundingRequests` reservation, regardless of its current initialization status.
-4. Any `withdrawalRequests` record, including terminal records and requests whose reservation/ledger links need reconciliation.
-5. All four expected `walletAccounts` summaries and the `walletBalanceMigrations` marker.
+If any of these historical records exists while the migration marker is absent, initialization stops with `WALLET_BALANCE_MIGRATION_REQUIRED`. Regression tests cover each historical collection, verify that no wallet summaries or migration marker are written, and confirm that another customer's records do not block a new owner.
 
-A safe future guard should block automatic zero-summary creation whenever any of those financial records exist but the migration marker or expected summaries are absent/incomplete. It should return the existing migration-required condition and leave every source record unchanged. It must not infer a balance from payment amounts, provider event outcomes, funding-attempt counts or withdrawal request amounts. The wallet ledger remains the authoritative posted-balance history; active withdrawal requests are a separate reservation check against the spend-wallet `reservedMinor`.
-
-This review did not alter `initializeEmptyWalletForNewOwner` or create wallet summaries. The guard needs dedicated migration tests and a documented owner-by-owner recovery procedure before it is implemented. The new webhook inbox panel is read-only and does not repair, requeue, complete or otherwise mutate webhook events.
+This is a fail-closed initialization guard, not a migration or repair operation. It does not infer balances from payment amounts, provider event outcomes, funding-attempt counts or withdrawal request amounts. The wallet ledger remains the authoritative posted-balance history; active withdrawal requests are a separate reservation check against the spend-wallet `reservedMinor`. Existing records are left unchanged and require a separate owner-by-owner migration/reconciliation procedure. The new webhook inbox panel is read-only and does not repair, requeue, complete or otherwise mutate webhook events.
 
 ## 7. Review conclusion
 
