@@ -434,7 +434,7 @@ test("rolls back pending-state, OTP-claim and OTP-release transitions when their
   }), /synthetic audit outbox failure/);
   const afterClaimFailure = await claimSetup.store.getRequest("customer-a", claimRequest.request.id);
   assert.equal(afterClaimFailure.providerStatus, "otp");
-  assert.equal(afterClaimFailure.otpFinalizationOperatorUid, undefined);
+  assert.equal(afterClaimFailure.otpFinalizationOperatorUid, null);
   assert.equal([...claimSetup.documents.values()].some((item) =>
     item?.action === "withdrawal_otp_finalization_claimed"), false);
 
