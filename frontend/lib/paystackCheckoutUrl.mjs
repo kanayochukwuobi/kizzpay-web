@@ -7,7 +7,6 @@ export function isAllowedPaystackCheckoutUrl(value, {
     const url = new URL(value);
     const isPaystack = url.protocol === "https:"
       && url.hostname === "checkout.paystack.com"
-      && !url.port
       && !url.username
       && !url.password;
     if (isPaystack) return true;
