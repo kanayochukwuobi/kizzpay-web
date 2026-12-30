@@ -40,4 +40,17 @@ for (const item of overrides) {
   duplicateOverrides.add(key);
 }
 
-process.stdout.write("Firestore retention configuration is valid: adminAuditOutbox.expiresAt TTL is declared; securityEvents TTL is unchanged.\n");
+const reversalCaseIndexes = config.indexes.filter((item) =>
+  item?.collectionGroup === "withdrawalReversalCases"
+  && item?.queryScope === "COLLECTION"
+  && JSON.stringify(item.fields) === JSON.stringify([
+    { fieldPath: "status", order: "ASCENDING" },
+    { fieldPath: "createdAt", order: "DESCENDING" },
+    { fieldPath: "__name__", order: "DESCENDING" },
+  ])
+);
+if (reversalCaseIndexes.length !== 1) {
+  throw new Error("Exactly one bounded status/createdAt index is required for the withdrawal reversal review queue.");
+}
+
+process.stdout.write("Firestore retention and reversal review index configuration is valid.\\n");
