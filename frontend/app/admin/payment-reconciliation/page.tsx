@@ -156,24 +156,45 @@ export default function AdminPaymentReconciliationPage() {
   }, [user, router]);
 
   const loadFirstPage = useCallback(async () => {
-    const [result, fundingRequestResult, webhookEventResult] = await Promise.all([
+    const [paymentResult, fundingRequestResult, webhookEventResult] = await Promise.allSettled([
       requestPage(),
       requestFundingRequestPage(),
       requestWebhookEventPage(),
     ]);
-    setRecords(Array.isArray(result.records) ? result.records as ReconciliationRecord[] : []);
-    setNextCursor(typeof result.nextCursor === "string" ? result.nextCursor : null);
-    setHasMore(result.hasMore === true);
-    setFundingRequestRecords(Array.isArray(fundingRequestResult.records)
-      ? fundingRequestResult.records as FundingRequestReconciliationRecord[] : []);
-    setFundingRequestNextCursor(typeof fundingRequestResult.nextCursor === "string"
-      ? fundingRequestResult.nextCursor : null);
-    setFundingRequestHasMore(fundingRequestResult.hasMore === true);
-    setWebhookEventRecords(Array.isArray(webhookEventResult.records)
-      ? webhookEventResult.records as WebhookEventReconciliationRecord[] : []);
-    setWebhookEventNextCursor(typeof webhookEventResult.nextCursor === "string"
-      ? webhookEventResult.nextCursor : null);
-    setWebhookEventHasMore(webhookEventResult.hasMore === true);
+    if (paymentResult.status === "rejected") throw paymentResult.reason;
+
+    const paymentData = paymentResult.value;
+    setRecords(Array.isArray(paymentData.records) ? paymentData.records as ReconciliationRecord[] : []);
+    setNextCursor(typeof paymentData.nextCursor === "string" ? paymentData.nextCursor : null);
+    setHasMore(paymentData.hasMore === true);
+
+    const sectionErrors: string[] = [];
+    if (fundingRequestResult.status === "fulfilled") {
+      const data = fundingRequestResult.value;
+      setFundingRequestRecords(Array.isArray(data.records)
+        ? data.records as FundingRequestReconciliationRecord[] : []);
+      setFundingRequestNextCursor(typeof data.nextCursor === "string" ? data.nextCursor : null);
+      setFundingRequestHasMore(data.hasMore === true);
+    } else {
+      setFundingRequestRecords([]);
+      setFundingRequestNextCursor(null);
+      setFundingRequestHasMore(false);
+      sectionErrors.push("Funding-request history is temporarily unavailable.");
+    }
+
+    if (webhookEventResult.status === "fulfilled") {
+      const data = webhookEventResult.value;
+      setWebhookEventRecords(Array.isArray(data.records)
+        ? data.records as WebhookEventReconciliationRecord[] : []);
+      setWebhookEventNextCursor(typeof data.nextCursor === "string" ? data.nextCursor : null);
+      setWebhookEventHasMore(data.hasMore === true);
+    } else {
+      setWebhookEventRecords([]);
+      setWebhookEventNextCursor(null);
+      setWebhookEventHasMore(false);
+      sectionErrors.push("Webhook event history is temporarily unavailable.");
+    }
+    setNotice(sectionErrors.join(" "));
   }, [requestPage, requestFundingRequestPage, requestWebhookEventPage]);
 
   const loadMore = useCallback(async () => {
