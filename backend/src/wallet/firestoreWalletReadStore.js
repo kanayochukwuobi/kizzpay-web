@@ -114,6 +114,10 @@ export function createFirestoreWalletReadStore({ db }) {
         throw new TypeError("A valid wallet owner is required.");
       }
       const normalizedOwner = ownerUid.trim();
+      const userSnapshot = await db.collection("users").doc(normalizedOwner).get();
+      if (userSnapshot.exists && containsLegacyWalletField(userSnapshot.data() || {})) {
+        throw migrationRequiredError();
+      }
       const migrationRef = db.collection("walletBalanceMigrations")
         .doc(buildWalletBalanceMigrationDocumentId(normalizedOwner));
       let migration = await migrationRef.get();
