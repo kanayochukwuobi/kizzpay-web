@@ -62,7 +62,7 @@ test("owner reconciliation classifies matching ledger and pending records withou
   const ledgerId = buildLedgerDocumentId(ownerUid, `payment:${REFERENCE}`);
   await withApi({
     documents: [
-      { id: "payment-doc", data: { reference: REFERENCE, ownerUid, amountMinor: 25000, currency: "NGN", status: "credited", createdAt: "2026-12-23T00:00:00.000Z" } },
+      { id: "payment-doc", data: { reference: REFERENCE, ownerUid, amountMinor: 25000, currency: "NGN", status: "credited", ledgerId, createdAt: "2026-12-23T00:00:00.000Z" } },
       { id: "pending-doc", data: { reference: "kizzpay_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", ownerUid, amountMinor: 5000, currency: "NGN", status: "pending", createdAt: "2026-12-22T00:00:00.000Z" } },
     ],
     ledgerById: new Map([[ledgerId, makeLedger(ownerUid, 25000)]]),
@@ -74,6 +74,7 @@ test("owner reconciliation classifies matching ledger and pending records withou
     assert.equal(body.readOnly, true);
     assert.equal(body.records[0].classification, "reconciled");
     assert.equal(body.records[0].ledgerStatus, "matching");
+    assert.equal(body.records[0].paymentLedgerLinkStatus, "matching");
     assert.equal(body.records[0].reference.includes(REFERENCE), false);
     assert.equal(body.records[0].ownerUid.includes(ownerUid), false);
     assert.equal(body.records[1].classification, "pending");
@@ -119,7 +120,8 @@ test("flags an abandoned payment that unexpectedly has a matching ledger entry",
     const body = await (await fetch(base + "/api/admin/payment-reconciliation/page")).json();
     assert.equal(body.records[0].paymentStatus, "abandoned");
     assert.equal(body.records[0].ledgerStatus, "matching");
-    assert.equal(body.records[0].classification, "abandoned_payment_has_ledger");
+    assert.equal(body.records[0].classification, "payment_ledger_link_missing");
+    assert.equal(body.records[0].paymentLedgerLinkStatus, "missing");
   });
 });
 
@@ -133,6 +135,39 @@ test("flags a ledger/payment amount mismatch without changing either record", as
     const body = await (await fetch(base + "/api/admin/payment-reconciliation/page")).json();
     assert.equal(body.records[0].classification, "ledger_mismatch");
     assert.equal(body.records[0].ledgerStatus, "mismatch");
+  });
+});
+
+test("flags a payment record whose saved ledger link disagrees with its deterministic ledger", async () => {
+  const ownerUid = "customer-owner-123456";
+  const ledgerId = buildLedgerDocumentId(ownerUid, `payment:${REFERENCE}`);
+  await withApi({
+    documents: [{ id: "payment-doc", data: {
+      reference: REFERENCE, ownerUid, amountMinor: 25000, currency: "NGN",
+      status: "credited", ledgerId: "f".repeat(64),
+    } }],
+    ledgerById: new Map([[ledgerId, makeLedger(ownerUid, 25000)]]),
+  }, async (base) => {
+    const body = await (await fetch(base + "/api/admin/payment-reconciliation/page")).json();
+    assert.equal(body.records[0].ledgerStatus, "matching");
+    assert.equal(body.records[0].paymentLedgerLinkStatus, "mismatch");
+    assert.equal(body.records[0].classification, "payment_ledger_link_mismatch");
+  });
+});
+
+test("flags an orphaned saved payment ledger link when its deterministic ledger is absent", async () => {
+  const ownerUid = "customer-owner-123456";
+  const ledgerId = buildLedgerDocumentId(ownerUid, `payment:${REFERENCE}`);
+  await withApi({
+    documents: [{ id: "payment-doc", data: {
+      reference: REFERENCE, ownerUid, amountMinor: 25000, currency: "NGN",
+      status: "credited", ledgerId,
+    } }],
+  }, async (base) => {
+    const body = await (await fetch(base + "/api/admin/payment-reconciliation/page")).json();
+    assert.equal(body.records[0].ledgerStatus, "not_found");
+    assert.equal(body.records[0].paymentLedgerLinkStatus, "orphaned");
+    assert.equal(body.records[0].classification, "payment_ledger_orphaned");
   });
 });
 
@@ -157,7 +192,7 @@ test("flags credited payments whose processed refund still requires wallet recon
   await withApi({
     documents: [{ id: "payment-doc", data: {
       reference: REFERENCE, ownerUid, amountMinor: 25000, currency: "NGN",
-      status: "credited", refundStatus: "processed", refundAmountMinor: 25000,
+      status: "credited", ledgerId, refundStatus: "processed", refundAmountMinor: 25000,
       refundSettlementRequired: true,
     } }],
     ledgerById: new Map([[ledgerId, makeLedger(ownerUid, 25000)]]),
