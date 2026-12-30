@@ -1091,8 +1091,11 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           if (now() - claimedAtMs < 120_000) {
             throw fail("Another approval attempt is already being processed.", "OTP_APPROVAL_IN_PROGRESS");
           }
+          throw fail(
+            "The previous OTP approval lease expired. Verify the existing transfer status before submitting another OTP.",
+            "OTP_APPROVAL_RECONCILIATION_REQUIRED",
+          );
         }
-        const recovered = current.providerStatus === "otp_processing";
         const claimId = randomUUID();
         const claimed = {
           ...current,
@@ -1111,16 +1114,14 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
         });
         transaction.create(auditRef, createAdminAuditOutboxEvent({
           eventId,
-          action: recovered
-            ? "withdrawal_otp_finalization_recovered"
-            : "withdrawal_otp_finalization_claimed",
+          action: "withdrawal_otp_finalization_claimed",
           actorUid: operatorUid.trim(),
           resourceType: "withdrawalRequests",
           resourceId: requestId,
           changedFields: ["providerStatus", "updatedAt"],
           method: "POST",
           occurredAt,
-          severity: recovered ? "warning" : "info",
+          severity: "info",
         }));
         return Object.freeze(claimed);
       });
@@ -1207,6 +1208,7 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           providerVerificationReason: verificationReason,
           providerReportedAmountMinor,
           ...(validTransferCode(transferCode) ? { providerTransferCode: transferCode } : {}),
+          otpFinalizationClaimId: null,
           otpFinalizationClaimedAt: null,
           otpFinalizationOperatorUid: null,
           updatedAt: serverTimestamp(),
@@ -1321,6 +1323,7 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           providerVerificationReason: null,
           providerReportedAmountMinor: null,
           providerTransferCode: validTransferCode(transferCode) ? transferCode : current.providerTransferCode || null,
+          otpFinalizationClaimId: null,
           otpFinalizationClaimedAt: null,
           otpFinalizationOperatorUid: null,
           ledgerId, settledAt: serverTimestamp(), updatedAt: serverTimestamp(),
@@ -1379,6 +1382,9 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           providerStatus,
           providerVerificationReason: null,
           providerReportedAmountMinor: null,
+          otpFinalizationClaimId: null,
+          otpFinalizationClaimedAt: null,
+          otpFinalizationOperatorUid: null,
           updatedAt: serverTimestamp(),
         };
         transaction.update(balanceRef, {

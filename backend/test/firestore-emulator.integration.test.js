@@ -415,6 +415,21 @@ test("real Firestore fences release to the exact OTP finalization claim", {
   await db.collection("withdrawalRequests").doc(reserved.request.id).update({
     otpFinalizationClaimedAt: new Date(Date.now() - 121_000),
   });
+  await assert.rejects(
+    () => withdrawalStore.claimOtpFinalization({
+      requestId: reserved.request.id,
+      operatorUid: "emulator-second-super-admin",
+    }),
+    (error) => error.code === "OTP_APPROVAL_RECONCILIATION_REQUIRED",
+  );
+  // Reconciliation is represented by the store receiving the provider-verified
+  // OTP state; this integration test performs no provider request.
+  await withdrawalStore.markPending({
+    ownerUid,
+    requestId: reserved.request.id,
+    providerStatus: "otp",
+    transferCode: "TRF_" + randomUUID().replaceAll("-", ""),
+  });
   const recoveredClaim = await withdrawalStore.claimOtpFinalization({
     requestId: reserved.request.id,
     operatorUid: "emulator-second-super-admin",

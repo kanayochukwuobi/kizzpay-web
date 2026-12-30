@@ -1137,6 +1137,13 @@ test("makes abandoned OTP finalization claims visible again after the lease expi
     otpFinalizationClaimedAt: new Date(Date.now() - 121_000),
   });
 
+  await assert.rejects(
+    () => store.claimOtpFinalization({
+      requestId: reserved.request.id,
+      operatorUid: "second-super-admin",
+    }),
+    (error) => error.code === "OTP_APPROVAL_RECONCILIATION_REQUIRED",
+  );
   const visible = await store.listOtpPendingRequests();
   assert.equal(visible.length, 1);
   assert.equal(visible[0].id, reserved.request.id);
@@ -1357,6 +1364,21 @@ test("a delayed finalizer cannot release a newer recovered OTP claim", async () 
     operatorUid: "first-super-admin",
   });
   clock += 120_001;
+  await assert.rejects(
+    () => store.claimOtpFinalization({
+      requestId: reserved.request.id,
+      operatorUid: "second-super-admin",
+    }),
+    (error) => error.code === "OTP_APPROVAL_RECONCILIATION_REQUIRED",
+  );
+  // This represents a separate exact-reference provider verification returning
+  // the transfer to the OTP state before another claim can be created.
+  await store.markPending({
+    ownerUid: "customer-a",
+    requestId: reserved.request.id,
+    providerStatus: "otp",
+    transferCode: "TRF_test12345",
+  });
   const recoveredClaim = await store.claimOtpFinalization({
     requestId: reserved.request.id,
     operatorUid: "second-super-admin",

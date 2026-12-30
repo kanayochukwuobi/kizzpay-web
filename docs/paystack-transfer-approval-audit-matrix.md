@@ -39,7 +39,7 @@ The route requires Firebase authentication and super-admin authorization, applie
 ### OTP finalization claim and release
 
 - `claimOtpFinalization` transactionally verifies that the request is pending and OTP-eligible, then changes `providerStatus` to `otp_processing` and stores the operator UID and claim time.
-- A recent claim blocks another attempt; stale claims can be recovered after the two-minute guard. Each claim carries a unique fencing ID, so a delayed request can release only its own lease and cannot clear a newer recovered claim. Malformed active-claim timestamps fail closed and remain visible in the owner-only approval queue for manual review.
+- A recent claim blocks another attempt. An expired claim remains visible after the two-minute guard but cannot be reclaimed by submitting another OTP; the separate verify endpoint must reconcile the existing provider reference first. Only a verified response that restores the request to OTP state permits a new claim. Each claim carries a unique fencing ID, so delayed cleanup can release only its own claim. Malformed active-claim timestamps fail closed and remain visible in the owner-only approval queue for manual review.
 - `releaseOtpFinalization` clears the claim and restores `otp` (or `unknown` when requested) only while the request remains pending and in `otp_processing`.
 - Both transitions now create schema-v1 administrator outbox rows in the same Firestore transaction. The event records the verified operator UID, internal request ID and safe changed-field names only. A legacy claim without a valid persisted operator UID uses the explicitly identified `withdrawal_service` v2 event for release rather than inventing a human actor.
 
