@@ -50,6 +50,7 @@ import { createWithdrawalService } from "./payments/withdrawalService.js";
 import { createWithdrawalRouter } from "./payments/withdrawalRoutes.js";
 import { createPaystackTransferApprovalRouter } from "./payments/paystackTransferApprovalRoutes.js";
 import { createAdminWithdrawalRouter } from "./payments/adminWithdrawalRoutes.js";
+import { createWithdrawalReversalCaseRouter } from "./withdrawalReversalCaseRoutes.js";
 import { createTransactionPinService } from "./security/transactionPinService.js";
 import { createTransactionPinRouter } from "./security/transactionPinRoutes.js";
 import { createCustomerSettingsRouter } from "./customerSettingsRoutes.js";
@@ -363,6 +364,20 @@ app.use("/api/wallets", createWalletRouter({
 // tell the frontend whether provider reconciliation is currently available.
 const paymentProvider = createConfiguredPaymentProvider();
 
+// The reversal review queue is read-only and remains available to super-admins
+// even when the Test Mode provider is disabled. It never performs compensation.
+const withdrawalDb = transactionPinDb;
+const withdrawalStore = createFirestoreWithdrawalStore({
+  db: withdrawalDb,
+  serverTimestamp: () => FieldValue.serverTimestamp(),
+});
+app.use("/api", createWithdrawalReversalCaseRouter({
+  readCollectionPage: readCatalogueCollectionPageUncached,
+  requireFirebaseAuth,
+  requireSuperAdmin,
+  cursorSecret: process.env.SECURITY_LOG_CURSOR_SECRET,
+}));
+
 // This authenticated, owner-scoped read-only endpoint remains available even
 // when payment processing is disabled. It cannot initialize or verify payments.
 const paymentAttemptReadStore = createFirestorePaymentAttemptReadStore({ db: transactionPinDb });
@@ -387,11 +402,6 @@ if (paymentProvider) {
   // Bank payout APIs are mounted only when the validated Test Mode provider
   // is active. The store retains only verified recipient codes and masked
   // account details; all wallet reservations and settlements are backend-only.
-  const withdrawalDb = transactionPinDb;
-  const withdrawalStore = createFirestoreWithdrawalStore({
-    db: withdrawalDb,
-    serverTimestamp: () => FieldValue.serverTimestamp(),
-  });
   const withdrawalService = createWithdrawalService({
     provider: paymentProvider,
     withdrawalStore,
