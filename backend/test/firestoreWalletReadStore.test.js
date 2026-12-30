@@ -199,6 +199,8 @@ test("does not initialize zero balances over a legacy wallet field in the user d
   for (const userRecord of [
     { uid: "legacy-profile-balance", walletBalance: 7500 },
     { uid: "legacy-profile-balance", legacyWallet: { balanceMinor: 0 } },
+    { uid: "legacy-profile-balance", walletAmount: 7500 },
+    { uid: "legacy-profile-balance", legacyAccount: { availableBalance: 0 } },
   ]) {
     const ownerUid = "legacy-profile-balance";
     const db = fakeSummaryDb(ownerUid, { migrationStatus: null, userRecord });
