@@ -411,7 +411,7 @@ export function analyzeWalletBalancePreflight(input) {
       if (!KNOWN_PAYMENT_STATUSES.has(payment.status)) {
         addIssue(issues, "PAYMENT_STATUS_UNKNOWN", "MANUAL_REVIEW_REQUIRED", "walletPayments");
       }
-      const expectedLedgerId = buildLedgerDocumentId(ownerUid, "payment:" + payment.reference);
+      const expectedLedgerId = ledgerDocumentId(ownerUid, "payment:" + payment.reference);
       const expectedLedger = ledgerById.get(expectedLedgerId);
       if (payment.ledgerId && payment.ledgerId !== expectedLedgerId) {
         addIssue(issues, "PAYMENT_LEDGER_LINK_MISMATCH", "BLOCKED", "walletPayments");
@@ -507,7 +507,7 @@ export function analyzeWalletBalancePreflight(input) {
       }
 
       const idempotencyKey = "withdrawal:" + row.id;
-      const expectedLedgerId = buildLedgerDocumentId(ownerUid, idempotencyKey);
+      const expectedLedgerId = ledgerDocumentId(ownerUid, idempotencyKey);
       const linkedLedger = ledgerById.get(expectedLedgerId);
       if (request.ledgerId && request.ledgerId !== expectedLedgerId) {
         addIssue(issues, "WITHDRAWAL_LEDGER_LINK_MISMATCH", "BLOCKED", "withdrawalRequests");
