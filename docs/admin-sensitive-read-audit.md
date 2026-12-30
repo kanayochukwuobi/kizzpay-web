@@ -7,3 +7,11 @@ Each event contains a random ID, allow-listed action, fixed resource type and AP
 The recorder runs after endpoint authentication and authorization. It retries a failed Firestore create up to three times with the same event ID. If persistence still fails, the endpoint returns HTTP 503 and does not execute its protected data read. Unauthorized requests are captured by the existing general security event recorder.
 
 A 90-day TTL declaration and ordered composite index are included in repository configuration and CI validation. They are not deployed by this change. Automatic deletion is not active until deployment and verification; Firestore TTL cleanup is asynchronous. The read-access audit viewer is super-admin-only and excluded from self-auditing to avoid recursive entries.
+
+## Reviewed exclusions
+
+The admin overview is deliberately excluded from this financial/security read journal. Its endpoint uses aggregate count queries for `serviceCatalog` and `promotions` and returns only those counts plus a boolean indicating whether the verified account matches the configured super-admin identity. It does not fetch customer rows, payment balances, transactions or withdrawal records. The admin auth-check endpoint returns only a role/authorization result.
+
+Admin catalogue listing endpoints for airtime networks, data plans, games, game packs, promotions and the service catalogue return product/configuration records rather than customer or wallet source records. The data-plan admin list now uses an explicit response projection containing only the fields required by its editor; unexpected Firestore properties such as owner IDs, emails or provider configuration are omitted.
+
+Customer wallet, transaction-history and funding-attempt endpoints are authenticated and owner-scoped using the UID from verified Firebase authentication. They do not accept a client-selected owner UID as the source of authority, so they are not part of this admin read journal.
