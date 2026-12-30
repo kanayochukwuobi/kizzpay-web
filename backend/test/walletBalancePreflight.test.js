@@ -628,3 +628,172 @@ test("blocks funding-request documents whose IDs are not SHA-256-shaped", () => 
   assert.ok(report.owners[0].findings.some((item) =>
     item.code === "FUNDING_REQUEST_INVALID"));
 });
+
+test("accepts a genuinely new owner with no wallet or financial history as uninitialized", () => {
+  const fixture = baseFixture();
+  for (const name of [
+    "walletLedger", "walletAccounts", "walletPayments",
+    "walletFundingRequests", "withdrawalRequests", "walletBalanceMigrations",
+  ]) {
+    fixture.collections[name].documents = [];
+  }
+
+  const report = analyze(fixture);
+  assert.equal(report.outcome, "READY_FOR_MANUAL_REVIEW");
+  assert.ok(report.owners[0].findings.some((item) =>
+    item.code === "EMPTY_WALLET_NOT_INITIALIZED" && item.severity === "INFO"));
+  assert.equal(report.owners[0].findings.some((item) => item.code === "WALLET_SUMMARY_MISSING"), false);
+  assert.equal(report.migrationAuthorized, false);
+});
+
+test("accepts a fully refunded payment that was never credited to the wallet", () => {
+  const fixture = baseFixture();
+  const payment = fixture.collections.walletPayments.documents[0].data;
+  Object.assign(payment, {
+    status: "refunded",
+    ledgerId: null,
+    refundStatus: "processed",
+    refundAmountMinor: 10000,
+    refundReference: "refund_ref_123",
+    refundCurrency: "NGN",
+    refundDomain: "test",
+    refundUpdatedAt: CREATED_AT,
+    refundProcessedAt: CREATED_AT,
+    refundSettlementRequired: false,
+  });
+  fixture.collections.walletLedger.documents = [];
+  fixture.collections.walletAccounts.documents[0].data.balanceMinor = 0;
+
+  const report = analyze(fixture);
+  assert.equal(report.outcome, "READY_FOR_MANUAL_REVIEW");
+  assert.ok(report.owners[0].findings.some((item) =>
+    item.code === "PROVIDER_REFUNDED_UNCREDITED_PAYMENT" && item.severity === "INFO"));
+});
+
+test("blocks a processed refund on a credited payment when the settlement flag is missing", () => {
+  const fixture = baseFixture();
+  Object.assign(fixture.collections.walletPayments.documents[0].data, {
+    refundStatus: "processed",
+    refundAmountMinor: 10000,
+    refundReference: "refund_ref_123",
+    refundCurrency: "NGN",
+    refundDomain: "test",
+    refundUpdatedAt: CREATED_AT,
+    refundProcessedAt: CREATED_AT,
+    refundSettlementRequired: false,
+  });
+
+  const report = analyze(fixture);
+  assert.equal(report.outcome, "BLOCKED");
+  assert.ok(report.owners[0].findings.some((item) =>
+    item.code === "CREDITED_REFUND_SETTLEMENT_FLAG_MISSING"));
+});
+
+test("does not treat a failed refund attempt as a wallet debit", () => {
+  const fixture = baseFixture();
+  Object.assign(fixture.collections.walletPayments.documents[0].data, {
+    refundStatus: "failed",
+    refundAmountMinor: 10000,
+    refundReference: "refund_ref_123",
+    refundCurrency: "NGN",
+    refundDomain: "test",
+    refundUpdatedAt: CREATED_AT,
+    refundSettlementRequired: false,
+  });
+
+  const report = analyze(fixture);
+  assert.equal(report.outcome, "READY_FOR_MANUAL_REVIEW");
+  assert.ok(report.owners[0].findings.some((item) =>
+    item.code === "REFUND_ATTEMPT_FAILED_NO_POSTED_WALLET_EFFECT" && item.severity === "INFO"));
+});
+
+test("blocks refund metadata that disagrees with the payment store's Test Mode schema", () => {
+  const fixture = baseFixture();
+  Object.assign(fixture.collections.walletPayments.documents[0].data, {
+    refundStatus: "pending",
+    refundAmountMinor: 10000,
+    refundReference: "refund_ref_123",
+    refundCurrency: "USD",
+    refundDomain: "live",
+    refundUpdatedAt: CREATED_AT,
+    refundSettlementRequired: false,
+  });
+
+  const report = analyze(fixture);
+  assert.equal(report.outcome, "BLOCKED");
+  assert.ok(report.owners[0].findings.some((item) => item.code === "REFUND_METADATA_INVALID"));
+});
+
+test("blocks a refund settlement flag when no refund state exists", () => {
+  const fixture = baseFixture();
+  fixture.collections.walletPayments.documents[0].data.refundSettlementRequired = true;
+
+  const report = analyze(fixture);
+  assert.equal(report.outcome, "BLOCKED");
+  assert.ok(report.owners[0].findings.some((item) => item.code === "REFUND_METADATA_WITHOUT_STATUS"));
+});
+
+test("requires manual review for an uncredited partial refund with unresolved remainder", () => {
+  const fixture = baseFixture();
+  const payment = fixture.collections.walletPayments.documents[0].data;
+  Object.assign(payment, {
+    status: "partially_refunded",
+    ledgerId: null,
+    refundStatus: "partially_refunded",
+    refundAmountMinor: 5000,
+    refundReference: "refund_ref_123",
+    refundCurrency: "NGN",
+    refundDomain: "test",
+    refundUpdatedAt: CREATED_AT,
+    refundProcessedAt: CREATED_AT,
+    refundSettlementRequired: false,
+  });
+  fixture.collections.walletLedger.documents = [];
+  fixture.collections.walletAccounts.documents[0].data.balanceMinor = 0;
+
+  const report = analyze(fixture);
+  assert.equal(report.outcome, "MANUAL_REVIEW_REQUIRED");
+  assert.ok(report.owners[0].findings.some((item) =>
+    item.code === "PARTIAL_REFUND_REMAINDER_REQUIRES_MANUAL_REVIEW"));
+});
+
+test("blocks completed refunds without their processed timestamp", () => {
+  const fixture = baseFixture();
+  const payment = fixture.collections.walletPayments.documents[0].data;
+  Object.assign(payment, {
+    refundStatus: "processed",
+    refundAmountMinor: 10000,
+    refundCurrency: "NGN",
+    refundDomain: "test",
+    refundUpdatedAt: CREATED_AT,
+    refundSettlementRequired: true,
+  });
+
+  const report = analyze(fixture);
+  assert.equal(report.outcome, "BLOCKED");
+  assert.ok(report.owners[0].findings.some((item) =>
+    item.code === "REFUND_PROCESSED_TIMESTAMP_INVALID"));
+});
+
+test("blocks a non-credited payment that still has a posted funding journal", () => {
+  const fixture = baseFixture();
+  fixture.collections.walletPayments.documents[0].data.status = "pending";
+
+  const report = analyze(fixture);
+  assert.equal(report.outcome, "BLOCKED");
+  assert.ok(report.owners[0].findings.some((item) =>
+    item.code === "PAYMENT_HAS_LEDGER_WITHOUT_CREDITED_STATUS" && item.severity === "BLOCKED"));
+});
+
+test("blocks a completed migration marker with invalid count or missing completion timestamps", () => {
+  const fixture = baseFixture();
+  const marker = fixture.collections.walletBalanceMigrations.documents[0].data;
+  marker.ledgerRecords = -1;
+  delete marker.completedAt;
+  delete marker.updatedAt;
+
+  const report = analyze(fixture);
+  assert.equal(report.outcome, "BLOCKED");
+  assert.ok(report.owners[0].findings.some((item) =>
+    item.code === "MIGRATION_MARKER_COMPLETION_METADATA_INVALID"));
+});
