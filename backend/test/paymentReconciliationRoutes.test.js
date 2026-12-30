@@ -16,6 +16,7 @@ function makeLedger(ownerUid, amountMinor) {
       transactionType: "wallet_funding",
       idempotencyKey: `payment:${REFERENCE}`,
       currency: "NGN",
+      totalMinor: amountMinor,
       entries: [
         { accountKind: "wallet", ownerUid, walletType: "spend", currency: "NGN", direction: "credit", amountMinor },
         { accountKind: "system", systemAccount: "payment_clearing", currency: "NGN", direction: "debit", amountMinor },
@@ -145,5 +146,61 @@ test("payment reconciliation requires owner authorization", async () => {
 test("payment reconciliation fails closed without a strong cursor secret", async () => {
   await withApi({ cursorSecret: "weak" }, async (base) => {
     assert.equal((await fetch(base + "/api/admin/payment-reconciliation/page")).status, 503);
+  });
+});
+
+
+test("flags credited payments whose processed refund still requires wallet reconciliation", async () => {
+  const ownerUid = "customer-owner-123456";
+  const ledgerId = buildLedgerDocumentId(ownerUid, `payment:${REFERENCE}`);
+  await withApi({
+    documents: [{ id: "payment-doc", data: {
+      reference: REFERENCE, ownerUid, amountMinor: 25000, currency: "NGN",
+      status: "credited", refundStatus: "processed", refundAmountMinor: 25000,
+      refundSettlementRequired: true,
+    } }],
+    ledgerById: new Map([[ledgerId, makeLedger(ownerUid, 25000)]]),
+  }, async (base) => {
+    const body = await (await fetch(base + "/api/admin/payment-reconciliation/page")).json();
+    assert.equal(body.records[0].classification, "refund_wallet_reconciliation_required");
+    assert.equal(body.records[0].refundStatus, "processed");
+    assert.equal(body.records[0].refundAmountMinor, 25000);
+    assert.equal(body.records[0].refundSettlementRequired, true);
+    assert.equal(body.records[0].ledgerStatus, "matching");
+  });
+});
+
+test("flags pending payments whose customer checkout was abandoned", async () => {
+  const ownerUid = "customer-owner-123456";
+  await withApi({
+    documents: [{ id: "payment-doc", data: {
+      reference: REFERENCE, ownerUid, amountMinor: 25000, currency: "NGN",
+      status: "pending", customerCheckoutState: "abandoned",
+    } }],
+  }, async (base) => {
+    const body = await (await fetch(base + "/api/admin/payment-reconciliation/page")).json();
+    assert.equal(body.records[0].paymentStatus, "pending");
+    assert.equal(body.records[0].checkoutState, "abandoned");
+    assert.equal(body.records[0].classification, "abandoned_checkout_unresolved");
+  });
+});
+
+test("does not call a funding ledger matched when it contains an extra posting", async () => {
+  const ownerUid = "customer-owner-123456";
+  const ledgerId = buildLedgerDocumentId(ownerUid, `payment:${REFERENCE}`);
+  const ledger = makeLedger(ownerUid, 25000);
+  ledger.transaction.entries.push({
+    accountKind: "wallet", ownerUid, walletType: "spend",
+    currency: "NGN", direction: "credit", amountMinor: 25000,
+  });
+  await withApi({
+    documents: [{ id: "payment-doc", data: {
+      reference: REFERENCE, ownerUid, amountMinor: 25000, currency: "NGN", status: "credited",
+    } }],
+    ledgerById: new Map([[ledgerId, ledger]]),
+  }, async (base) => {
+    const body = await (await fetch(base + "/api/admin/payment-reconciliation/page")).json();
+    assert.equal(body.records[0].ledgerStatus, "mismatch");
+    assert.equal(body.records[0].classification, "ledger_mismatch");
   });
 });
