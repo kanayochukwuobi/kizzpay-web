@@ -39,34 +39,48 @@ function makeFakeFirestore({ ownerUid = "customer-a", balanceMinor = 100000, res
           };
         },
         where(field, operator, expected) {
-          if (operator !== "==") throw new Error("Unsupported fake query operator");
+          if (!["==", "in"].includes(operator)) throw new Error("Unsupported fake query operator");
+          const filters = [[field, operator, expected]];
           let sortField = null;
           let sortDirection = "asc";
           const query = {
+            where(nextField, nextOperator, nextExpected) {
+              if (!["==", "in"].includes(nextOperator)) throw new Error("Unsupported fake query operator");
+              filters.push([nextField, nextOperator, nextExpected]);
+              return query;
+            },
             orderBy(nextField, direction = "asc") {
               sortField = nextField;
               sortDirection = direction;
               return query;
             },
+            async get() {
+              let entries = [...documents.entries()]
+                .filter(([entryPath, value]) => entryPath.startsWith(name + "/")
+                  && filters.every(([filterField, filterOperator, filterValue]) =>
+                    filterOperator === "==" ? value?.[filterField] === filterValue
+                      : Array.isArray(filterValue) && filterValue.includes(value?.[filterField])
+                  ));
+              if (sortField) {
+                entries.sort((left, right) => {
+                  const a = left[1]?.[sortField] ?? "";
+                  const b = right[1]?.[sortField] ?? "";
+                  const comparison = String(a).localeCompare(String(b))
+                    || left[0].localeCompare(right[0]);
+                  return sortDirection === "desc" ? -comparison : comparison;
+                });
+              }
+              const docs = entries.map(([entryPath, value]) => ({
+                id: entryPath.split("/").at(-1),
+                data: () => structuredClone(value),
+              }));
+              return { docs, empty: docs.length === 0 };
+            },
             limit(count) {
               return {
                 async get() {
-                  let entries = [...documents.entries()]
-                    .filter(([path, value]) => path.startsWith(name + "/") && value?.[field] === expected);
-                  if (sortField) {
-                    entries.sort((left, right) => {
-                      const a = left[1]?.[sortField] ?? "";
-                      const b = right[1]?.[sortField] ?? "";
-                      const comparison = String(a).localeCompare(String(b))
-                        || left[0].localeCompare(right[0]);
-                      return sortDirection === "desc" ? -comparison : comparison;
-                    });
-                  }
-                  const docs = entries.slice(0, count).map(([path, value]) => ({
-                    id: path.split("/").at(-1),
-                    data: () => structuredClone(value),
-                  }));
-                  return { docs, empty: docs.length === 0 };
+                  const result = await query.get();
+                  return { docs: result.docs.slice(0, count), empty: result.docs.length === 0 };
                 },
               };
             },
@@ -478,6 +492,62 @@ test("admin withdrawal register marks ledger read failures without hiding withdr
   assert.equal(page.withdrawals.length, 1);
   assert.equal(page.withdrawals[0].id, reserved.request.id);
   assert.equal(page.withdrawals[0].ledgerIntegrity, "verification_unavailable");
+});
+
+test("admin withdrawal register reconciles all active requests against the wallet reservation total", async () => {
+  const { store, documents, beneficiary, walletPath } = await setup();
+  const first = await store.reserve(reservation({ beneficiaryId: beneficiary.id }));
+  const second = await store.reserve(reservation({
+    beneficiaryId: beneficiary.id,
+    idempotencyKey: "withdrawal-test-idempotency-002",
+    amountMinor: 30000,
+    feeMinor: 2000,
+    transferAmountMinor: 28000,
+  }));
+  await store.markPending({
+    ownerUid: "customer-a",
+    requestId: first.request.id,
+    providerStatus: "unknown",
+    verificationReason: "provider_pending",
+  });
+  assert.equal(documents.get(walletPath).reservedMinor, 50000);
+
+  const page = await store.listAllRequestsForAdmin({ limit: 10 });
+  assert.equal(page.withdrawals.length, 2);
+  assert.ok(page.withdrawals.every((record) => record.reservationIntegrity === "verified"));
+  assert.equal(page.withdrawals.find((record) => record.id === first.request.id).internalStatus, "pending");
+  assert.equal(page.withdrawals.find((record) => record.id === second.request.id).internalStatus, "reserved");
+});
+
+test("admin withdrawal register flags a wallet reservation total that differs from active requests", async () => {
+  const { store, beneficiary, walletPath, documents } = await setup();
+  const reserved = await store.reserve(reservation({ beneficiaryId: beneficiary.id }));
+  const wallet = documents.get(walletPath);
+  documents.set(walletPath, { ...wallet, reservedMinor: wallet.reservedMinor + 5000 });
+
+  const page = await store.listAllRequestsForAdmin({ limit: 10 });
+  assert.equal(page.withdrawals[0].reservationIntegrity, "reservation_mismatch");
+  assert.equal(documents.get(walletPath).reservedMinor, 25000);
+  assert.equal((await store.getRequest("customer-a", reserved.request.id)).status, "reserved");
+});
+
+test("admin withdrawal register reports missing or invalid owner wallet summaries", async () => {
+  const { store, beneficiary, walletPath, documents } = await setup();
+  await store.reserve(reservation({ beneficiaryId: beneficiary.id }));
+  documents.delete(walletPath);
+
+  const missingPage = await store.listAllRequestsForAdmin({ limit: 10 });
+  assert.equal(missingPage.withdrawals[0].reservationIntegrity, "wallet_summary_missing");
+
+  documents.set(walletPath, {
+    ownerUid: "customer-a",
+    walletType: "savings",
+    currency: "NGN",
+    balanceMinor: 100000,
+    reservedMinor: 20000,
+  });
+  const invalidPage = await store.listAllRequestsForAdmin({ limit: 10 });
+  assert.equal(invalidPage.withdrawals[0].reservationIntegrity, "wallet_summary_invalid");
 });
 
 test("exposes provider verification mismatch details to admin only", async () => {
