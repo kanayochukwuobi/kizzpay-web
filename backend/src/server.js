@@ -26,6 +26,7 @@ import { createAdminOverviewRouter } from "./adminOverviewRoutes.js";
 import { createAdminAuditRecorder } from "./adminAuditRecorder.js";
 import { createSecurityEventRecorder } from "./securityEventRecorder.js";
 import { createSecurityEventRouter } from "./securityEventRoutes.js";
+import { createAdminAuditOutboxRouter } from "./adminAuditOutboxRoutes.js";
 import { createSessionAuditRouter } from "./sessionAuditRoutes.js";
 import { createFirestoreWalletReadStore } from "./wallet/firestoreWalletReadStore.js";
 import { createWalletRouter } from "./wallet/walletRoutes.js";
@@ -309,6 +310,14 @@ app.use("/api", createPaymentReconciliationRouter({
 
 app.use("/api", createSecurityEventRouter({
   // Security logs should not inherit the short public-catalogue cache.
+  readCollectionPage: readCatalogueCollectionPageUncached,
+  requireFirebaseAuth,
+  requireSuperAdmin,
+  cursorSecret: process.env.SECURITY_LOG_CURSOR_SECRET,
+}));
+
+app.use("/api", createAdminAuditOutboxRouter({
+  // Audit records are private and must not inherit the public catalogue cache.
   readCollectionPage: readCatalogueCollectionPageUncached,
   requireFirebaseAuth,
   requireSuperAdmin,
