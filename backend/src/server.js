@@ -193,8 +193,8 @@ const adminReadAccessRecorder = createAdminReadAccessRecorder({
 });
 
 // Wallet availability is a public read but an owner-only administrative write.
-  recordReadAccess: adminReadAccessRecorder,
 app.use("/api", createPlatformFeatureRouter({
+  recordReadAccess: adminReadAccessRecorder,
   getDb: () => getFirestore(getFirebaseAdminApp()),
   requireFirebaseAuth,
   requireSuperAdmin,
@@ -245,8 +245,8 @@ app.use("/api/admin/data-plans", createDataPlanAdminRouter({
   cursorSecret: process.env.CATALOGUE_CURSOR_SECRET,
 }));
 
-  recordReadAccess: adminReadAccessRecorder,
 app.use("/api", createServiceProductPaginationRouter({
+  recordReadAccess: adminReadAccessRecorder,
   readCollectionPage: readCatalogueCollectionPage,
   getDb: () => getFirestore(getFirebaseAdminApp()),
   requireFirebaseAuth,
