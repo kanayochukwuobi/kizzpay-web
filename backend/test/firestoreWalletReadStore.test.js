@@ -65,8 +65,14 @@ function fakeDb(documents) {
   };
 }
 
-function fakeSummaryDb(ownerUid, { migrationStatus = "complete", ledgerRecords = [], reservedMinor = 0 } = {}) {
+function fakeSummaryDb(ownerUid, {
+  migrationStatus = "complete",
+  ledgerRecords = [],
+  historicalRecords = {},
+  reservedMinor = 0,
+} = {}) {
   const docs = new Map();
+  let writeCount = 0;
   const migrationId = buildWalletBalanceMigrationDocumentId(ownerUid);
   if (migrationStatus) {
     docs.set(`walletBalanceMigrations/${migrationId}`, {
@@ -102,10 +108,14 @@ function fakeSummaryDb(ownerUid, { migrationStatus = "complete", ledgerRecords =
             },
           };
         },
-        where() {
+        where(field, operator, value) {
+          assert.equal(field, "ownerUid");
+          assert.equal(operator, "==");
+          assert.equal(value, ownerUid);
           const query = {
-            limit() { return query; },
-            __ledgerQuery: true,
+            collectionName: name,
+            limit(limitValue) { query.queryLimit = limitValue; return query; },
+            __ownerQuery: true,
           };
           return query;
         },
@@ -115,8 +125,11 @@ function fakeSummaryDb(ownerUid, { migrationStatus = "complete", ledgerRecords =
       const writes = [];
       const transaction = {
         async get(ref) {
-          if (ref.__ledgerQuery) {
-            return { empty: ledgerRecords.length === 0, docs: ledgerRecords };
+          if (ref.__ownerQuery) {
+            const records = ref.collectionName === "walletLedger"
+              ? ledgerRecords : (historicalRecords[ref.collectionName] || []);
+            const selected = records.slice(0, ref.queryLimit || 1);
+            return { empty: selected.length === 0, docs: selected };
           }
           const value = docs.get(ref.path);
           return { exists: value !== undefined, data: () => value };
@@ -125,9 +138,14 @@ function fakeSummaryDb(ownerUid, { migrationStatus = "complete", ledgerRecords =
         create(ref, value) { writes.push({ path: ref.path, value }); },
       };
       const result = await callback(transaction);
-      for (const write of writes) docs.set(write.path, write.value);
+      for (const write of writes) {
+        docs.set(write.path, write.value);
+        writeCount += 1;
+      }
       return result;
     },
+    get writeCount() { return writeCount; },
+    getDocument(path) { return docs.get(path); },
   };
   return db;
 }
@@ -161,6 +179,39 @@ test("initializes four zero balances for a new account with no ledger history", 
   const balances = await store.getOwnerWalletBalances("new-customer");
   assert.deepEqual(balances.map((item) => item.balanceMinor), [0, 0, 0, 0]);
 });
+
+for (const collectionName of ["walletPayments", "walletFundingRequests", "withdrawalRequests"]) {
+  test(`does not create zero wallet summaries when historical ${collectionName} records exist`, async () => {
+    const ownerUid = "legacy-" + collectionName;
+    const db = fakeSummaryDb(ownerUid, {
+      migrationStatus: null,
+      historicalRecords: {
+        [collectionName]: [{ id: "historical-record", ownerUid }],
+      },
+    });
+    const store = createFirestoreWalletReadStore({ db });
+    await assert.rejects(
+      () => store.getOwnerWalletBalances(ownerUid),
+      (error) => error.code === "WALLET_BALANCE_MIGRATION_REQUIRED",
+    );
+    assert.equal(db.writeCount, 0);
+    assert.equal(
+      db.getDocument(`walletBalanceMigrations/${buildWalletBalanceMigrationDocumentId(ownerUid)}`),
+      undefined,
+    );
+    for (const [walletType, currency] of [
+      ["spend", "NGN"],
+      ["savings", "NGN"],
+      ["savings", "USD"],
+      ["savings", "GBP"],
+    ]) {
+      assert.equal(
+        db.getDocument(`walletAccounts/${buildWalletBalanceDocumentId(ownerUid, walletType, currency)}`),
+        undefined,
+      );
+    }
+  });
+}
 
 test("does not initialize a zero balance when an unmarked account has ledger history", async () => {
   const store = createFirestoreWalletReadStore({
