@@ -3,10 +3,17 @@ import { createDataPlanCursorCodec } from "./dataPlanCursor.js";
 import { safePublicUrl } from "./safePublicUrl.js";
 import { createAdminReadAccessMiddleware } from "./adminReadAccessAudit.js";
 import { sanitizeServiceProductMetadata } from "./serviceProductMetadata.js";
+import { inspectServiceAvailability } from "./catalogueAvailability.js";
 
 const PAGE_SIZE = 24;
 const ADMIN_PAGE_SIZE = 50;
 const SERVICE_TYPES = new Set(["gift_cards", "foreign_numbers", "cable_tv", "electricity"]);
+const SERVICE_NAMES = {
+  gift_cards: "Gift Cards",
+  foreign_numbers: "Foreign Numbers",
+  cable_tv: "Cable TV",
+  electricity: "Electricity",
+};
 const CURSOR_CATEGORY = "service_products";
 
 function mapPublicProduct(document) {
@@ -66,6 +73,11 @@ export function createServiceProductPaginationRouter({
     }
 
     try {
+      if (!admin) {
+        const serviceStatus = await inspectServiceAvailability(readCollectionPage, SERVICE_NAMES[service]);
+        if (serviceStatus.inconsistent) return res.status(503).json({ error: "Service availability is temporarily unavailable." });
+        if (!serviceStatus.active) return res.status(404).json({ error: "This service is currently unavailable." });
+      }
       const page = await readCollectionPage("serviceProducts", {
         filters: [["service", "==", service], ...(admin ? [] : [["active", "==", true]])],
         // Admins must be able to find and repair legacy/malformed records.

@@ -8,6 +8,8 @@ const SECRET = "test-only-service-product-cursor-secret-32-bytes";
 
 async function withApi({
   readCollectionPage = async () => ({ documents: [], hasMore: false, nextCursor: null }),
+  serviceStatus = "active",
+  duplicateService = false,
   getDb = () => ({ getAll: async () => [] }),
   cursorSecret = SECRET,
   pageSize = 2,
@@ -60,6 +62,43 @@ test("customer service product page is bounded, service-scoped and excludes priv
       ],
       limit: 2, startAfter: [],
     }]);
+  });
+});
+
+test("customer service products are hidden when their parent service is not active", async () => {
+  let productReads = 0;
+  await withApi({
+    serviceStatus: "coming_soon",
+    readCollectionPage: async () => { productReads += 1; return { documents: [], hasMore: false, nextCursor: null }; },
+  }, async (base) => {
+    for (const service of ["gift_cards", "foreign_numbers", "cable_tv", "electricity"]) {
+      const response = await fetch(base + "/api/service-products/page?service=" + service);
+      assert.equal(response.status, 404);
+    }
+    assert.equal(productReads, 0);
+  });
+});
+
+test("customer service-product reads fail closed when parent service records are duplicated", async () => {
+  await withApi({ duplicateService: true }, async (base) => {
+    const response = await fetch(base + "/api/service-products/page?service=gift_cards");
+    assert.equal(response.status, 503);
+  });
+});
+
+test("admin service-product catalogue remains available for repair when public service is disabled", async () => {
+  let adminReads = 0;
+  await withApi({
+    serviceStatus: "disabled",
+    readCollectionPage: async (collection) => {
+      if (collection === "serviceCatalog") return { documents: [{ id: "gift-cards", data: { name: "Gift Cards", status: "disabled" } }], hasMore: false, nextCursor: null };
+      adminReads += 1;
+      return { documents: [{ id: "p1", data: { service: "gift_cards", name: "Legacy", active: false, price: 10, sortOrder: 1 } }], hasMore: false, nextCursor: null };
+    },
+  }, async (base) => {
+    const response = await fetch(base + "/api/admin/service-products?service=gift_cards");
+    assert.equal(response.status, 200);
+    assert.equal(adminReads, 1);
   });
 });
 

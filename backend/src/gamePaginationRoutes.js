@@ -2,6 +2,7 @@ import express from "express";
 import { createDataPlanCursorCodec } from "./dataPlanCursor.js";
 import { safePublicUrl } from "./safePublicUrl.js";
 import { createAdminReadAccessMiddleware } from "./adminReadAccessAudit.js";
+import { inspectServiceAvailability } from "./catalogueAvailability.js";
 
 const GAME_PAGE_SIZE = 24;
 const PACK_PAGE_SIZE = 24;
@@ -80,12 +81,22 @@ export function createGamePaginationRouter({
     }
   }
 
-  router.get("/games/page", (req, res) => page(req, res, {
-    collection: "games", scope: GAME_SCOPES.customerGames,
-    filters: [["active", "==", true]],
-    orderBy: [{ field: "sortOrder", direction: "asc" }, { field: "name", direction: "asc" }, { field: "__name__", direction: "asc" }],
-    limit: gamePageSize, mapper: mapGame,
-  }));
+  router.get("/games/page", async (req, res) => {
+    try {
+      const service = await inspectServiceAvailability(readCollectionPage, "Games");
+      if (service.inconsistent) return res.status(503).json({ error: "Games availability is temporarily unavailable." });
+      if (!service.active) return res.status(404).json({ error: "Games are currently unavailable." });
+      return page(req, res, {
+        collection: "games", scope: GAME_SCOPES.customerGames,
+        filters: [["active", "==", true]],
+        orderBy: [{ field: "sortOrder", direction: "asc" }, { field: "name", direction: "asc" }, { field: "__name__", direction: "asc" }],
+        limit: gamePageSize, mapper: mapGame,
+      });
+    } catch (error) {
+      console.error("Games service availability read failed:", error?.message || error);
+      return res.status(503).json({ error: "Games are temporarily unavailable." });
+    }
+  });
 
   router.get("/game-packs/page", async (req, res) => {
     const gameId = String(req.query.gameId || "").trim();
@@ -101,6 +112,9 @@ export function createGamePaginationRouter({
       }
     }
     try {
+      const service = await inspectServiceAvailability(readCollectionPage, "Games");
+      if (service.inconsistent) return res.status(503).json({ error: "Games availability is temporarily unavailable." });
+      if (!service.active) return res.status(404).json({ error: "Games are currently unavailable." });
       // A pack is customer-visible only while its parent game is active.
       // The admin catalogue may retain active packs while a game is paused,
       // so enforce parent availability at the public read boundary.

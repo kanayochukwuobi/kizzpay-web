@@ -1,6 +1,7 @@
 import express from "express";
 import { createDataPlanCursorCodec } from "./dataPlanCursor.js";
 import { safePublicUrl } from "./safePublicUrl.js";
+import { inspectServiceAvailability } from "./catalogueAvailability.js";
 
 const PAGE_SIZE = 100;
 const CURSOR_SCOPE = { networkId: "customer_airtime_networks", category: "airtime_networks" };
@@ -24,6 +25,9 @@ export function createAirtimeNetworkPaginationRouter({ readCollectionPage, curso
       startAfter = decoded.values;
     }
     try {
+      const service = await inspectServiceAvailability(readCollectionPage, "Airtime");
+      if (service.inconsistent) return res.status(503).json({ error: "Airtime availability is temporarily unavailable." });
+      if (!service.active) return res.status(404).json({ error: "Airtime is currently unavailable." });
       const page = await readCollectionPage("airtimeNetworks", {
         filters: [],
         orderBy: [{ field: "__name__", direction: "asc" }],

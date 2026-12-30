@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { createGamePaginationRouter } from "../src/gamePaginationRoutes.js";
 
 const SECRET = "test-only-game-catalogue-cursor-secret-32-bytes";
-async function withApi({ readCollectionPage = async () => ({ documents: [], hasMore: false, nextCursor: null }), readDocument = async (path) => path === "games/g1" ? { id: "g1", data: { active: true } } : null, cursorSecret = SECRET, pageSize = 2, recordReadAccess = async () => {} } = {}, run) {
+async function withApi({ readCollectionPage = async () => ({ documents: [], hasMore: false, nextCursor: null }), readDocument = async (path) => path === "games/g1" ? { id: "g1", data: { active: true } } : null, servicePage = { documents: [{ id: "games-service", data: { name: "Games", status: "active" } }], hasMore: false, nextCursor: null }, cursorSecret = SECRET, pageSize = 2, recordReadAccess = async () => {} } = {}, run) {
   const app = express();
   app.use("/api", createGamePaginationRouter({
     readCollectionPage, readDocument, cursorSecret, recordReadAccess, gamePageSize: pageSize, packPageSize: pageSize, adminPageSize: pageSize,
@@ -18,6 +18,26 @@ async function withApi({ readCollectionPage = async () => ({ documents: [], hasM
   try { await run("http://127.0.0.1:" + address.port); }
   finally { await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())); }
 }
+
+test("public Games endpoints block unavailable and duplicate service records", async () => {
+  for (const servicePage of [
+    { documents: [{ id: "games", data: { name: "Games", status: "disabled" } }], hasMore: false },
+    { documents: [], hasMore: false },
+    { documents: [{ id: "one", data: { name: "Games", status: "active" } }, { id: "two", data: { name: "Games", status: "active" } }], hasMore: false },
+  ]) {
+    let childReads = 0;
+    await withApi({
+      servicePage,
+      readCollectionPage: async () => { childReads += 1; return { documents: [], hasMore: false, nextCursor: null }; },
+    }, async (base) => {
+      const games = await fetch(base + "/api/games/page");
+      const packs = await fetch(base + "/api/game-packs/page?gameId=g1");
+      assert.ok([404, 503].includes(games.status));
+      assert.ok([404, 503].includes(packs.status));
+      assert.equal(childReads, 0);
+    });
+  }
+});
 
 test("customer games use a bounded active page and stable ordering", async () => {
   let query;

@@ -8,6 +8,7 @@ const SECRET = "test-only-catalogue-cursor-secret-32-bytes-minimum";
 
 async function withApi({
   readCollectionPage = async () => ({ documents: [], hasMore: false, nextCursor: null }),
+  servicePage = { documents: [{ id: "mobile-data", data: { name: "Mobile Data", status: "active" } }], hasMore: false, nextCursor: null },
   readDocument = async (path) => path === "catalogueMigrationState/dataPlanCategories"
     ? { id: "dataPlanCategories", data: { status: "ready", version: 1 } }
     : path === "airtimeNetworks/n1"
@@ -110,6 +111,26 @@ test("paginated plan endpoint applies network/category/status filters and stable
       startAfter: [],
     }]);
   });
+});
+
+test("public Mobile Data endpoints block unavailable and duplicate service records", async () => {
+  for (const servicePage of [
+    { documents: [{ id: "mobile-data", data: { name: "Mobile Data", status: "coming_soon" } }], hasMore: false },
+    { documents: [], hasMore: false },
+    { documents: [{ id: "one", data: { name: "Mobile Data", status: "active" } }, { id: "two", data: { name: "Mobile Data", status: "active" } }], hasMore: false },
+  ]) {
+    let childReads = 0;
+    await withApi({
+      servicePage,
+      readCollectionPage: async () => { childReads += 1; return { documents: [], hasMore: false, nextCursor: null }; },
+    }, async (base) => {
+      const categories = await fetch(base + "/api/data-plan-categories?networkId=n1");
+      const plans = await fetch(base + "/api/data-plans/page?networkId=n1&category=monthly");
+      assert.ok([404, 503].includes(categories.status));
+      assert.ok([404, 503].includes(plans.status));
+      assert.equal(childReads, 0);
+    });
+  }
 });
 
 test("public data-plan endpoints reject inactive or missing parent networks before querying children", async () => {

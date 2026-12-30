@@ -1,6 +1,7 @@
 import express from "express";
 import { createDataPlanCursorCodec } from "./dataPlanCursor.js";
 import { normalizeDataPlanCategoryKey } from "./dataPlanCategoryModel.js";
+import { inspectServiceAvailability } from "./catalogueAvailability.js";
 
 const PAGE_SIZE = 24;
 const MIGRATION_STATE_PATH = "catalogueMigrationState/dataPlanCategories";
@@ -83,6 +84,9 @@ export function createDataPlanPaginationRouter({
     }
     try {
       if (!await requireMigrationReady(res)) return;
+      const service = await inspectServiceAvailability(readCollectionPage, "Mobile Data");
+      if (service.inconsistent) return res.status(503).json({ error: "Mobile Data availability is temporarily unavailable." });
+      if (!service.active) return res.status(404).json({ error: "Mobile Data is currently unavailable." });
       if (!await requireActiveNetwork(networkId, res)) return;
       const categoryPage = await readCollectionPage("dataPlanCategories", {
         filters: [["networkId", "==", networkId]],
@@ -138,6 +142,9 @@ export function createDataPlanPaginationRouter({
 
     try {
       if (!await requireMigrationReady(res)) return;
+      const service = await inspectServiceAvailability(readCollectionPage, "Mobile Data");
+      if (service.inconsistent) return res.status(503).json({ error: "Mobile Data availability is temporarily unavailable." });
+      if (!service.active) return res.status(404).json({ error: "Mobile Data is currently unavailable." });
       if (!await requireActiveNetwork(networkId, res)) return;
       const page = await readCollectionPage("dataPlans", {
         filters: [
