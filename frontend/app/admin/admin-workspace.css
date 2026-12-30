@@ -96,12 +96,16 @@
   .kp-admin-frame-link.active{box-shadow:inset 0 -2px 0 #6ea3ff}
   .kp-admin-frame-foot{display:none}
   .kp-admin-frame-main .kp-portal-sub-content{width:min(calc(100% - 28px),1320px)}
+  .kp-admin-frame-main .kp-portal-sub-topbar{top:88px}
   .kp-portal-sidebar{width:100%;height:auto;position:sticky;inset:0 0 auto;flex-direction:row;align-items:center;gap:6px;padding:9px 10px;overflow-x:auto;white-space:nowrap;z-index:24}
   .kp-portal-brand{flex:0 0 auto;padding:0 7px 0 0;font-size:13px}
   .kp-portal-brand-mark{width:34px;height:34px}
-  .kp-portal-nav-label,.kp-portal-sidebar-bottom{display:none}
-  .kp-portal-nav-item{min-height:34px;flex:0 0 auto;padding:0 9px;font-size:9px!important;white-space:nowrap}
+  .kp-portal-brand>span:last-child{font-size:12px}
+  .kp-portal-nav-label{display:none}
+  .kp-portal-nav-item,.kp-portal-sidebar .kp-portal-nav-item:not(.active){min-height:34px;flex:0 0 auto;padding:0 9px;font-size:9px!important;white-space:nowrap}
   .kp-portal-nav-item svg{width:14px;height:14px}
+  .kp-portal-sidebar-bottom{display:flex;flex:0 0 auto;gap:6px;margin:0;padding:0;border:0}
+  .kp-portal-sidebar-bottom .kp-portal-nav-item{min-height:34px;padding:0 8px;font-size:9px!important}
   .kp-portal-main{margin-left:0}
   .kp-portal-topbar{height:58px;padding:0 16px}
   .kp-portal-content{padding:19px 15px 34px}
