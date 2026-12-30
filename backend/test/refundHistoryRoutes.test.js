@@ -10,7 +10,7 @@ const cursorSecret = "synthetic-refund-history-cursor-secret-32-bytes";
 const reference = "kizzpay_0123456789abcdef0123456789abcdef";
 const paymentId = createHash("sha256").update(reference).digest("hex");
 const providerRefundId = 123456;
-const refundDocumentId = createHash().update(paymentId + "\0" + providerRefundId).digest("hex");
+const refundDocumentId = createHash("sha256").update(paymentId + "\0" + providerRefundId).digest("hex");
 const cursorCodec = createDataPlanCursorCodec({ secret: cursorSecret });
 const safePayment = {
   reference, ownerUid: "private-customer-uid", amountMinor: 250000, currency: "NGN",
