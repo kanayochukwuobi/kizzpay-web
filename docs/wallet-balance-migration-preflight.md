@@ -101,6 +101,8 @@ For every owner-scoped `walletLedger` document:
 9. Require the journal to balance and to use only wallet/account definitions supported by the current ledger model.
 10. Check for missing or invalid `createdAt` / `postedAt` timestamps and duplicate logical idempotency identities.
 
+An unversioned or non-canonical historical journal is blocked rather than being silently promoted to the current `schemaVersion: 1` shape. A future compatibility adapter must be separately specified and tested against a known historical schema before such records can be classified.
+
 The ledger model accepts extensible `transactionType` values, so a structurally balanced journal is not automatically reconciled. In this preflight, only `wallet_funding` and `wallet_withdrawal` have source-record checks against the complete payment/funding and withdrawal collections. A `wallet_refund` journal remains manual review until a canonical refund-posting contract exists. Other types—including `service_purchase`, `wallet_adjustment`, and any future or unknown type—also require manual review because the relevant source records and posting contract are not independently checked in this snapshot. These journal entries still contribute to the arithmetic ledger total, but they cannot produce a clean `READY_FOR_MANUAL_REVIEW` result.
 
 For each supported wallet account, calculate:
@@ -212,7 +214,7 @@ It must not clear, delete, reset, or complete a marker, and must not retry the o
 
 ## 11. Fixture-based test coverage
 
-The fixture suite in `backend/test/walletBalancePreflight.test.js` currently exercises 44 fixture cases covering:
+The fixture suite in `backend/test/walletBalancePreflight.test.js` currently exercises 45 fixture cases covering:
 
 1. A consistent snapshot is reported as `READY_FOR_MANUAL_REVIEW`, with a masked owner key and `migrationAuthorized: false`.
 2. Owner discovery includes users and owners found only in ledger, payment, funding-request, withdrawal-request, wallet-summary, and migration-marker collections.
@@ -256,6 +258,7 @@ The fixture suite in `backend/test/walletBalancePreflight.test.js` currently exe
 40. A payment marked refunded while also claiming `refundStatus: none` is blocked.
 41. Balanced `service_purchase`, `wallet_adjustment`, and future/unknown ledger transaction types require source reconciliation and manual review.
 42. A legacy summary with an absent `reservedMinor` does not imply zero reservations, including when active withdrawal requests are present.
+43. An unversioned historical ledger journal is blocked rather than normalized into the current schema.
 
 The suite is automatically included by `backend/scripts/runUnitTests.js`, which discovers `*.test.js` files. It has not been executed in this work session. Pagination and Firestore read failures are covered separately by the collector and adapter fixture suites.
 
@@ -381,9 +384,9 @@ This command is a local integration fixture only. It does not prove that the Fir
 
 ## 16. Updated fixture coverage
 
-The added tests increase the documented fixture-only coverage to 80 cases across five files:
+The added tests increase the documented fixture-only coverage to 81 cases across five files:
 
-- Analyzer: 44 fixture cases in `backend/test/walletBalancePreflight.test.js`.
+- Analyzer: 45 fixture cases in `backend/test/walletBalancePreflight.test.js`.
 - Collector: 12 cases in `backend/test/walletBalancePreflightCollector.test.js`, including the time-budget abort.
 - Firestore adapter: 7 mocked cases in `backend/test/firestoreWalletBalancePreflightSource.test.js`, including recent-read age and PITR confirmation.
 - Timestamp policy: 13 cases in `backend/test/walletPreflightReadTime.test.js`.
