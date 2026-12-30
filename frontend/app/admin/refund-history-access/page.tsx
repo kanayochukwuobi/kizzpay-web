@@ -169,7 +169,7 @@ export default function AdminRefundHistoryAccessPage() {
                 <span>Payment ID hash: {event.paymentId || "Not supplied or invalid"}</span>
                 <span>Audit event: {event.id}</span>
               </div>
-              <span className="kp-portal-status">{event.outcome === "allowed" ? "Allowed" : "Review"}</span>
+              <span className="kp-portal-status">Authorized</span>
             </article>
           ))}
           {hasMore && <div style={{ display: "flex", justifyContent: "center", paddingTop: 16 }}>
@@ -182,7 +182,7 @@ export default function AdminRefundHistoryAccessPage() {
           <span><ShieldCheck size={19} /></span>
           <div>
             <b>Retention and privacy</b>
-            <p>Each event stores the trusted Firebase UID, HTTP outcome, timestamp and a SHA-256 payment document ID. Raw payment references, IP addresses, browser details and refund/provider fields are excluded. The intended retention is {retentionDays} days; automatic deletion begins only after the Firestore TTL configuration is deployed and verified.</p>
+            <p>Each event stores the trusted Firebase UID, an authorization result, timestamp and a SHA-256 payment document ID. Raw payment references, IP addresses, browser details and refund/provider fields are excluded. Unauthenticated and unauthorized requests are captured separately in Security activity. The intended retention is {retentionDays} days; automatic deletion begins only after the Firestore TTL configuration is deployed and verified. Firestore TTL cleanup is asynchronous.</p>
           </div>
         </section>
       </div>
