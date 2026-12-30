@@ -112,9 +112,18 @@ app.use("/api", createAdminAuditRecorder({
   maxEventsPerWindow: 60,
   writeEvent: async (event) => {
     const db = getFirestore(getFirebaseAdminApp());
-    await db.collection("securityEvents").add(event);
+    const eventRef = db.collection("securityEvents").doc(event.eventId);
+    try {
+      await eventRef.create(event);
+    } catch (error) {
+      // A retry may follow a successful Firestore create whose response was lost.
+      // Treat an existing deterministic document ID as an already-persisted event.
+      if (error?.code === 6 || error?.code === "6" || error?.code === "already-exists") return;
+      throw error;
+    }
   },
 }));
+
 
 // Authenticated diagnostic endpoint: verifies Firebase ID tokens server-side.
 app.get("/api/auth/me", requireFirebaseAuth, (req, res) => {
