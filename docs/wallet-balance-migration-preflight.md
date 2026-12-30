@@ -80,7 +80,7 @@ Classify the marker as:
 - `unsupported_version`; or
 - `invalid_or_unavailable`.
 
-Block the owner when the marker is `running`, has an unsupported version, has malformed fields, or cannot be read. A `complete_v1` marker must also contain a non-negative safe-integer `ledgerRecords` count and valid `completedAt` and `updatedAt` timestamps. `startedAt` is optional because the first-use empty-wallet initializer does not write it; when present, it must be a valid timestamp. Do not infer that a `running` marker is stale or safe to clear from its age.
+Block the owner when the marker is `running`, has an unsupported version, has malformed fields, or cannot be read. A `complete_v1` marker must also contain a non-negative safe-integer `ledgerRecords` count and valid `completedAt` and `updatedAt` timestamps. `startedAt` is optional because the first-use empty-wallet initializer does not write it; when present, it must be a valid timestamp. `ledgerRecords` records the count seen during migration, so it is type-checked but not compared with the current ledger count: valid ledger posts may have been appended since migration completed. Do not infer that a `running` marker is stale or safe to clear from its age.
 
 A `complete_v1` marker with one or more missing or invalid summary documents is also a blocker. The marker must not be treated as proof that all balances are correct.
 
