@@ -199,12 +199,12 @@ test("Paystack verification accepts blank optional metadata when the unique Test
   assert.equal(result.amountMatchMode, "exact_amount");
 });
 
-test("Paystack Test Mode refund lookup filters by original payment reference and validates provider transaction ID", async () => {
+test("Paystack Test Mode refund lookup filters by the provider transaction ID and validates every refund row", async () => {
   let refundStatus = "processed";
   const provider = createPaystackTestProvider({
     secretKey: "sk_test_example123",
     fetchImpl: async (url) => {
-      assert.equal(url, "https://api.paystack.co/refund?reference=kizzpay_0123456789abcdef0123456789abcdef&perPage=100&page=1");
+      assert.equal(url, "https://api.paystack.co/refund?transaction=987654&perPage=100&page=1");
       return jsonResponse([{
         id: 123, transaction: 987654, domain: "test", currency: "NGN",
         amount: 250000, status: refundStatus, reference: "refund_ref_123",
@@ -212,7 +212,7 @@ test("Paystack Test Mode refund lookup filters by original payment reference and
       }], { meta: { total: 1, skipped: 0, perPage: "100", page: 1, pageCount: 1 } });
     },
   });
-  const expected = { transactionId: 987654, transactionReference: "kizzpay_0123456789abcdef0123456789abcdef", expectedAmountMinor: 250000, expectedCurrency: "NGN" };
+  const expected = { transactionId: 987654, expectedAmountMinor: 250000, expectedCurrency: "NGN" };
   const processed = await provider.listRefundsForTransaction(expected);
   assert.equal(processed.status, "processed");
   assert.equal(processed.refundAmountMinor, 250000);
@@ -224,7 +224,7 @@ test("Paystack Test Mode refund lookup filters by original payment reference and
   assert.equal(pending.refundAmountMinor, 250000);
 });
 
-test("Paystack Test Mode refund lookup rejects a missing original payment reference", async () => {
+test("Paystack Test Mode refund lookup rejects a missing numeric transaction ID", async () => {
   const provider = createPaystackTestProvider({
     secretKey: "sk_test_example123",
     fetchImpl: async () => {
@@ -233,7 +233,6 @@ test("Paystack Test Mode refund lookup rejects a missing original payment refere
   });
   await assert.rejects(
     provider.listRefundsForTransaction({
-      transactionId: 987654,
       expectedAmountMinor: 250000,
       expectedCurrency: "NGN",
     }),
@@ -265,7 +264,7 @@ test("Paystack Test Mode refund lookup collects every page before classifying re
     },
   });
   const result = await provider.listRefundsForTransaction({
-    transactionId: 987654, transactionReference: "kizzpay_0123456789abcdef0123456789abcdef", expectedAmountMinor: 250000, expectedCurrency: "NGN",
+    transactionId: 987654, expectedAmountMinor: 250000, expectedCurrency: "NGN",
   });
   assert.equal(requestedPages.length, 2);
   assert.deepEqual(requestedPages.map((url) => new URL(url).searchParams.get("page")), ["1", "2"]);
@@ -291,7 +290,7 @@ test("Paystack Test Mode refund lookup fails closed when pagination is incomplet
   });
   await assert.rejects(
     provider.listRefundsForTransaction({
-      transactionId: 987654, transactionReference: "kizzpay_0123456789abcdef0123456789abcdef", expectedAmountMinor: 250000, expectedCurrency: "NGN",
+      transactionId: 987654, expectedAmountMinor: 250000, expectedCurrency: "NGN",
     }),
     { code: "PAYMENT_PROVIDER_RESPONSE_INVALID" },
   );
@@ -307,7 +306,7 @@ test("Paystack Test Mode refund lookup rejects inconsistent page metadata and im
   });
   await assert.rejects(
     provider.listRefundsForTransaction({
-      transactionId: 987654, transactionReference: "kizzpay_0123456789abcdef0123456789abcdef", expectedAmountMinor: 250000, expectedCurrency: "NGN",
+      transactionId: 987654, expectedAmountMinor: 250000, expectedCurrency: "NGN",
     }),
     { code: "PAYMENT_PROVIDER_RESPONSE_INVALID" },
   );
@@ -899,7 +898,7 @@ test("Paystack Test Mode refund lookup rejects a page response whose page metada
   });
   await assert.rejects(
     provider.listRefundsForTransaction({
-      transactionId: 987654, transactionReference: "kizzpay_0123456789abcdef0123456789abcdef", expectedAmountMinor: 250000, expectedCurrency: "NGN",
+      transactionId: 987654, expectedAmountMinor: 250000, expectedCurrency: "NGN",
     }),
     { code: "PAYMENT_PROVIDER_RESPONSE_INVALID" },
   );
@@ -915,7 +914,7 @@ test("Paystack Test Mode refund lookup rejects unsupported refund states instead
   });
   await assert.rejects(
     provider.listRefundsForTransaction({
-      transactionId: 987654, transactionReference: "kizzpay_0123456789abcdef0123456789abcdef", expectedAmountMinor: 250000, expectedCurrency: "NGN",
+      transactionId: 987654, expectedAmountMinor: 250000, expectedCurrency: "NGN",
     }),
     { code: "PAYMENT_PROVIDER_RESPONSE_INVALID" },
   );
@@ -936,7 +935,7 @@ test("Paystack refund lookup supports snake_case timestamps and exposes no versi
       meta: { total: 1, skipped: 0, perPage: 100, page: 1, pageCount: 1 },
     }),
   });
-  const expected = { transactionId: 987654, transactionReference: "kizzpay_0123456789abcdef0123456789abcdef", expectedAmountMinor: 250000, expectedCurrency: "NGN" };
+  const expected = { transactionId: 987654, expectedAmountMinor: 250000, expectedCurrency: "NGN" };
   const versioned = await provider.listRefundsForTransaction(expected);
   assert.equal(versioned.status, "failed");
   assert.equal(versioned.refundProviderUpdatedAt, "2026-12-30T10:15:00.000Z");
