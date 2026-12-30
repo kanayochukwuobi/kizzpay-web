@@ -113,6 +113,16 @@ However, the global admin mutation recorder observes the response after the rout
 
 A stronger guarantee requires a durable audit outbox or an audit record written as part of the same Firestore transaction/batch as the relevant administrative mutation. That must be implemented at the individual mutation boundary; it should not be simulated by an unawaited global response hook.
 
+
+### Audit coverage and event-loss boundaries
+
+- The global admin recorder writes after the response finishes. Its bounded retries reduce transient loss but do not provide atomicity with the admin mutation; a process exit or exhausted retries can leave a successful mutation without a durable audit row. Do not treat the global hook as a tamper-proof or complete audit ledger.
+- Security-event recording is intentionally bounded to 60 persisted events per process per minute in the current server configuration. Events beyond the cap are counted in process memory and the previous-window count is attached to a later event. If no later event is recorded, or the process restarts, that count is not durable. This is an observability trade-off, not evidence that no additional events occurred.
+- The security-event deduplication, write cap and IP rate limiter are process-local. Multiple backend instances do not share those counters; deployment-wide enforcement requires a shared rate-limit/telemetry store or edge controls.
+- Session events are authenticated client-submitted activity markers. `login_succeeded` records a client report after authentication; `logout_initiated` records a request to log out, not proof that every token or session has been revoked. The per-UID session-event limit is also process-local.
+- Stable event IDs and create-only writes protect retries of one in-memory write attempt from creating duplicates. They do not deduplicate a client retry that creates a new event ID, and they do not make the business mutation and audit event atomic.
+- The durable remediation is a transactional audit outbox or mutation-specific audit writes committed with each sensitive admin mutation, plus shared telemetry for dropped-event counts and cross-instance limits. Until that exists, sensitive administrative actions should also be observable through the underlying resource state and independent operational monitoring.
+
 ## 6. Financial record relationships and read-only reconciliation
 
 The reviewed wallet and payment code uses deterministic identities for financial links:
