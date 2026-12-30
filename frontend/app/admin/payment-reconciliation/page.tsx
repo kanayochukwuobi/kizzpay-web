@@ -20,6 +20,7 @@ type ReconciliationRecord = {
   refundAmountMinor: number | null;
   refundSettlementRequired: boolean;
   ledgerStatus: string;
+  paymentLedgerLinkStatus: string;
   ledgerId: string | null;
   classification: string;
   createdAt: string | null;
@@ -150,6 +151,7 @@ export default function AdminPaymentReconciliationPage() {
               <div className="kp-portal-promo-copy">
                 <b>{formatAmount(record.amountMinor, record.currency)} · {label(record.classification)}</b>
                 <span>Payment: {label(record.paymentStatus)} · Ledger: {label(record.ledgerStatus)}</span>
+                <span>Saved payment-to-ledger link: {label(record.paymentLedgerLinkStatus)}</span>
                 {record.checkoutState === "abandoned" && (
                   <span>Checkout: abandoned · Payment outcome: {label(record.paymentStatus)}</span>
                 )}
