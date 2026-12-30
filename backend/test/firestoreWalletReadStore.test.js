@@ -126,8 +126,9 @@ function fakeSummaryDb(ownerUid, {
       const transaction = {
         async get(ref) {
           if (ref.__ownerQuery) {
-            const records = ref.collectionName === "walletLedger"
-              ? ledgerRecords : (historicalRecords[ref.collectionName] || []);
+            const records = (ref.collectionName === "walletLedger"
+              ? ledgerRecords : (historicalRecords[ref.collectionName] || []))
+              .filter((record) => record.ownerUid === ownerUid);
             const selected = records.slice(0, ref.queryLimit || 1);
             return { empty: selected.length === 0, docs: selected };
           }
@@ -212,6 +213,22 @@ for (const collectionName of ["walletPayments", "walletFundingRequests", "withdr
     }
   });
 }
+
+test("does not block a new owner because another owner has historical financial records", async () => {
+  const ownerUid = "brand-new-owner";
+  const db = fakeSummaryDb(ownerUid, {
+    migrationStatus: null,
+    historicalRecords: {
+      walletPayments: [{ id: "other-payment", ownerUid: "different-owner" }],
+      walletFundingRequests: [{ id: "other-request", ownerUid: "different-owner" }],
+      withdrawalRequests: [{ id: "other-withdrawal", ownerUid: "different-owner" }],
+    },
+  });
+  const store = createFirestoreWalletReadStore({ db });
+  const balances = await store.getOwnerWalletBalances(ownerUid);
+  assert.deepEqual(balances.map((item) => item.balanceMinor), [0, 0, 0, 0]);
+  assert.equal(db.writeCount, 5);
+});
 
 test("does not initialize a zero balance when an unmarked account has ledger history", async () => {
   const store = createFirestoreWalletReadStore({
