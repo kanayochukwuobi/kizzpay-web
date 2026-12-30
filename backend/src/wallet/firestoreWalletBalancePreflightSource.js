@@ -53,6 +53,7 @@ export async function collectFirestoreWalletBalancePreflightSnapshot({
   maxDocuments,
   maxSerializedBytes,
   maxPagesPerCollection,
+  maxTotalPages,
   now,
 } = {}) {
   if (!db || typeof db.collection !== "function" || typeof db.runTransaction !== "function") {
@@ -96,6 +97,7 @@ export async function collectFirestoreWalletBalancePreflightSnapshot({
       maxDocuments,
       maxSerializedBytes,
       maxPagesPerCollection,
+      maxTotalPages,
       now,
     });
   }, {
