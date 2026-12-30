@@ -13,6 +13,9 @@ const MAX_PAGE_SIZE = 200;
 const DEFAULT_MAX_DOCUMENTS = 25_000;
 const DEFAULT_MAX_SERIALIZED_BYTES = 16 * 1024 * 1024;
 const DEFAULT_MAX_PAGES_PER_COLLECTION = 10_000;
+const MAX_DOCUMENTS = 50_000;
+const MAX_SERIALIZED_BYTES = 32 * 1024 * 1024;
+const MAX_PAGES_PER_COLLECTION = 10_000;
 
 function fail(code, collection, message) {
   const error = new Error(message);
@@ -71,14 +74,17 @@ export async function collectWalletBalancePreflightSnapshot({
     throw fail("PREFLIGHT_READ_TIME_REQUIRED", null, "A fixed Firestore read time is required.");
   }
   validatePositiveInteger(pageSize, "pageSize", MAX_PAGE_SIZE);
-  validatePositiveInteger(maxDocuments, "maxDocuments", Number.MAX_SAFE_INTEGER);
-  validatePositiveInteger(maxSerializedBytes, "maxSerializedBytes", Number.MAX_SAFE_INTEGER);
-  validatePositiveInteger(maxPagesPerCollection, "maxPagesPerCollection", Number.MAX_SAFE_INTEGER);
+  validatePositiveInteger(maxDocuments, "maxDocuments", MAX_DOCUMENTS);
+  validatePositiveInteger(maxSerializedBytes, "maxSerializedBytes", MAX_SERIALIZED_BYTES);
+  validatePositiveInteger(maxPagesPerCollection, "maxPagesPerCollection", MAX_PAGES_PER_COLLECTION);
   if (typeof now !== "function") {
     throw fail("PREFLIGHT_CONFIGURATION_INVALID", null, "A clock function is required.");
   }
 
   const startedAt = now();
+  if (typeof startedAt !== "string" || !Number.isFinite(Date.parse(startedAt))) {
+    throw fail("PREFLIGHT_CONFIGURATION_INVALID", null, "The collector clock did not return a valid timestamp.");
+  }
   const collections = {};
   let totalDocuments = 0;
   let totalSerializedBytes = 0;
@@ -111,7 +117,7 @@ export async function collectWalletBalancePreflightSnapshot({
         || (!page.hasMore && page.nextCursor != null)) {
         throw fail("PREFLIGHT_PAGE_INVALID", collection, "The page response did not prove a complete consistent read.");
       }
-      if (page.documents.length > pageSize || (page.hasMore && page.documents.length === 0)) {
+      if (page.documents.length > pageSize || page.documents.length === 0 && (page.hasMore || cursor !== null)) {
         throw fail("PREFLIGHT_PAGE_INVALID", collection, "The page size or continuation state is inconsistent.");
       }
 
@@ -153,12 +159,17 @@ export async function collectWalletBalancePreflightSnapshot({
     });
   }
 
+  const completedAt = now();
+  if (typeof completedAt !== "string" || !Number.isFinite(Date.parse(completedAt))) {
+    throw fail("PREFLIGHT_CONFIGURATION_INVALID", null, "The collector clock did not return a valid timestamp.");
+  }
+
   return Object.freeze({
     complete: true,
     readOnly: true,
     snapshotTime: readTime,
     startedAt,
-    completedAt: now(),
+    completedAt,
     totals: Object.freeze({
       collections: COLLECTIONS.length,
       documents: totalDocuments,
