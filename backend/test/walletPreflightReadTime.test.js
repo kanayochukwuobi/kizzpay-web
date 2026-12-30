@@ -123,3 +123,33 @@ test("rejects unknown modes and invalid operator clocks", () => {
     (error) => error.code === "PREFLIGHT_CLOCK_INVALID",
   );
 });
+
+test("normalizes an operator-supplied timezone offset to UTC", () => {
+  const result = validateWalletPreflightReadTime({
+    readTime: "2026-12-30T10:00:00.123456+02:00",
+    nowMs: NOW,
+  });
+  assert.equal(result.canonicalReadTime, "2026-12-30T08:00:00.123456000Z");
+});
+
+test("rejects calendar dates that JavaScript would otherwise normalize", () => {
+  assert.throws(
+    () => validateWalletPreflightReadTime({
+      readTime: "2026-02-30T09:00:00Z",
+      nowMs: NOW,
+    }),
+    (error) => error.code === "PREFLIGHT_READ_TIME_INVALID",
+  );
+});
+
+test("requires earliestVersionTime when PITR mode is selected", () => {
+  assert.throws(
+    () => validateWalletPreflightReadTime({
+      readTime: "2026-12-25T10:00:00Z",
+      mode: "pitr",
+      pitrEnabled: true,
+      nowMs: NOW,
+    }),
+    (error) => error.code === "PREFLIGHT_READ_TIME_INVALID",
+  );
+});
