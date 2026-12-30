@@ -153,7 +153,12 @@ test("rejects a page larger than the configured page size", async () => {
   });
   await assert.rejects(
     () => collectWalletBalancePreflightSnapshot({
-      readPage: pagedAdapter(rows),
+      readPage: async ({ readTime }) => ({
+        documents: rows.users,
+        hasMore: false,
+        nextCursor: null,
+        readTime,
+      }),
       readTime: READ_TIME,
       pageSize: 1,
     }),
@@ -184,7 +189,7 @@ test("rejects the whole snapshot when serialized-size budget is exceeded", async
       maxSerializedBytes: 1024,
     }),
     (error) => error.code === "PREFLIGHT_MEMORY_BUDGET_EXCEEDED"
-      && error.collection === "users" || error.code === "PREFLIGHT_MEMORY_BUDGET_EXCEEDED",
+      && error.collection === "walletLedger",
   );
 });
 
