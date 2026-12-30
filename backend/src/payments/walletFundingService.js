@@ -213,8 +213,46 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
         expectedCurrency: payment.currency, expectedCustomerUid: payment.ownerUid,
       });
       let refundCheck = null;
-      if (Number.isSafeInteger(result.transactionId) && result.transactionId > 0
-        && typeof provider.listRefundsForTransaction === "function") {
+      const isProviderSuccess = result?.verified === true
+        && ["successful", "success"].includes(result.status);
+      const refundLookupRequired = payment.status === "credited" || isProviderSuccess;
+
+      async function refundLookupUnavailable() {
+        if (payment.status !== "credited" && typeof paymentStore.markPending === "function") {
+          try {
+            await paymentStore.markPending(reference, payment.ownerUid, result?.providerStatus, {
+              reason: "refund_lookup_unavailable",
+              reportedAmountMinor: result?.amountMinor,
+              requestedAmountMinor: result?.requestedAmountMinor,
+              feeMinor: result?.feeMinor,
+              amountMatchMode: result?.amountMatchMode,
+              domain: result?.domain,
+            });
+          } catch (error) {
+            if (error?.code !== "PAYMENT_STATE_CONFLICT") throw error;
+          }
+        }
+        const previouslyCredited = payment.status === "credited";
+        return Object.freeze({
+          reference,
+          status: previouslyCredited ? "refund_verification_unavailable" : "pending",
+          credited: false,
+          ...(previouslyCredited ? { previouslyCredited: true } : {}),
+          refundVerificationRequired: true,
+          verificationReason: "refund_lookup_unavailable",
+          providerStatus: result?.providerStatus || null,
+          providerReportedAmountMinor: result?.amountMinor,
+          providerRequestedAmountMinor: result?.requestedAmountMinor,
+          providerFeeMinor: result?.feeMinor,
+          providerAmountMatchMode: result?.amountMatchMode || null,
+        });
+      }
+
+      if (refundLookupRequired) {
+        if (!Number.isSafeInteger(result.transactionId) || result.transactionId <= 0
+          || typeof provider.listRefundsForTransaction !== "function") {
+          return refundLookupUnavailable();
+        }
         try {
           refundCheck = await provider.listRefundsForTransaction({
             transactionId: result.transactionId,
@@ -224,21 +262,18 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
               ? result.amountMinor : payment.amountMinor,
             expectedCurrency: payment.currency,
           });
-        } catch {
-          if (payment.status !== "credited" && typeof paymentStore.markPending === "function") {
-            await paymentStore.markPending(reference, payment.ownerUid, result.providerStatus, {
-              reason: "refund_lookup_unavailable", reportedAmountMinor: result.amountMinor,
-              requestedAmountMinor: result.requestedAmountMinor, feeMinor: result.feeMinor,
-              amountMatchMode: result.amountMatchMode, domain: result.domain,
-            });
+          if (!refundCheck || !["none", "failed", "pending", "processing", "needs_attention",
+            "processed", "partially_refunded"].includes(refundCheck.status)
+            || refundCheck.domain !== "test" || refundCheck.currency !== payment.currency
+            || !Number.isSafeInteger(refundCheck.refundAmountMinor)
+            || refundCheck.refundAmountMinor < 0
+            || refundCheck.refundAmountMinor > (Number.isSafeInteger(result.amountMinor)
+              ? result.amountMinor : payment.amountMinor)
+            || (refundCheck.status === "none" && refundCheck.refundAmountMinor !== 0)) {
+            return refundLookupUnavailable();
           }
-          return Object.freeze({
-            reference, status: payment.status === "credited" ? "credited" : "pending",
-            credited: payment.status === "credited", verificationReason: "refund_lookup_unavailable",
-            providerStatus: result.providerStatus || null, providerReportedAmountMinor: result.amountMinor,
-            providerRequestedAmountMinor: result.requestedAmountMinor, providerFeeMinor: result.feeMinor,
-            providerAmountMatchMode: result.amountMatchMode || null,
-          });
+        } catch {
+          return refundLookupUnavailable();
         }
       }
       if (refundCheck && refundCheck.status !== "none") {
