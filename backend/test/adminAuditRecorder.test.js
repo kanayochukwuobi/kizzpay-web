@@ -4,14 +4,13 @@ import express from "express";
 import { createServer } from "node:http";
 import { createAdminAuditRecorder } from "../src/adminAuditRecorder.js";
 
-async function withApi({ writeEvent, clock = () => 1_800_000_000_000, maxEventsPerWindow = 60, maxWriteAttempts = 3, retryDelay = async () => {} }, run) {
+async function withApi({ writeEvent, clock = () => 1_800_000_000_000, maxWriteAttempts = 3, retryDelay = async () => {} }, run) {
   const app = express();
   app.use(express.json());
   app.use("/api", createAdminAuditRecorder({
     writeEvent: writeEvent || (async () => {}),
     hashSecret: "admin-audit-test-secret-with-more-than-32-bytes",
     clock,
-    maxEventsPerWindow,
     maxWriteAttempts,
     retryDelay,
   }));
@@ -119,19 +118,16 @@ test("keeps the affected resource ID when an admin route has an action suffix", 
   });
 });
 
-test("caps audit writes at the configured per-minute limit", async () => {
+test("records distinct admin mutations without silently dropping them at an audit-only cap", async () => {
   const events = [];
-  await withApi({
-    writeEvent: async (event) => events.push(event),
-    maxEventsPerWindow: 1,
-  }, async (base) => {
+  await withApi({ writeEvent: async (event) => events.push(event) }, async (base) => {
     const first = await fetch(base + "/api/admin/promotions/first", { method: "POST" });
     const second = await fetch(base + "/api/admin/promotions/second", { method: "POST" });
     assert.equal(first.status, 200);
     assert.equal(second.status, 200);
     await new Promise((resolve) => setTimeout(resolve, 0));
-    assert.equal(events.length, 1);
-    assert.equal(events[0].resourceId, "first");
+    assert.equal(events.length, 2);
+    assert.deepEqual(events.map((event) => event.resourceId).sort(), ["first", "second"]);
   });
 });
 
