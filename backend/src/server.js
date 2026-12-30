@@ -567,7 +567,7 @@ if (paymentProvider) {
 }
 
 app.use((req, res) => res.status(404).json({ error: "Route not found" }));
-const HOST = process.env.HOST || (process.env.NODE_ENV === "development" ? "127.0.0.1" : undefined);
+const HOST = process.env.HOST || (process.env.NODE_ENV === "development" ? "127.0.0.1" : "0.0.0.0");
 app.listen(PORT, HOST, () => {
   const displayHost = HOST || "0.0.0.0";
   console.log(`KizzPay API running at http://${displayHost}:${PORT}`);
