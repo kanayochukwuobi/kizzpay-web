@@ -760,3 +760,43 @@ test("payments outside Paystack's refund-history window require review instead o
   assert.equal(getLedgerPostCount(), 1);
 });
 
+
+
+test("a failed refund remains visible while the original successful payment stays credited", async () => {
+  const provider = {
+    async initialize() { return { status: "pending" }; },
+    async verify({ reference, expectedAmountMinor, expectedCurrency }) {
+      return {
+        verified: true, status: "successful", providerStatus: "success", reference,
+        transactionId: 123456, amountMinor: expectedAmountMinor, requestedAmountMinor: expectedAmountMinor,
+        feeMinor: 0, amountMatches: true, amountMatchMode: "exact_amount",
+        currency: expectedCurrency, domain: "test",
+      };
+    },
+    async listRefundsForTransaction() {
+      return {
+        status: "failed", refundAmountMinor: 0, refundReference: "refund_ref_123",
+        domain: "test", currency: "NGN",
+      };
+    },
+  };
+  const { service, ledgerCalls, payments } = makeHarness({ provider });
+  const initialized = await service.initialize({ ownerUid: "customer-a", amount: "5000" });
+
+  const firstCheck = await service.verify({ ownerUid: "customer-a", reference: initialized.reference });
+  assert.equal(firstCheck.status, "credited");
+  assert.equal(firstCheck.credited, true);
+  assert.equal(firstCheck.refundStatus, "failed");
+  assert.equal(firstCheck.refundAmountMinor, 0);
+
+  const payment = payments.get(initialized.reference);
+  assert.equal(payment.status, "credited");
+  assert.equal(payment.refundStatus, "failed");
+  assert.notEqual(payment.refundSettlementRequired, true);
+  assert.equal(ledgerCalls.length, 1);
+
+  const secondCheck = await service.verify({ ownerUid: "customer-a", reference: initialized.reference });
+  assert.equal(secondCheck.status, "credited");
+  assert.equal(secondCheck.refundStatus, "failed");
+  assert.equal(ledgerCalls.length, 1, "checking the failed refund must not post another wallet entry");
+});

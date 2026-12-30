@@ -487,3 +487,20 @@ test("checkout abandonment never changes an already credited payment", async () 
   assert.equal(stored.customerCheckoutState, undefined);
   assert.equal(stored.ledgerId, "ledger-123");
 });
+
+
+test("records a failed refund without undoing an already-credited payment", async () => {
+  const { store, documents } = makeStore();
+  await store.create(payment());
+  await store.markCredited(payment().reference, "customer-a", "ledger-123");
+  await store.markRefundStatus(payment().reference, "customer-a", {
+    status: "failed", refundAmountMinor: 0, refundReference: "refund_ref_123",
+    currency: "NGN", domain: "test",
+  });
+  const stored = [...documents.values()][0];
+  assert.equal(stored.status, "credited");
+  assert.equal(stored.ledgerId, "ledger-123");
+  assert.equal(stored.refundStatus, "failed");
+  assert.equal(stored.refundAmountMinor, 0);
+  assert.notEqual(stored.refundSettlementRequired, true);
+});

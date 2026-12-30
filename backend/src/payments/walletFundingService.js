@@ -416,6 +416,10 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
         amountMinor: payment.amountMinor, currency: PAYMENT_CURRENCY,
         ledgerId: posted.ledgerId, createdAt: payment.createdAt,
         alreadyCredited: posted.status === "already_posted",
+        ...(refundCheck && refundCheck.status !== "none" ? {
+          refundStatus: refundCheck.status,
+          refundAmountMinor: refundCheck.refundAmountMinor,
+        } : {}),
       });
     },
   });

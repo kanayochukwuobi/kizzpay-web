@@ -243,6 +243,7 @@ function classifyPayment(payment, ledger, expectedLedgerId) {
     return "refund_wallet_reconciliation_flag_missing";
   }
   if (payment.refundSettlementRequired === true) return "refund_wallet_reconciliation_required";
+  if (payment.refundStatus === "failed") return "refund_failed";
   if (payment.refundStatus === "needs_attention") return "refund_needs_attention";
   if (["pending", "processing"].includes(payment.refundStatus)) return "refund_pending";
   if (payment.customerCheckoutState === "abandoned" && payment.status !== "credited") {

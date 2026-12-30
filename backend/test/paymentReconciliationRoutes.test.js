@@ -889,3 +889,29 @@ test("flags completed webhook events with missing or unsupported outcomes for re
   });
 });
 
+
+
+test("classifies a failed refund explicitly without reversing the original wallet credit", async () => {
+  const ownerUid = "customer-owner-123456";
+  const ledgerId = buildLedgerDocumentId(ownerUid, `payment:${REFERENCE}`);
+  await withApi({
+    documents: [{
+      id: createHash("sha256").update(REFERENCE).digest("hex"),
+      data: {
+        reference: REFERENCE, ownerUid, amountMinor: 25000, currency: "NGN",
+        status: "credited", ledgerId,
+        refundStatus: "failed", refundAmountMinor: 0,
+        refundSettlementRequired: false,
+      },
+    }],
+    ledgerById: new Map([[ledgerId, makeLedger(ownerUid, 25000)]]),
+  }, async (base) => {
+    const body = await (await fetch(base + "/api/admin/payment-reconciliation/page")).json();
+    assert.equal(body.records[0].classification, "refund_failed");
+    assert.equal(body.records[0].paymentStatus, "credited");
+    assert.equal(body.records[0].refundStatus, "failed");
+    assert.equal(body.records[0].refundAmountMinor, 0);
+    assert.equal(body.records[0].ledgerStatus, "matching");
+    assert.equal(body.records[0].refundSettlementRequired, false);
+  });
+});

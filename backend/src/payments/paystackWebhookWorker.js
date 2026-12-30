@@ -132,6 +132,10 @@ export function createPaystackWebhookWorker({
         ownerUid: payment.ownerUid,
         reference: event.reference,
       });
+      if (result?.refundStatus === "failed") {
+        await eventStore.complete(event.id, leaseToken, "refund_status_recorded");
+        return "completed";
+      }
       if (result?.status === "credited" && result.credited === true) {
         await eventStore.complete(event.id, leaseToken, "credited");
         return "completed";

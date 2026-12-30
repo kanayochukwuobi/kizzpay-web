@@ -293,3 +293,19 @@ test("worker retries a previously credited payment when refund verification is u
   assert.equal(calls.rescheduled[0].options.errorCode, "PAYMENT_REFUND_VERIFICATION_UNAVAILABLE");
 });
 
+
+
+test("worker records a failed refund separately from the original payment credit", async () => {
+  const { worker, calls } = makeWorker({
+    verifyResult: {
+      status: "credited",
+      credited: true,
+      refundStatus: "failed",
+      refundAmountMinor: 0,
+    },
+  });
+  const result = await worker.runOnce();
+  assert.equal(result.completed, 1);
+  assert.equal(calls.completed[0].outcome, "refund_status_recorded");
+  assert.equal(calls.rescheduled.length, 0);
+});
