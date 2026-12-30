@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import express from "express";
 import { buildLedgerDocumentId } from "./wallet/firestoreLedgerStore.js";
 import { createDataPlanCursorCodec } from "./dataPlanCursor.js";
@@ -54,6 +55,38 @@ function paymentLedgerLinkStatus(payment, ledger, expectedLedgerId) {
     return savedLedgerId === expectedLedgerId ? "orphaned" : "mismatch";
   }
   return payment.status === "credited" ? "missing" : "not_applicable";
+}
+
+function paymentDocumentIdentityStatus(documentId, reference) {
+  if (typeof reference !== "string" || !/^kizzpay_[a-f0-9]{32}$/.test(reference)) {
+    return "invalid_reference";
+  }
+  const expectedId = createHash("sha256").update(reference).digest("hex");
+  return documentId === expectedId ? "matching" : "mismatch";
+}
+
+function fundingRequestLinkStatus(payment, request) {
+  const requestId = payment.idempotencyRequestId;
+  if (typeof requestId !== "string" || !/^[a-f0-9]{64}$/.test(requestId)) {
+    return payment.initializationStatus ? "missing_pointer" : "not_recorded";
+  }
+  if (!request) return "orphaned";
+
+  if (request.ownerUid !== payment.ownerUid
+    || request.reference !== payment.reference
+    || request.amountMinor !== payment.amountMinor
+    || request.currency !== payment.currency) {
+    return "mismatch";
+  }
+
+  if (!["initializing", "ready", "uncertain"].includes(request.status)) {
+    return "invalid_status";
+  }
+  if (payment.initializationStatus
+    && payment.initializationStatus !== request.status) {
+    return "status_mismatch";
+  }
+  return "matching";
 }
 
 function classifyPayment(payment, ledger, expectedLedgerId) {
@@ -139,14 +172,33 @@ export function createPaymentReconciliationRouter({
             ? data.refundAmountMinor : null,
           refundSettlementRequired: data.refundSettlementRequired === true,
           ledgerId: typeof data.ledgerId === "string" ? data.ledgerId : null,
+          idempotencyRequestId: typeof data.idempotencyRequestId === "string" ? data.idempotencyRequestId : null,
+          initializationStatus: typeof data.initializationStatus === "string" ? data.initializationStatus : null,
         };
         let ledger = null;
+        let fundingRequest = null;
         let ledgerId = null;
+        let fundingRequestReadStatus = "not_recorded";
         if (payment.reference && payment.ownerUid) {
           ledgerId = buildLedgerDocumentId(payment.ownerUid, `payment:${payment.reference}`);
           const snapshot = await db.collection("walletLedger").doc(ledgerId).get();
           if (snapshot.exists) ledger = snapshot.data();
         }
+        if (payment.idempotencyRequestId && /^[a-f0-9]{64}$/.test(payment.idempotencyRequestId)) {
+          try {
+            const requestSnapshot = await db.collection("walletFundingRequests")
+              .doc(payment.idempotencyRequestId).get();
+            if (requestSnapshot.exists) fundingRequest = requestSnapshot.data();
+            fundingRequestReadStatus = fundingRequest
+              ? fundingRequestLinkStatus(payment, fundingRequest)
+              : "orphaned";
+          } catch {
+            fundingRequestReadStatus = "verification_unavailable";
+          }
+        } else {
+          fundingRequestReadStatus = fundingRequestLinkStatus(payment, null);
+        }
+        const documentIdentityStatus = paymentDocumentIdentityStatus(id, payment.reference);
         const ledgerLinkStatus = paymentLedgerLinkStatus(payment, ledger, ledgerId);
         const classification = payment.amountMinor === null || payment.currency !== "NGN"
           ? "payment_record_invalid"
@@ -164,6 +216,8 @@ export function createPaymentReconciliationRouter({
           refundSettlementRequired: payment.refundSettlementRequired,
           ledgerStatus: ledger ? (isMatchingFundingLedger(payment, ledger) ? "matching" : "mismatch") : "not_found",
           paymentLedgerLinkStatus: ledgerLinkStatus,
+          fundingRequestLinkStatus: fundingRequestReadStatus,
+          paymentDocumentIdentityStatus: documentIdentityStatus,
           ledgerId: ledger ? ledgerId : null,
           classification,
           createdAt: typeof data.createdAt === "string" ? data.createdAt : null,
