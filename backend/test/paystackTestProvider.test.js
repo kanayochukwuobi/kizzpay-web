@@ -275,7 +275,7 @@ test("Paystack Test Mode refund lookup rejects inconsistent page metadata and im
     fetchImpl: async (_url) => jsonResponse([{
       id: 301, transaction: 987654, domain: "test", currency: "NGN",
       amount: 260000, status: "processed", reference: "refund_too_large",
-    }], { meta: { total: 1, skipped: 0, perPage: 100, page: 2, pageCount: 1 } }),
+    }], { meta: { total: 1, skipped: 0, perPage: 100, page: 1, pageCount: 1 } }),
   });
   await assert.rejects(
     provider.listRefundsForTransaction({
@@ -861,3 +861,35 @@ test("Paystack Test Mode transfer verification recognises an expired abandoned O
   assert.equal(result.status, "failed");
   assert.equal(result.providerStatus, "abandoned");
 });
+
+test("Paystack Test Mode refund lookup rejects a page response whose page metadata does not match the request", async () => {
+  const provider = createPaystackTestProvider({
+    secretKey: "sk_test_example123",
+    fetchImpl: async () => jsonResponse([], {
+      meta: { total: 1, skipped: 0, perPage: 100, page: 2, pageCount: 1 },
+    }),
+  });
+  await assert.rejects(
+    provider.listRefundsForTransaction({
+      transactionId: 987654, expectedAmountMinor: 250000, expectedCurrency: "NGN",
+    }),
+    { code: "PAYMENT_PROVIDER_RESPONSE_INVALID" },
+  );
+});
+
+test("Paystack Test Mode refund lookup rejects unsupported refund states instead of ignoring them", async () => {
+  const provider = createPaystackTestProvider({
+    secretKey: "sk_test_example123",
+    fetchImpl: async () => jsonResponse([{
+      id: 401, transaction: 987654, domain: "test", currency: "NGN",
+      amount: 250000, status: "completed", reference: "refund_unknown_status",
+    }], { meta: { total: 1, skipped: 0, perPage: 100, page: 1, pageCount: 1 } }),
+  });
+  await assert.rejects(
+    provider.listRefundsForTransaction({
+      transactionId: 987654, expectedAmountMinor: 250000, expectedCurrency: "NGN",
+    }),
+    { code: "PAYMENT_PROVIDER_RESPONSE_INVALID" },
+  );
+});
+
