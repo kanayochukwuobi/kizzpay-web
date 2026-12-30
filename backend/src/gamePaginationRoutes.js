@@ -92,6 +92,14 @@ export function createGamePaginationRouter({
     if (!gameId || gameId.length > 128 || !validDocumentId(gameId)) {
       return res.status(400).json({ error: "A valid gameId is required." });
     }
+    if (!codec) return res.status(503).json({ error: "Game catalogue pagination is not configured." });
+    const token = req.query.cursor === undefined ? "" : String(req.query.cursor);
+    if (token) {
+      const decoded = codec.decode(token, { networkId: gameId, category: "game_packs" });
+      if (!decoded.ok) {
+        return res.status(400).json({ error: "The page cursor is invalid, expired or belongs to another catalogue. Reload the list." });
+      }
+    }
     try {
       // A pack is customer-visible only while its parent game is active.
       // The admin catalogue may retain active packs while a game is paused,
