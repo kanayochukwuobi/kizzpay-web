@@ -112,8 +112,9 @@ app.use(express.json({
   },
 }));
 
-// Capture successful administrator mutations without storing submitted values.
-// Only safe field names, actor UID, resource metadata and a pseudonymous IP hash are retained.
+// Capture successful and rejected authenticated administrator mutations without
+// storing submitted values. Only safe field names, actor UID, resource metadata
+// and a pseudonymous IP hash are retained.
 app.use("/api", createAdminAuditRecorder({
   hashSecret: process.env.SECURITY_LOG_HMAC_SECRET || "",
   writeEvent: async (event) => {
