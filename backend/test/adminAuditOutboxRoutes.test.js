@@ -47,6 +47,15 @@ test("audit outbox page is super-admin protected, bounded and returns only valid
           occurredAt: "2026-12-30T10:00:00.000Z",
           expiresAt: new Date("2027-03-30T10:00:00.000Z"),
         } },
+        { id: "c25c4b19-4a70-4b1f-9729-7cd349a6b2d4", data: {
+          eventId: "c25c4b19-4a70-4b1f-9729-7cd349a6b2d4",
+          category: "admin_audit", action: "promotion_updated",
+          outcome: "succeeded", severity: "warning", actorUid: "admin-2",
+          resourceType: "promotions", resourceId: "promotion-2",
+          changedFields: ["title", "active"], method: "PUT",
+          occurredAt: "2026-12-30T09:00:00.000Z",
+          expiresAt: new Date("2027-03-30T09:00:00.000Z"),
+        } },
       ],
       hasMore: true, nextCursor: ["2026-12-30T10:00:00.000Z", "event-1"],
     };
@@ -55,12 +64,14 @@ test("audit outbox page is super-admin protected, bounded and returns only valid
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("cache-control"), "no-store");
     const body = await response.json();
-    assert.equal(body.events.length, 1);
+    assert.equal(body.events.length, 2);
     assert.deepEqual(body.events[0].changedFields, ["name", "price"]);
     assert.equal(body.events[0].severity, "info");
     assert.equal(body.events[0].id, "b4a3341e-cc6c-4a83-9021-50c74ed44f42");
     assert.equal("expiresAt" in body.events[0], false);
     assert.equal(body.events.some(event => event.changedFields.includes("email")), false);
+    assert.ok(body.events.some(event => event.id === "c25c4b19-4a70-4b1f-9729-7cd349a6b2d4"
+      && event.severity === "warning"));
     assert.equal(body.hasMore, true);
     assert.equal(typeof body.nextCursor, "string");
     assert.equal(query[0], "adminAuditOutbox");
