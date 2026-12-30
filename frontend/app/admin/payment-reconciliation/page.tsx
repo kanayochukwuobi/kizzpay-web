@@ -50,6 +50,7 @@ type WebhookEventReconciliationRecord = {
   queueState: string;
   outcome: string | null;
   parentIntegrity: string;
+  deliveryUniquenessStatus: string;
   parentKind: string;
   attemptCount: number | null;
   lastErrorCode: string | null;
@@ -390,6 +391,7 @@ export default function AdminPaymentReconciliationPage() {
               <div className="kp-portal-promo-copy">
                 <b>{record.eventType} · {label(record.queueState)}</b>
                 <span>Queue: {label(record.status)} · Parent: {record.parentKind} / {label(record.parentIntegrity)}</span>
+                <span>Logical delivery: {label(record.deliveryUniquenessStatus)}</span>
                 {record.outcome && <span>Worker outcome: {label(record.outcome)}</span>}
                 <span>Attempts: {record.attemptCount ?? "Unavailable"} · Reference: {record.reference}</span>
                 {record.lastErrorCode && <span>Last error: {label(record.lastErrorCode)}</span>}
