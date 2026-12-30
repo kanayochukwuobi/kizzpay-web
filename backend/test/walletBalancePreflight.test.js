@@ -670,23 +670,27 @@ test("accepts a fully refunded payment that was never credited to the wallet", (
     item.code === "PROVIDER_REFUNDED_UNCREDITED_PAYMENT" && item.severity === "INFO"));
 });
 
-test("blocks a processed refund on a credited payment when the settlement flag is missing", () => {
-  const fixture = baseFixture();
-  Object.assign(fixture.collections.walletPayments.documents[0].data, {
-    refundStatus: "processed",
-    refundAmountMinor: 10000,
-    refundReference: "refund_ref_123",
-    refundCurrency: "NGN",
-    refundDomain: "test",
-    refundUpdatedAt: CREATED_AT,
-    refundProcessedAt: CREATED_AT,
-    refundSettlementRequired: false,
-  });
+test("blocks a processed refund on a credited payment when the settlement flag is missing or false", () => {
+  for (const settlementFlag of [undefined, false]) {
+    const fixture = baseFixture();
+    const payment = fixture.collections.walletPayments.documents[0].data;
+    Object.assign(payment, {
+      refundStatus: "processed",
+      refundAmountMinor: 10000,
+      refundReference: "refund_ref_123",
+      refundCurrency: "NGN",
+      refundDomain: "test",
+      refundUpdatedAt: CREATED_AT,
+      refundProcessedAt: CREATED_AT,
+    });
+    if (settlementFlag === undefined) delete payment.refundSettlementRequired;
+    else payment.refundSettlementRequired = settlementFlag;
 
-  const report = analyze(fixture);
-  assert.equal(report.outcome, "BLOCKED");
-  assert.ok(report.owners[0].findings.some((item) =>
-    item.code === "CREDITED_REFUND_SETTLEMENT_FLAG_MISSING"));
+    const report = analyze(fixture);
+    assert.equal(report.outcome, "BLOCKED");
+    assert.ok(report.owners[0].findings.some((item) =>
+      item.code === "CREDITED_REFUND_SETTLEMENT_FLAG_MISSING"));
+  }
 });
 
 test("does not treat a failed refund attempt as a wallet debit", () => {
