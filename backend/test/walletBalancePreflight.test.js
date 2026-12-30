@@ -463,6 +463,17 @@ test("does not infer zero reserved funds when a legacy summary omits reservedMin
     item.code === "ACTIVE_WITHDRAWAL_RESERVATION_MISMATCH"), false);
 });
 
+
+test("blocks an unversioned historical ledger journal instead of normalizing it", () => {
+  const fixture = baseFixture();
+  delete fixture.collections.walletLedger.documents[0].data.transaction.schemaVersion;
+
+  const report = analyze(fixture);
+  assert.equal(report.outcome, "BLOCKED");
+  assert.ok(report.owners[0].findings.some((item) =>
+    item.code === "LEDGER_RECORD_INVALID"));
+});
+
 test("blocks a negative ledger-derived balance", () => {
   const fixture = baseFixture();
   appendLedger(fixture, walletAdjustment({
