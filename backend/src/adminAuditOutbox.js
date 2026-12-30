@@ -78,7 +78,8 @@ export function isValidAdminAuditOutboxEvent(event, { documentId } = {}) {
 
   const expiresAt = timestampMillis(event.expiresAt);
   const occurredAt = Date.parse(event.occurredAt);
-  return Number.isFinite(expiresAt) && expiresAt > occurredAt;
+  return Number.isFinite(expiresAt)
+    && expiresAt === occurredAt + 90 * 24 * 60 * 60 * 1000;
 }
 
 export function createAdminAuditOutboxEvent({
@@ -92,6 +93,7 @@ export function createAdminAuditOutboxEvent({
   occurredAt = new Date().toISOString(),
   severity = "info",
 }) {
+  if (!Array.isArray(changedFields)) invalidEvent("changedFields must be an array");
   const fields = [...changedFields].sort((left, right) => left.localeCompare(right));
   const occurredAtMs = Date.parse(occurredAt);
   const event = {
