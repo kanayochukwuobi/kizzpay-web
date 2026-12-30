@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
 import { createServer } from "node:http";
+import { Timestamp } from "firebase-admin/firestore";
 import { createPaystackTransferAttemptRouter } from "../src/paystackTransferAttemptRoutes.js";
 
 const SECRET = "synthetic-paystack-attempt-cursor-secret-32-bytes";
@@ -180,7 +181,7 @@ test("attempt journal returns a signed cursor for the exact attempt scope", asyn
     assert.equal(typeof body.nextCursor, "string");
     const next = await fetch(base + "/api/admin/paystack-transfer-attempts/page?cursor=" + encodeURIComponent(body.nextCursor));
     assert.equal(next.status, 200);
-    assert.deepEqual(reads[2][2].startAfter, ["2026-12-30T10:00:00.000Z", attemptId]);
+    assert.deepEqual(reads[2][2].startAfter, [new Date("2026-12-30T10:00:00.000Z"), attemptId]);
   }, {
     readCollectionPage: async () => ({
       documents: [{ id: attemptId, data: safeAttempt }],
@@ -188,5 +189,61 @@ test("attempt journal returns a signed cursor for the exact attempt scope", asyn
       nextCursor: ["2026-12-30T10:00:00.000Z", attemptId],
     }),
     readDocument: async () => ({ id: attemptId, data: safeResult }),
+  });
+});
+
+
+test("attempt journal paginates using real Firestore Timestamp cursor values", async () => {
+  const timestamp = Timestamp.fromDate(new Date("2026-12-30T10:00:00.000Z"));
+  const pageOptions = [];
+  await withApi(async (base) => {
+    const first = await fetch(base + "/api/admin/paystack-transfer-attempts/page");
+    const firstBody = await first.json();
+    assert.equal(first.status, 200);
+    assert.equal(firstBody.hasMore, true);
+    assert.equal(typeof firstBody.nextCursor, "string");
+
+    const second = await fetch(
+      base + "/api/admin/paystack-transfer-attempts/page?cursor=" + encodeURIComponent(firstBody.nextCursor),
+    );
+    assert.equal(second.status, 200);
+    assert.equal((await second.json()).hasMore, false);
+
+    assert.equal(pageOptions.length, 2);
+    assert.ok(pageOptions[1].startAfter[0] instanceof Date);
+    assert.equal(pageOptions[1].startAfter[0].toISOString(), "2026-12-30T10:00:00.000Z");
+    assert.equal(pageOptions[1].startAfter[1], attemptId);
+  }, {
+    readCollectionPage: async (_collectionName, options) => {
+      pageOptions.push(options);
+      return pageOptions.length === 1
+        ? {
+          documents: [{ id: attemptId, data: { ...safeAttempt, startedAt: timestamp } }],
+          hasMore: true,
+          nextCursor: [timestamp, attemptId],
+        }
+        : { documents: [], hasMore: false, nextCursor: null };
+    },
+    readDocument: async () => null,
+  });
+});
+
+test("malformed attempt timestamps are omitted without failing the whole journal page", async () => {
+  await withApi(async (base) => {
+    const response = await fetch(base + "/api/admin/paystack-transfer-attempts/page");
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.deepEqual(body.attempts, []);
+    assert.equal(body.hasMore, false);
+  }, {
+    readCollectionPage: async () => ({
+      documents: [{
+        id: attemptId,
+        data: { ...safeAttempt, startedAt: { toMillis: () => Number.MAX_SAFE_INTEGER } },
+      }],
+      hasMore: false,
+      nextCursor: null,
+    }),
+    readDocument: async () => null,
   });
 });

@@ -11,19 +11,23 @@ const REQUEST_ID = /^[a-f0-9]{64}$/;
 const OUTCOMES = new Set(["provider_acknowledged", "provider_outcome_unknown"]);
 
 function isoTimestamp(value) {
-  if (value instanceof Date && Number.isFinite(value.getTime())) return value.toISOString();
-  if (typeof value?.toDate === "function") {
-    const date = value.toDate();
+  try {
+    let date;
+    if (value instanceof Date) {
+      date = value;
+    } else if (typeof value?.toDate === "function") {
+      date = value.toDate();
+    } else if (typeof value?.toMillis === "function") {
+      date = new Date(value.toMillis());
+    } else if (typeof value === "string") {
+      date = new Date(value);
+    } else {
+      return null;
+    }
     return date instanceof Date && Number.isFinite(date.getTime()) ? date.toISOString() : null;
+  } catch {
+    return null;
   }
-  if (typeof value?.toMillis === "function") {
-    const milliseconds = value.toMillis();
-    return Number.isFinite(milliseconds) ? new Date(milliseconds).toISOString() : null;
-  }
-  if (typeof value === "string" && Number.isFinite(Date.parse(value))) {
-    return new Date(value).toISOString();
-  }
-  return null;
 }
 
 function safeAttempt(document, resultDocument) {
@@ -115,7 +119,15 @@ export function createPaystackTransferAttemptRouter({
           error: "The transfer attempt cursor is invalid or expired. Reload the journal.",
         });
       }
-      startAfter = decoded.values;
+      const startedAt = isoTimestamp(decoded.values[0]);
+      if (!startedAt || !UUID.test(decoded.values[1] || "")) {
+        return res.status(400).set("Cache-Control", "no-store").json({
+          error: "The transfer attempt cursor is invalid or expired. Reload the journal.",
+        });
+      }
+      // Firestore stores this field as a Timestamp. The signed cursor carries
+      // its canonical ISO representation, then restores a Date for startAfter.
+      startAfter = [new Date(startedAt), decoded.values[1]];
     }
 
     try {
@@ -134,11 +146,24 @@ export function createPaystackTransferAttemptRouter({
         const resultDocument = await readDocument("paystackTransferAttemptResults", document.id);
         return safeAttempt(document, resultDocument);
       }));
-      const nextCursor = page.hasMore === true && Array.isArray(page.nextCursor)
-        ? codec.encode({ ...CURSOR_SCOPE, values: page.nextCursor }) : null;
+      let nextCursor = null;
+      if (page.hasMore === true) {
+        const cursorTimestamp = Array.isArray(page.nextCursor)
+          ? isoTimestamp(page.nextCursor[0]) : null;
+        const cursorDocumentId = Array.isArray(page.nextCursor) ? page.nextCursor[1] : null;
+        if (!cursorTimestamp || !UUID.test(cursorDocumentId || "")) {
+          throw new TypeError("The transfer attempt page returned an invalid Firestore cursor.");
+        }
+        // Timestamp objects are not JSON cursor values. Store a canonical ISO
+        // string in the signed token and restore a Date when reading the page.
+        nextCursor = codec.encode({
+          ...CURSOR_SCOPE,
+          values: [cursorTimestamp, cursorDocumentId],
+        });
+      }
       return res.set("Cache-Control", "no-store").json({
         attempts: attempts.filter(Boolean),
-        hasMore: page.hasMore === true,
+        hasMore: nextCursor !== null,
         nextCursor,
         pageSize,
       });
