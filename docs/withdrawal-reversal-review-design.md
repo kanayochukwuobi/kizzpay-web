@@ -2,7 +2,7 @@
 
 ## Status and scope
 
-**Design only — not implemented.** This proposal addresses a Paystack `transfer.reversed` signal that arrives after KizzPay has already committed a withdrawal as `successful`.
+**Partially implemented: signal intake and read-only queue only.** The source now detects a signed `transfer.reversed` event for a locally successful withdrawal, transactionally records a deterministic review case plus a deduplicated signal receipt, and exposes a bounded super-admin-only read queue. Provider evidence review, case resolution, returned-funds confirmation, fee treatment and wallet compensation remain unimplemented and disabled.
 
 It is not the ordinary pre-settlement failure/reversal path. It must not reuse `releaseReservation`, which is designed to release a still-held reservation and explicitly rejects a request already marked successful.
 
@@ -17,9 +17,9 @@ The current webhook flow has a terminal-state blind spot:
 3. `reconcileTransferWebhook` loads the withdrawal by its trusted reference. It returns immediately when the local request status is already `successful`, `failed` or `reversed`.
 4. Consequently, a `transfer.reversed` webhook for a locally `successful` withdrawal is currently completed by the worker as `withdrawal_successful`. The worker does not ask the provider to verify the reversal and does not create a review case.
 
-This corrects the earlier wording in `docs/paystack-transfer-approval-audit-matrix.md`: the post-settlement webhook is not currently retried on that terminal short-circuit. It can be silently classified as a successful withdrawal event. The separate `releaseReservation` conflict applies only when that function is actually called for an already-successful request; the current terminal webhook shortcut prevents that call.
+The terminal shortcut was corrected in the current source. The webhook worker now passes `eventType` and the stable inbox `eventId` to `reconcileTransferWebhook`. Before the terminal-state shortcut, a `transfer.reversed` event invokes `recordPostSettlementReversalSignal`. If the trusted withdrawal is locally successful, one Firestore transaction creates the deterministic case and a separate deduplicated signal receipt, or records a new distinct signal against the existing open case. The worker then completes the inbox event with `withdrawal_reversal_review_required`; it does not label it `withdrawal_successful` and does not query/credit the wallet.
 
-A second limitation is that the existing transfer-approval `verify` route/service also returns immediately for terminal request states, so it is not a reliable way to investigate a later reversal. The reversal investigation must have an explicit event-aware path.
+The existing transfer-approval `verify` route still returns immediately for terminal request states and is not used as the post-settlement reversal review mechanism. The new review queue is a separate bounded read-only endpoint.
 
 ## Non-negotiable invariants
 
@@ -75,13 +75,17 @@ Do not reopen a `compensated` case. A later contradictory signal requires a new 
 
 Pass `eventType` and `eventId` from the claimed webhook inbox record into the withdrawal reconciliation service. The reconciliation function must branch on the event type **before** the current terminal-state shortcut.
 
-For `transfer.reversed`:
-- Resolve the request using the stored provider reference, never a client-supplied owner or request ID.
-- If the request is locally `successful`, create or idempotently update its reversal case to `review_required`. Do not return `withdrawal_successful`.
-- If case creation fails, throw so the webhook worker reschedules the inbox event.
-- If case creation succeeds, return a distinct result such as `reversal_review_required`. The worker completes the inbox item with a dedicated allowlisted outcome such as `withdrawal_reversal_review_required`.
-- If the worker crashes after case creation but before inbox completion, the retry finds the same case ID and must not create a second case or audit event.
-- Do not require an immediate provider API call to durably record the signed signal. Provider verification can be performed by the review process; if it is unavailable, the case remains visible in `review_required`.
+For `transfer.reversed` on a locally successful request, the first-stage implementation now:
+- Resolves the withdrawal by the provider reference stored in the trusted request collection, then re-reads the matching request inside a Firestore transaction.
+- Uses the internal withdrawal request document ID as the deterministic `withdrawalReversalCases/{requestId}` case ID.
+- Creates `withdrawalReversalSignals/{sha256(requestId + eventId)}` and the case in the same transaction. Repeated delivery of the same inbox event ID is a no-op; a distinct signed event increments the bounded signal count and updates the latest signal metadata.
+- Keeps the case in `review_required`. The case and signal records contain no raw webhook body, amount, bank details, OTP, transfer code, provider secret or external reference.
+- Returns the distinct `reversal_review_required` reconciliation result. The webhook inbox accepts and records `withdrawal_reversal_review_required` as its completion outcome.
+- Leaves the original withdrawal, ledger, wallet balance and reservation untouched.
+
+If case/signal persistence fails, the transaction fails and the worker reschedules the inbox item. If the worker crashes after case creation but before inbox completion, a retry finds the same signal and case and can safely complete the inbox. The review queue at `GET /api/admin/withdrawal-reversal-cases/page` is bounded, cursor-signed, super-admin-only and returns an allowlisted summary. Its response explicitly reports `compensationEnabled: false`.
+
+This first slice does not yet emit a shared `adminAuditOutbox` event: schema version 1 requires a human `actorUid`. System-actor event versioning and the unified audit event are separate follow-up work. The dedicated signal collection is the durable event-intake receipt for this stage, not a claim that the unified audit contract is complete.
 
 For `transfer.reversed` when the local withdrawal is still `reserved` or `pending`, use the separate pre-settlement verification/release path. That may release the reservation exactly once and should receive its own transactional audit coverage. For already failed/reversed requests with no settlement ledger, duplicates can be acknowledged idempotently without compensation.
 
@@ -89,7 +93,7 @@ For `transfer.success` or `transfer.failed` after a terminal local state, do not
 
 ## Review and evidence requirements
 
-The review queue must be a bounded, super-admin-only backend read. Client Firestore rules must explicitly deny client reads/writes to `withdrawalReversalCases`; the Admin SDK endpoints must enforce their own authorization.
+The implemented review queue is a bounded, super-admin-only backend read at `GET /api/admin/withdrawal-reversal-cases/page`. It uses the signed security cursor, filters only `review_required`, orders by `createdAt` and document ID, sets `Cache-Control: no-store`, and exposes only internal request ID, status, source, signal count, timestamps and a boolean indicating whether the original settlement ledger link existed. It does not expose owner UID, external reference, transfer code, amount, account information, provider payload or event IDs. Client Firestore rules explicitly deny client reads/writes to both `withdrawalReversalCases` and `withdrawalReversalSignals`; the Admin SDK endpoint enforces super-admin authorization.
 
 Before a case can reach `funds_return_confirmed`, the reviewer must verify all of the following against trusted source data:
 - the local withdrawal request is still linked to its original `wallet_withdrawal` ledger entry;
@@ -130,7 +134,7 @@ The current shared audit schema requires a human `actorUid`, hardcodes `outcome:
 
 Before emitting system-created reversal-case events, evolve the audit contract with an explicit actor kind (for example, `actorType: admin | system`) and a bounded system identity/source field, using a versioned schema and viewer support for existing version-1 records. Keep the local audit outcome semantics explicit: a successful event means the local Firestore transition and audit row committed; it does not mean the provider operation or wallet compensation succeeded.
 
-Candidate actions for the reversal-case resource:
+The current signal intake writes its deterministic case and deduplicated signal receipt transactionally but does not yet write a shared outbox row. Candidate actions for the reversal-case resource once the versioned system-actor schema is implemented:
 - `withdrawal_reversal_signal_recorded` — system actor; case created idempotently.
 - `withdrawal_reversal_evidence_verified` — authorized reviewer/system evidence transition.
 - `withdrawal_reversal_evidence_conflict` — review state records a mismatch.
@@ -173,4 +177,4 @@ Use only fake Firestore documents and synthetic provider responses. Do not call 
 4. **Retention:** how long must reversal cases and their evidence be retained?
 5. **Customer presentation:** should the customer see a separate “Withdrawal reversal” credit entry while the original withdrawal remains marked successful? The accounting design strongly favors preserving the original entry and showing the compensation as a separate event.
 
-Until these decisions are approved, the safe behavior is: record the signed reversal signal, preserve the original settled records, make the case visible to the authorized reviewer, and do not mutate the wallet.
+Until these decisions are approved, the safe behavior is the current implemented first stage: record the signed reversal signal, preserve the original settled records, make the case visible to the authorized reviewer, and do not mutate the wallet. No case-resolution or compensation endpoint exists.
