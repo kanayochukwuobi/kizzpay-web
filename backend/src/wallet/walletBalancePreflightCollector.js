@@ -13,9 +13,11 @@ const MAX_PAGE_SIZE = 200;
 const DEFAULT_MAX_DOCUMENTS = 25_000;
 const DEFAULT_MAX_SERIALIZED_BYTES = 6 * 1024 * 1024;
 const DEFAULT_MAX_PAGES_PER_COLLECTION = 250;
+const DEFAULT_MAX_TOTAL_PAGES = 300;
 const MAX_DOCUMENTS = 50_000;
 const MAX_SERIALIZED_BYTES = 8 * 1024 * 1024;
 const MAX_PAGES_PER_COLLECTION = 250;
+const MAX_TOTAL_PAGES = 300;
 
 function fail(code, collection, message) {
   const error = new Error(message);
@@ -65,6 +67,7 @@ export async function collectWalletBalancePreflightSnapshot({
   maxDocuments = DEFAULT_MAX_DOCUMENTS,
   maxSerializedBytes = DEFAULT_MAX_SERIALIZED_BYTES,
   maxPagesPerCollection = DEFAULT_MAX_PAGES_PER_COLLECTION,
+  maxTotalPages = DEFAULT_MAX_TOTAL_PAGES,
   now = () => new Date().toISOString(),
 } = {}) {
   if (typeof readPage !== "function") {
@@ -77,6 +80,7 @@ export async function collectWalletBalancePreflightSnapshot({
   validatePositiveInteger(maxDocuments, "maxDocuments", MAX_DOCUMENTS);
   validatePositiveInteger(maxSerializedBytes, "maxSerializedBytes", MAX_SERIALIZED_BYTES);
   validatePositiveInteger(maxPagesPerCollection, "maxPagesPerCollection", MAX_PAGES_PER_COLLECTION);
+  validatePositiveInteger(maxTotalPages, "maxTotalPages", MAX_TOTAL_PAGES);
   if (typeof now !== "function") {
     throw fail("PREFLIGHT_CONFIGURATION_INVALID", null, "A clock function is required.");
   }
@@ -101,6 +105,9 @@ export async function collectWalletBalancePreflightSnapshot({
     while (true) {
       pageCount += 1;
       totalPages += 1;
+      if (totalPages > maxTotalPages) {
+        throw fail("PREFLIGHT_TOTAL_PAGE_LIMIT_EXCEEDED", collection, "The snapshot exceeded its configured total page limit.");
+      }
       if (pageCount > maxPagesPerCollection) {
         throw fail("PREFLIGHT_PAGE_LIMIT_EXCEEDED", collection, "The collection exceeded its configured page limit.");
       }
