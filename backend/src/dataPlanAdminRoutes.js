@@ -52,18 +52,22 @@ function validatePlan(input) {
   const sortOrder = Number(input?.sortOrder ?? 0);
   const status = input?.status ?? "active";
 
-  if (!name || name.length > 100 || !networkId || !dataAmount || !validity
-    || !categoryLabel || !categoryKey || !Number.isFinite(price) || price <= 0
-    || !Number.isFinite(categoryOrder) || categoryOrder < 0
-    || !Number.isFinite(sortOrder) || sortOrder < 0
+  const description = String(input?.description || "").trim();
+  if (!name || name.length > 100 || !networkId || networkId.length > 128
+    || networkId.includes("/") || networkId === "." || networkId === ".."
+    || !dataAmount || dataAmount.length > 40 || !validity || validity.length > 40
+    || !categoryLabel || categoryLabel.length > 60 || !categoryKey
+    || !Number.isFinite(price) || price <= 0 || price > 100_000_000
+    || !Number.isSafeInteger(categoryOrder) || categoryOrder < 0 || categoryOrder > 100_000
+    || !Number.isSafeInteger(sortOrder) || sortOrder < 0 || sortOrder > 100_000
+    || description.length > 240
     || !["active", "disabled"].includes(status)
     || (input?.featured !== undefined && typeof input.featured !== "boolean")) {
     throw httpError(400, "The data plan details are invalid or incomplete.");
   }
   return {
     name, networkId, dataAmount, validity, price, category: categoryKey,
-    categoryLabel, categoryOrder, sortOrder, status,
-    description: String(input?.description || "").trim(),
+    categoryLabel, categoryOrder, sortOrder, status, description,
     featured: input?.featured === true,
   };
 }

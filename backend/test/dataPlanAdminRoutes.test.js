@@ -230,3 +230,30 @@ test("data-plan mutation does not commit catalogue writes when its audit outbox 
     assert.equal(db.committed.length, 0);
   });
 });
+
+test("data-plan writes reject oversized text, invalid network IDs and fractional ordering before opening a transaction", async () => {
+  const cases = [
+    { dataAmount: "x".repeat(41) },
+    { validity: "x".repeat(41) },
+    { categoryLabel: "x".repeat(61) },
+    { description: "x".repeat(241) },
+    { networkId: "invalid/network" },
+    { categoryOrder: 1.5 },
+    { sortOrder: 2.5 },
+  ];
+  for (const patch of cases) {
+    const db = createMutationDb();
+    await withMutationApi(db, async (base) => {
+      const response = await fetch(base + "/api/admin/data-plans/", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: "Starter", networkId: "network-1", dataAmount: "1GB", validity: "30 days",
+          categoryLabel: "Basic", price: 500, ...patch,
+        }),
+      });
+      assert.equal(response.status, 400);
+      assert.equal(db.committed.length, 0);
+    });
+  }
+});
