@@ -471,7 +471,7 @@ export function createPaymentReconciliationRouter({
     if (token) {
       const decoded = codec.decode(token, WEBHOOK_EVENT_CURSOR_SCOPE);
       if (!decoded.ok) return res.status(400).json({ error: "The webhook event cursor is invalid or expired. Reload the page." });
-      startAfter = decoded.values;
+      startAfter = [new Date(decoded.values[0]), decoded.values[1]];
     }
 
     try {
@@ -528,8 +528,18 @@ export function createPaymentReconciliationRouter({
           needsReview: needsReview || isMissingParentOutcome,
         };
       }));
-      const nextCursor = page.hasMore && page.nextCursor
-        ? codec.encode({ ...WEBHOOK_EVENT_CURSOR_SCOPE, values: page.nextCursor }) : null;
+      let nextCursor = null;
+      if (page.hasMore) {
+        const receivedAtCursor = timestampIso(page.nextCursor?.[0]);
+        const documentIdCursor = page.nextCursor?.[1];
+        if (!receivedAtCursor || typeof documentIdCursor !== "string" || !documentIdCursor) {
+          throw new Error("The webhook event page returned an invalid cursor.");
+        }
+        nextCursor = codec.encode({
+          ...WEBHOOK_EVENT_CURSOR_SCOPE,
+          values: [receivedAtCursor, documentIdCursor],
+        });
+      }
       return res.set("Cache-Control", "no-store").json({
         records,
         hasMore: page.hasMore === true,
