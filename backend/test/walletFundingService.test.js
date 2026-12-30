@@ -311,10 +311,14 @@ test("wallet funding credits only the requested amount when Paystack passes fees
     async verify({ reference, expectedAmountMinor, expectedCurrency }) {
       return {
         verified: true, status: "successful", providerStatus: "success", reference,
-        amountMinor: expectedAmountMinor + 200000, requestedAmountMinor: expectedAmountMinor,
-        feeMinor: 200000, amountMatches: true, amountMatchMode: "customer_paid_fee",
+        transactionId: 123456, amountMinor: expectedAmountMinor + 200000,
+        requestedAmountMinor: expectedAmountMinor, feeMinor: 200000,
+        amountMatches: true, amountMatchMode: "customer_paid_fee",
         currency: expectedCurrency, domain: "test",
       };
+    },
+    async listRefundsForTransaction({ expectedCurrency }) {
+      return { status: "none", refundAmountMinor: 0, domain: "test", currency: expectedCurrency };
     },
   };
   const { service, ledgerCalls, payments } = makeHarness({ provider });
@@ -644,3 +648,80 @@ test("checking an expired customer checkout preserves its reusable-form marker w
   assert.equal(checked.checkoutAbandoned, true);
   assert.equal(payments.get(initialized.reference).customerCheckoutState, "abandoned");
 });
+
+test("a credited payment is not reported confirmed when refund verification becomes unavailable", async () => {
+  const localProvider = createTestPaymentProvider();
+  let refundLookupFails = false;
+  const provider = {
+    name: localProvider.name,
+    initialize: (...args) => localProvider.initialize(...args),
+    verify: async (args) => ({
+      ...await localProvider.verify(args),
+      transactionId: 778899,
+    }),
+    completeForTest: (...args) => localProvider.completeForTest(...args),
+    async listRefundsForTransaction({ expectedCurrency }) {
+      if (refundLookupFails) throw new Error("temporary refund lookup failure");
+      return {
+        status: "none",
+        refundAmountMinor: 0,
+        domain: "test",
+        currency: expectedCurrency,
+      };
+    },
+  };
+  const { service, payments, getLedgerPostCount } = makeHarness({ provider });
+  const initialized = await service.initialize({
+    ownerUid: "customer-a",
+    amount: "1500",
+  });
+  await provider.completeForTest(initialized.reference);
+
+  const credited = await service.verify({
+    ownerUid: "customer-a",
+    reference: initialized.reference,
+  });
+  assert.equal(credited.status, "credited");
+  assert.equal(credited.credited, true);
+  assert.equal(getLedgerPostCount(), 1);
+
+  refundLookupFails = true;
+  const retry = await service.verify({
+    ownerUid: "customer-a",
+    reference: initialized.reference,
+  });
+  assert.equal(retry.status, "refund_verification_unavailable");
+  assert.equal(retry.credited, false);
+  assert.equal(retry.previouslyCredited, true);
+  assert.equal(retry.refundVerificationRequired, true);
+  assert.equal(retry.verificationReason, "refund_lookup_unavailable");
+  assert.equal(payments.get(initialized.reference).status, "credited");
+  assert.equal(getLedgerPostCount(), 1);
+});
+
+test("a successful provider result without a transaction ID cannot bypass refund verification", async () => {
+  const provider = {
+    async initialize() { return { status: "pending" }; },
+    async verify({ reference, expectedAmountMinor, expectedCurrency }) {
+      return {
+        verified: true, status: "successful", providerStatus: "success",
+        reference, amountMinor: expectedAmountMinor, currency: expectedCurrency, domain: "test",
+      };
+    },
+  };
+  const { service, payments, ledgerCalls } = makeHarness({ provider });
+  const initialized = await service.initialize({
+    ownerUid: "customer-a",
+    amount: "1500",
+  });
+  const result = await service.verify({
+    ownerUid: "customer-a",
+    reference: initialized.reference,
+  });
+  assert.equal(result.status, "pending");
+  assert.equal(result.credited, false);
+  assert.equal(result.verificationReason, "refund_lookup_unavailable");
+  assert.equal(payments.get(initialized.reference).status, "pending");
+  assert.equal(ledgerCalls.length, 0);
+});
+
