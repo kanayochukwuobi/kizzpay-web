@@ -26,13 +26,28 @@ test("audit outbox page is super-admin protected, bounded and returns only valid
   await withApi({ readCollectionPage: async (...args) => {
     query = args;
     return {
-      documents: [{ id: "event-1", data: {
-        eventId: "event-1", category: "admin_audit", action: "data_plan_created",
-        outcome: "succeeded", actorUid: "admin-1", resourceType: "dataPlans",
-        resourceId: "plan-1", changedFields: ["name", "email", "pin", "price"],
-        method: "POST", occurredAt: "2026-12-30T10:00:00.000Z",
-        submittedValue: "must-not-leak", expiresAt: "private",
-      } }],
+      documents: [
+        { id: "b4a3341e-cc6c-4a83-9021-50c74ed44f42", data: {
+          schemaVersion: 1,
+          eventId: "b4a3341e-cc6c-4a83-9021-50c74ed44f42",
+          category: "admin_audit", action: "data_plan_created",
+          outcome: "succeeded", severity: "info", actorUid: "admin-1",
+          resourceType: "dataPlans", resourceId: "plan-1",
+          changedFields: ["name", "price"], method: "POST",
+          occurredAt: "2026-12-30T10:00:00.000Z",
+          expiresAt: new Date("2027-03-30T10:00:00.000Z"),
+        } },
+        { id: "f40acb24-ed2d-43a9-bf40-f6fc36a1b7b2", data: {
+          schemaVersion: 1,
+          eventId: "f40acb24-ed2d-43a9-bf40-f6fc36a1b7b2",
+          category: "admin_audit", action: "data_plan_updated",
+          outcome: "succeeded", severity: "info", actorUid: "admin-1",
+          resourceType: "dataPlans", resourceId: "plan-1",
+          changedFields: ["email"], method: "PUT",
+          occurredAt: "2026-12-30T10:00:00.000Z",
+          expiresAt: new Date("2027-03-30T10:00:00.000Z"),
+        } },
+      ],
       hasMore: true, nextCursor: ["2026-12-30T10:00:00.000Z", "event-1"],
     };
   } }, async (base) => {
@@ -42,8 +57,10 @@ test("audit outbox page is super-admin protected, bounded and returns only valid
     const body = await response.json();
     assert.equal(body.events.length, 1);
     assert.deepEqual(body.events[0].changedFields, ["name", "price"]);
-    assert.equal("submittedValue" in body.events[0], false);
+    assert.equal(body.events[0].severity, "info");
+    assert.equal(body.events[0].id, "b4a3341e-cc6c-4a83-9021-50c74ed44f42");
     assert.equal("expiresAt" in body.events[0], false);
+    assert.equal(body.events.some(event => event.changedFields.includes("email")), false);
     assert.equal(body.hasMore, true);
     assert.equal(typeof body.nextCursor, "string");
     assert.equal(query[0], "adminAuditOutbox");
