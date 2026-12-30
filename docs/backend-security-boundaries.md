@@ -140,7 +140,7 @@ The funding idempotency reservation and its parent payment are created in the sa
 
 The funding-request scan exposes orphaned reservation documents that would not appear in a payment-only scan. Legacy payment records created without an idempotency reservation pointer are reported as `not_recorded`, not automatically treated as broken. The admin UI only labels a payment as matched when the ledger, payment-to-ledger link, reservation link, payment document identity and reference uniqueness checks agree.
 
-The webhook inbox stores a deterministic event ID derived from the signed raw body and does not persist the raw payload. The worker records `ignored_missing_payment` or `ignored_missing_withdrawal` when an event's referenced parent is absent. These outcomes are retained in the webhook event collection, but there is not yet a dedicated admin page to review orphaned/dead-letter webhook events.
+The webhook inbox stores a deterministic event ID derived from the signed raw body and does not persist the raw payload. The worker records `ignored_missing_payment` or `ignored_missing_withdrawal` when an event's referenced parent is absent. The super-admin payment reconciliation page now has a separate paginated webhook inbox view. It distinguishes due, retry-scheduled, leased, expired-lease, dead-letter and completed-missing-parent states, and checks payment or withdrawal parent identity using bounded lookups. It masks event IDs and references and does not expose the signed payload or worker lease token. Parent read failures are shown as `verification_unavailable`; a completed event with an `ignored_missing_*` outcome remains flagged even if its parent has since appeared, preserving the historical evidence.
 
 The separate payment-store `markCredited` method remains a legacy status-mutating interface. The inspected `walletFundingService.verify` path calls the atomic ledger writer instead. A targeted review of the main funding composition, webhook, wallet and route modules found no runtime call sites for `markCredited`; store tests still call it directly. This targeted review is not a full-repository proof, so keep the method isolated from the production funding path and verify all references before considering removal.
 
@@ -149,6 +149,22 @@ The new withdrawal-history and reservation-history composite indexes are present
 ### Remaining orphan/migration concern
 
 New-owner wallet initialization checks for existing wallet-ledger records and wallet summary documents before creating zero-balance summaries. It does not check `walletPayments`, `walletFundingRequests` or `withdrawalRequests` for pre-existing financial records. If a legacy or damaged account has payment/withdrawal records but its ledger and wallet-summary documents are missing, this initialization path may create zero summaries while related financial records remain unresolved. This path was not changed; migration and reconciliation policy should account for those related collections before treating an absent ledger as proof that an account is new.
+
+#### Wallet initialization safeguards required before modifying this path
+
+The current initialization transaction proves only that there is no owner ledger row and none of the four expected wallet summary documents. That is insufficient evidence that the owner is a genuinely new wallet user: payment records, initialization reservations or withdrawal requests can exist independently of a healthy ledger/summary set.
+
+Before changing the initializer, the migration decision should be based on all relevant owner-scoped evidence:
+
+1. Existing `walletLedger` records.
+2. Any `walletPayments` record, including failed, abandoned, refunded or pending records.
+3. Any `walletFundingRequests` reservation, regardless of its current initialization status.
+4. Any `withdrawalRequests` record, including terminal records and requests whose reservation/ledger links need reconciliation.
+5. All four expected `walletAccounts` summaries and the `walletBalanceMigrations` marker.
+
+A safe future guard should block automatic zero-summary creation whenever any of those financial records exist but the migration marker or expected summaries are absent/incomplete. It should return the existing migration-required condition and leave every source record unchanged. It must not infer a balance from payment amounts, provider event outcomes, funding-attempt counts or withdrawal request amounts. The wallet ledger remains the authoritative posted-balance history; active withdrawal requests are a separate reservation check against the spend-wallet `reservedMinor`.
+
+This review did not alter `initializeEmptyWalletForNewOwner` or create wallet summaries. The guard needs dedicated migration tests and a documented owner-by-owner recovery procedure before it is implemented. The new webhook inbox panel is read-only and does not repair, requeue, complete or otherwise mutate webhook events.
 
 ## 7. Review conclusion
 
