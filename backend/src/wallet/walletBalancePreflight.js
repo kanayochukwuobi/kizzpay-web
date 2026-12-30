@@ -197,9 +197,11 @@ function inspectRefundState(payment, issues) {
 
   const refundStatus = payment.refundStatus;
   if (NO_REFUND_STATUSES.has(refundStatus)) {
-    if (settlementRequired === true
-      || ["refunded", "partially_refunded"].includes(payment.status)) {
+    if (settlementRequired === true) {
       addIssue(issues, "REFUND_SETTLEMENT_FLAG_WITHOUT_REFUND", "BLOCKED", "walletPayments");
+    }
+    if (["refunded", "partially_refunded"].includes(payment.status)) {
+      addIssue(issues, "REFUND_STATUS_CONTRADICTS_PAYMENT_STATE", "BLOCKED", "walletPayments");
     }
     if (hasRefundMetadata) {
       addIssue(issues, "REFUND_METADATA_WITH_NO_REFUND_STATUS", "BLOCKED", "walletPayments");
