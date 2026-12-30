@@ -57,10 +57,19 @@ async function withApi({ documents = [], fundingRequestDocuments = [], webhookEv
               limit(maximum) {
                 return {
                   async get() {
-                    const matching = name === "walletPayments" && duplicateReferenceCounts.has(value)
+                    const matchingEntries = [...records.entries()]
+                      .filter(([, item]) => item.reference === value)
+                      .slice(0, maximum);
+                    const matchingCount = name === "walletPayments" && duplicateReferenceCounts.has(value)
                       ? duplicateReferenceCounts.get(value)
-                      : [...records.values()].filter((item) => item.reference === value).length;
-                    return { docs: Array.from({ length: Math.min(maximum, matching) }, (_, index) => ({ id: "match-" + index })) };
+                      : matchingEntries.length;
+                    const count = Math.min(maximum, matchingCount);
+                    return {
+                      docs: Array.from({ length: count }, (_, index) => ({
+                        id: matchingEntries[index]?.[0] || "match-" + index,
+                        data: () => matchingEntries[index]?.[1] || { reference: value },
+                      })),
+                    };
                   },
                 };
               },
