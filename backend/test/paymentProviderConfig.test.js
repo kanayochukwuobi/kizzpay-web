@@ -138,3 +138,65 @@ test("unknown and live provider modes are rejected", () => {
     );
   }
 });
+
+test("local_mock requires the full emulator-only safety configuration", () => {
+  assert.throws(
+    () => createConfiguredPaymentProvider({
+      env: { NODE_ENV: "development", PAYMENT_PROVIDER: "local_mock" },
+    }),
+    /ALLOW_LOCAL_MOCK_CHECKOUT=true/,
+  );
+});
+
+test("local_mock creates a browser checkout URL only for a demo emulator project", async () => {
+  const provider = createConfiguredPaymentProvider({
+    env: {
+      NODE_ENV: "development",
+      PAYMENT_PROVIDER: "local_mock",
+      ALLOW_LOCAL_MOCK_CHECKOUT: "true",
+      FIRESTORE_EMULATOR_HOST: "127.0.0.1:8080",
+      FIREBASE_AUTH_EMULATOR_HOST: "127.0.0.1:9099",
+      FIREBASE_PROJECT_ID: "demo-kizzpay-local",
+      FRONTEND_URL: "http://localhost:3000",
+    },
+  });
+  assert.equal(provider.name, "local_mock");
+  const initialized = await provider.initialize({
+    reference: "kizzpay_0123456789abcdef0123456789abcdef",
+    amountMinor: 10000,
+    currency: "NGN",
+    customerUid: "emulator-customer",
+  });
+  assert.equal(
+    initialized.authorizationUrl,
+    "http://localhost:3000/__test/checkout/kizzpay_0123456789abcdef0123456789abcdef",
+  );
+  const pending = await provider.verify({
+    reference: initialized.reference,
+    expectedAmountMinor: 10000,
+    expectedCurrency: "NGN",
+    expectedCustomerUid: "emulator-customer",
+  });
+  assert.equal(pending.status, "pending");
+  assert.equal(pending.verified, false);
+});
+
+test("local_mock refuses production and non-demo Firebase configurations", () => {
+  const base = {
+    NODE_ENV: "development",
+    PAYMENT_PROVIDER: "local_mock",
+    ALLOW_LOCAL_MOCK_CHECKOUT: "true",
+    FIRESTORE_EMULATOR_HOST: "127.0.0.1:8080",
+    FIREBASE_AUTH_EMULATOR_HOST: "127.0.0.1:9099",
+    FIREBASE_PROJECT_ID: "demo-kizzpay-local",
+    FRONTEND_URL: "http://localhost:3000",
+  };
+  assert.throws(
+    () => createConfiguredPaymentProvider({ env: { ...base, NODE_ENV: "production" } }),
+    /only in development/,
+  );
+  assert.throws(
+    () => createConfiguredPaymentProvider({ env: { ...base, FIREBASE_PROJECT_ID: "kizzpay-61446" } }),
+    /demo-\*/,
+  );
+});
