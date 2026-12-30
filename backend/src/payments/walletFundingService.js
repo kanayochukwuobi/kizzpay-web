@@ -341,6 +341,7 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
       const amountMatches = result.amountMatches === true
         || (result.amountMatches == null && result.amountMinor === payment.amountMinor);
       const identityMatches = result.reference === payment.reference
+        && result.domain === "test"
         && amountMatches && result.currency === payment.currency;
       const verificationDiagnostics = {
         reason: result.reason || (!amountMatches ? "amount_mismatch" : null),

@@ -363,6 +363,33 @@ test("wallet funding credits only the requested amount when Paystack passes fees
   assert.equal(payments.get(initialized.reference).status, "credited");
 });
 
+test("wallet funding does not accept terminal provider statuses from outside Test Mode", async () => {
+  const provider = {
+    async initialize() { return { status: "pending" }; },
+    async verify({ reference, expectedAmountMinor, expectedCurrency }) {
+      return {
+        verified: false,
+        status: "failed",
+        providerStatus: "failed",
+        reference,
+        amountMinor: expectedAmountMinor,
+        amountMatches: true,
+        currency: expectedCurrency,
+        domain: "live",
+        reason: "wrong_provider_environment",
+      };
+    },
+  };
+  const { service, ledgerCalls, payments } = makeHarness({ provider });
+  const initialized = await service.initialize({ ownerUid: "customer-a", amount: "5000" });
+  const result = await service.verify({ ownerUid: "customer-a", reference: initialized.reference });
+  assert.equal(result.status, "pending");
+  assert.equal(result.credited, false);
+  assert.equal(result.verificationReason, "wrong_provider_environment");
+  assert.equal(payments.get(initialized.reference).status, "pending");
+  assert.equal(ledgerCalls.length, 0);
+});
+
 test("wallet funding records amount mismatch diagnostics but never credits", async () => {
   const provider = {
     async initialize() { return { status: "pending" }; },
