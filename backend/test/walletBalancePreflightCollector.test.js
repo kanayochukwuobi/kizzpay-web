@@ -18,14 +18,15 @@ function pagedAdapter(rowsByCollection, calls = []) {
   return async ({ collection, pageSize, cursor, readTime }) => {
     calls.push({ collection, pageSize, cursor, readTime });
     const rows = rowsByCollection[collection];
-    const offset = cursor === null ? 0 : Number(cursor);
+    const cursorIndex = cursor === null ? -1 : rows.findIndex((document) => document.id === cursor);
+    if (cursor !== null && cursorIndex < 0) throw new Error("Unknown page cursor.");
+    const offset = cursorIndex + 1;
     const documents = rows.slice(offset, offset + pageSize);
-    const nextOffset = offset + documents.length;
-    const hasMore = nextOffset < rows.length;
+    const hasMore = offset + documents.length < rows.length;
     return {
       documents,
       hasMore,
-      nextCursor: hasMore ? String(nextOffset) : null,
+      nextCursor: hasMore ? documents[documents.length - 1].id : null,
       readTime,
     };
   };
@@ -84,23 +85,19 @@ test("fails closed when a collection page cannot be read", async () => {
   );
 });
 
-test("rejects repeated continuation cursors instead of looping", async () => {
-  let pageNumber = 0;
+test("requires the continuation cursor to identify the final document in each page", async () => {
   await assert.rejects(
     () => collectWalletBalancePreflightSnapshot({
-      readPage: async ({ readTime }) => {
-        pageNumber += 1;
-        return {
-          documents: [{ id: "page-" + pageNumber, data: { ownerUid: "owner-a" } }],
-          hasMore: true,
-          nextCursor: "repeated-cursor",
-          readTime,
-        };
-      },
+      readPage: async ({ readTime }) => ({
+        documents: [{ id: "page-one", data: { ownerUid: "owner-a" } }],
+        hasMore: true,
+        nextCursor: "not-the-final-document",
+        readTime,
+      }),
       readTime: READ_TIME,
       pageSize: 1,
     }),
-    (error) => error.code === "PREFLIGHT_CURSOR_LOOP" && error.collection === "users",
+    (error) => error.code === "PREFLIGHT_PAGE_INVALID" && error.collection === "users",
   );
 });
 
