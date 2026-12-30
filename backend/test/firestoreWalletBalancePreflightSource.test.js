@@ -86,7 +86,8 @@ test("uses a single Firestore read-only transaction for all collection pages", a
     db,
     readTime: READ_TIME,
     pageSize: 2,
-    now: () => READ_TIME,
+    validationNowMs: Date.parse(READ_TIME),
+    clock: () => READ_TIME,
   });
 
   assert.equal(snapshot.complete, true);
@@ -106,7 +107,8 @@ test("aborts the read-only transaction result when one collection read fails", a
     () => collectFirestoreWalletBalancePreflightSnapshot({
       db,
       readTime: READ_TIME,
-      now: () => READ_TIME,
+      validationNowMs: Date.parse(READ_TIME),
+    clock: () => READ_TIME,
     }),
     (error) => error.code === "PREFLIGHT_READ_FAILED" && error.collection === "walletPayments",
   );
@@ -121,7 +123,8 @@ test("fails closed when Firestore reports a different snapshot time", async () =
     () => collectFirestoreWalletBalancePreflightSnapshot({
       db,
       readTime: READ_TIME,
-      now: () => READ_TIME,
+      validationNowMs: Date.parse(READ_TIME),
+    clock: () => READ_TIME,
     }),
     (error) => error.code === "PREFLIGHT_PAGE_INVALID",
   );
@@ -143,8 +146,36 @@ test("rejects read times finer than Firestore microsecond precision", async () =
     () => collectFirestoreWalletBalancePreflightSnapshot({
       db,
       readTime: "2026-12-29T10:00:00.000000001Z",
-      now: () => READ_TIME,
+      validationNowMs: Date.parse(READ_TIME),
+    clock: () => READ_TIME,
     }),
     (error) => error.code === "PREFLIGHT_READ_TIME_INVALID",
+  );
+});
+
+test("rejects a read time outside Firestore's one-hour recent-read window", async () => {
+  const { db } = mockFirestore(rowsFor());
+  await assert.rejects(
+    () => collectFirestoreWalletBalancePreflightSnapshot({
+      db,
+      readTime: "2026-12-29T08:00:00.000Z",
+      validationNowMs: Date.parse(READ_TIME),
+      clock: () => READ_TIME,
+    }),
+    (error) => error.code === "PREFLIGHT_READ_TIME_TOO_OLD",
+  );
+});
+
+test("requires explicit PITR confirmation and earliest version metadata", async () => {
+  const { db } = mockFirestore(rowsFor());
+  await assert.rejects(
+    () => collectFirestoreWalletBalancePreflightSnapshot({
+      db,
+      readTime: "2026-12-29T09:00:00.000Z",
+      snapshotMode: "pitr",
+      validationNowMs: Date.parse(READ_TIME),
+      clock: () => READ_TIME,
+    }),
+    (error) => error.code === "PREFLIGHT_PITR_CONFIRMATION_REQUIRED",
   );
 });
