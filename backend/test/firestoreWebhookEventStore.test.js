@@ -236,6 +236,28 @@ test("durably marks a post-settlement reversal webhook as requiring review", asy
   assert.equal([...documents.values()][0].outcome, "withdrawal_reversal_review_required");
 });
 
+
+test("durably marks a post-settlement reversal webhook as requiring review", async () => {
+  const { store, documents } = makeStore();
+  const transferReference = "kizzpay_wd_" + "c".repeat(32);
+  const transferBody = Buffer.from(JSON.stringify({
+    event: "transfer.reversed",
+    data: { reference: transferReference, status: "reversed" },
+  }));
+  const queued = await store.enqueue({
+    rawBody: transferBody,
+    eventType: "transfer.reversed",
+    reference: transferReference,
+  });
+  await store.claim(queued.eventId, "worker-reversal-token-0001", 10_000);
+  await store.complete(
+    queued.eventId,
+    "worker-reversal-token-0001",
+    "withdrawal_reversal_review_required",
+  );
+  assert.equal([...documents.values()][0].outcome, "withdrawal_reversal_review_required");
+});
+
 test("durably stores transfer outcome events and marks the transfer reconciliation outcome", async () => {
   const { store, documents } = makeStore();
   const transferReference = "kizzpay_wd_" + "b".repeat(32);
