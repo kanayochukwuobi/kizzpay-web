@@ -428,7 +428,7 @@ async function settleSyntheticWithdrawal(store, beneficiary, overrides = {}) {
     beneficiaryId: beneficiary.id,
     ...overrides,
   }));
-  await store.settleSuccess({
+  const settled = await store.settleSuccess({
     ownerUid: "customer-a",
     requestId: reserved.request.id,
     providerVerified: true,
@@ -439,7 +439,7 @@ async function settleSyntheticWithdrawal(store, beneficiary, overrides = {}) {
     verifiedRecipientCode: "RCP_test12345",
     transferCode: "TRF_test12345",
   });
-  return reserved.request;
+  return { ...reserved.request, ledgerId: settled.ledgerId };
 }
 
 test("post-settlement reversal signals create one review case without changing wallet or original ledger", async () => {
@@ -507,7 +507,7 @@ test("post-settlement reversal signal does not open a case for an unsettled requ
 });
 
 test("post-settlement reversal case and signal write are atomic", async () => {
-  const { store, documents, beneficiary } = await setup({ failReversalCaseCreate: true });
+  const { store, documents, beneficiary, walletPath } = await setup({ failReversalCaseCreate: true });
   const request = await settleSyntheticWithdrawal(store, beneficiary);
   const before = structuredClone(documents.get(walletPath));
   await assert.rejects(
