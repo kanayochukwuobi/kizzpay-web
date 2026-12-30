@@ -1,11 +1,15 @@
 import express from "express";
+import { randomUUID } from "node:crypto";
 import { safePublicUrl } from "./safePublicUrl.js";
 
 const SERVICE_TYPES = new Set(["gift_cards", "foreign_numbers", "cable_tv", "electricity"]);
+const AUDIT_PUBLIC_FIELDS = new Set([
+  "service", "name", "description", "imageUrl", "category", "price", "currency", "sortOrder", "active",
+]);
 
-function invalid() {
-  const error = new Error("The service-product details are invalid or incomplete.");
-  error.status = 400;
+function httpError(status, message) {
+  const error = new Error(message);
+  error.status = status;
   return error;
 }
 
@@ -24,11 +28,26 @@ function validateProduct(input) {
     || !Number.isFinite(price) || price < 0 || price > 100000000
     || !Number.isInteger(sortOrder) || sortOrder < 0 || sortOrder > 100000
     || typeof input?.active !== "boolean" || metadata.length > 2000
-    || (imageUrl && !safePublicUrl(imageUrl))) throw invalid();
+    || (imageUrl && !safePublicUrl(imageUrl))) throw httpError(400, "The service-product details are invalid or incomplete.");
   return {
-    publicData: { service, name, description, imageUrl: safePublicUrl(imageUrl), category, price, currency, sortOrder, active: input.active },
+    publicData: {
+      service, name, description, imageUrl: safePublicUrl(imageUrl),
+      category, price, currency, sortOrder, active: input.active,
+    },
     metadata,
   };
+}
+
+function safeChangedFields(publicData, operation) {
+  if (operation === "delete") return [];
+  return [
+    ...Object.keys(publicData).filter((field) => AUDIT_PUBLIC_FIELDS.has(field)),
+    "privateConfiguration",
+  ].sort();
+}
+
+function methodFor(operation) {
+  return operation === "create" ? "POST" : operation === "delete" ? "DELETE" : "PUT";
 }
 
 export function createServiceProductAdminRouter({ getDb, requireFirebaseAuth, requireSuperAdmin }) {
@@ -42,26 +61,68 @@ export function createServiceProductAdminRouter({ getDb, requireFirebaseAuth, re
     try {
       const { publicData, metadata } = validateProduct(req.body);
       const db = getDb();
-      const productRef = isCreate ? db.collection("serviceProducts").doc() : db.collection("serviceProducts").doc(req.params.id);
+      const actorUid = typeof req.firebaseUser?.uid === "string" ? req.firebaseUser.uid : "";
+      if (!actorUid) throw httpError(401, "A verified super-administrator identity is required.");
+
+      const suppliedId = String(req.params.id || "").trim();
+      if (!isCreate && (!suppliedId || suppliedId.includes("/")
+        || Buffer.byteLength(suppliedId, "utf8") > 1500)) {
+        throw httpError(400, "The service-product identifier is invalid.");
+      }
+
+      const productRef = isCreate
+        ? db.collection("serviceProducts").doc()
+        : db.collection("serviceProducts").doc(suppliedId);
       const privateRef = db.collection("privateServiceProductConfig").doc(productRef.id);
-      if (!isCreate && !(await productRef.get()).exists) return res.status(404).json({ error: "The service product was not found." });
+      const auditEventId = randomUUID();
+      const auditRef = db.collection("adminAuditOutbox").doc(auditEventId);
       const timestamp = new Date().toISOString();
-      const batch = db.batch();
-      batch.set(productRef, {
-        ...publicData,
-        ...(isCreate ? { createdAt: timestamp } : {}),
-        updatedAt: timestamp,
-        metadata: null,
-      }, { merge: true });
-      if (metadata) batch.set(privateRef, { metadata, updatedAt: timestamp }, { merge: true });
-      else batch.delete(privateRef);
-      await batch.commit();
-      if (isCreate) req.adminAuditResourceId = productRef.id;
-      return res.set("Cache-Control", "no-store").status(isCreate ? 201 : 200).json({ id: productRef.id, product: publicData });
+
+      await db.runTransaction(async (transaction) => {
+        if (!isCreate) {
+          const snapshot = await transaction.get(productRef);
+          if (!snapshot.exists) throw httpError(404, "The service product was not found.");
+        }
+
+        const productData = {
+          ...publicData,
+          ...(isCreate ? { createdAt: timestamp } : {}),
+          updatedAt: timestamp,
+          metadata: null,
+        };
+        if (isCreate) transaction.create(productRef, productData);
+        else transaction.set(productRef, productData, { merge: true });
+
+        if (metadata) transaction.set(privateRef, { metadata, updatedAt: timestamp }, { merge: true });
+        else transaction.delete(privateRef);
+
+        transaction.create(auditRef, {
+          eventId: auditEventId,
+          category: "admin_audit",
+          action: isCreate ? "service_product_created" : "service_product_updated",
+          outcome: "succeeded",
+          severity: "info",
+          actorUid,
+          resourceType: "serviceProducts",
+          resourceId: productRef.id,
+          changedFields: safeChangedFields(publicData, isCreate ? "create" : "update"),
+          method: methodFor(isCreate ? "create" : "update"),
+          occurredAt: timestamp,
+          expiresAt: new Date(Date.parse(timestamp) + 90 * 24 * 60 * 60 * 1000),
+        });
+      });
+
+      // The public product, private configuration and audit event have committed.
+      req.adminAuditDurable = true;
+      return res.set("Cache-Control", "no-store")
+        .status(isCreate ? 201 : 200)
+        .json({ id: productRef.id, product: publicData });
     } catch (error) {
       const status = Number.isInteger(error?.status) ? error.status : 500;
-      if (status === 500) console.error("Admin service-product save failed:", error?.message);
-      return res.status(status).json({ error: status === 500 ? "Unable to save the service product." : error.message });
+      if (status === 500) console.error("Admin service-product save failed:", error?.code || "write_failed");
+      return res.status(status).json({
+        error: status === 500 ? "Unable to save the service product." : error.message,
+      });
     }
   }
 
@@ -70,16 +131,50 @@ export function createServiceProductAdminRouter({ getDb, requireFirebaseAuth, re
   router.delete("/:id", async (req, res) => {
     try {
       const db = getDb();
-      const productRef = db.collection("serviceProducts").doc(req.params.id);
-      if (!(await productRef.get()).exists) return res.status(404).json({ error: "The service product was not found." });
-      const batch = db.batch();
-      batch.delete(productRef);
-      batch.delete(db.collection("privateServiceProductConfig").doc(req.params.id));
-      await batch.commit();
-      return res.set("Cache-Control", "no-store").json({ id: req.params.id, deleted: true });
+      const actorUid = typeof req.firebaseUser?.uid === "string" ? req.firebaseUser.uid : "";
+      if (!actorUid) throw httpError(401, "A verified super-administrator identity is required.");
+
+      const id = String(req.params.id || "").trim();
+      if (!id || id.includes("/") || Buffer.byteLength(id, "utf8") > 1500) {
+        throw httpError(400, "The service-product identifier is invalid.");
+      }
+
+      const productRef = db.collection("serviceProducts").doc(id);
+      const privateRef = db.collection("privateServiceProductConfig").doc(id);
+      const auditEventId = randomUUID();
+      const auditRef = db.collection("adminAuditOutbox").doc(auditEventId);
+      const timestamp = new Date().toISOString();
+
+      await db.runTransaction(async (transaction) => {
+        const snapshot = await transaction.get(productRef);
+        if (!snapshot.exists) throw httpError(404, "The service product was not found.");
+
+        transaction.delete(productRef);
+        transaction.delete(privateRef);
+        transaction.create(auditRef, {
+          eventId: auditEventId,
+          category: "admin_audit",
+          action: "service_product_deleted",
+          outcome: "succeeded",
+          severity: "info",
+          actorUid,
+          resourceType: "serviceProducts",
+          resourceId: productRef.id,
+          changedFields: [],
+          method: "DELETE",
+          occurredAt: timestamp,
+          expiresAt: new Date(Date.parse(timestamp) + 90 * 24 * 60 * 60 * 1000),
+        });
+      });
+
+      req.adminAuditDurable = true;
+      return res.set("Cache-Control", "no-store").json({ id, deleted: true });
     } catch (error) {
-      console.error("Admin service-product delete failed:", error?.message);
-      return res.status(500).json({ error: "Unable to delete the service product." });
+      const status = Number.isInteger(error?.status) ? error.status : 500;
+      if (status === 500) console.error("Admin service-product delete failed:", error?.code || "write_failed");
+      return res.status(status).json({
+        error: status === 500 ? "Unable to delete the service product." : error.message,
+      });
     }
   });
 
