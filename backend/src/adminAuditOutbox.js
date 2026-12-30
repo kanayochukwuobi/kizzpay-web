@@ -123,6 +123,8 @@ export function isValidAdminAuditOutboxEvent(event, { documentId } = {}) {
   if (event.schemaVersion === undefined || event.schemaVersion === 1) {
     return !keys.some((key) => !EVENT_KEYS.has(key))
       && validCommonEvent(event, documentId)
+      && !(event.resourceType === "withdrawalReversalCases"
+        && event.action === "withdrawal_reversal_signal_received")
       && validString(event.actorUid, 128)
       && EVENT_METHODS.has(event.method);
   }
