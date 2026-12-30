@@ -11,8 +11,8 @@ const eventId = "123e4567-e89b-42d3-a456-426614174000";
 const paymentId = "a".repeat(64);
 const codec = createDataPlanCursorCodec({ secret: SECRET });
 const safeEvent = {
-  schemaVersion: 1, eventId, action: "refund_history_read_attempt", outcome: "allowed",
-  statusCode: 200, method: "GET", path: "/api/admin/refund-history/page",
+  schemaVersion: 1, eventId, action: "refund_history_read_attempt", outcome: "authorized",
+  method: "GET", path: "/api/admin/refund-history/page",
   actorUid: "trusted-admin-uid", paymentId, occurredAt,
   expiresAt: new Date(Date.parse(occurredAt) + 90 * 24 * 60 * 60 * 1000),
 };
@@ -53,9 +53,8 @@ test("access audit is super-admin only, bounded and excludes expiry/provider dat
     const body = await response.json();
     assert.equal(body.retentionDays, 90);
     assert.deepEqual(body.events[0], {
-      id: eventId, action: "refund_history_read_attempt", outcome: "allowed",
-      statusCode: 200, actorUid: "trusted-admin-uid", paymentId,
-      occurredAt,
+      id: eventId, action: "refund_history_read_attempt", outcome: "authorized",
+      actorUid: "trusted-admin-uid", paymentId, occurredAt,
     });
     assert.equal(JSON.stringify(body).includes("expiresAt"), false);
     assert.deepEqual(calls[0], ["refundHistoryAccessEvents", {

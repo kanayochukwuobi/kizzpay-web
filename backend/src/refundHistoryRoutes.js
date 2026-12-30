@@ -126,7 +126,17 @@ export function createRefundHistoryRouter({
     ? createDataPlanCursorCodec({ secret: cursorSecret }) : null;
   const router = express.Router();
 
-  router.get("/admin/refund-history/page", recordAccessAttempt, requireFirebaseAuth, requireSuperAdmin, async (req, res) => {
+  router.get("/admin/refund-history/page", requireFirebaseAuth, requireSuperAdmin, async (req, res, next) => {
+    try {
+      await recordAccessAttempt(req);
+      return next();
+    } catch (error) {
+      console.error("Refund history access audit could not be persisted:", error?.code || "write_failed");
+      return res.status(503).set("Cache-Control", "no-store").json({
+        error: "Refund history is temporarily unavailable because the access audit could not be recorded.",
+      });
+    }
+  }, async (req, res) => {
     if (!codec) return res.status(503).set("Cache-Control", "no-store").json({
       error: "Refund history pagination is not configured.",
     });

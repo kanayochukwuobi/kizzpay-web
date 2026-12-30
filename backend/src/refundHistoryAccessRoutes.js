@@ -1,9 +1,6 @@
 import express from "express";
 import { createDataPlanCursorCodec } from "./dataPlanCursor.js";
-import {
-  REFUND_HISTORY_ACCESS_RETENTION_MS,
-  refundHistoryAccessOutcome,
-} from "./refundHistoryAccessAudit.js";
+import { REFUND_HISTORY_ACCESS_RETENTION_MS } from "./refundHistoryAccessAudit.js";
 
 const PAGE_SIZE = 50;
 const CURSOR_SCOPE = {
@@ -13,7 +10,7 @@ const CURSOR_SCOPE = {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const HASH = /^[a-f0-9]{64}$/;
 const ALLOWED_KEYS = new Set([
-  "schemaVersion", "eventId", "action", "outcome", "statusCode",
+  "schemaVersion", "eventId", "action", "outcome",
   "method", "path", "actorUid", "paymentId", "occurredAt", "expiresAt",
 ]);
 
@@ -46,8 +43,7 @@ function safeEvent(document) {
     || data.schemaVersion !== 1
     || data.eventId !== document.id
     || data.action !== "refund_history_read_attempt"
-    || !Number.isInteger(data.statusCode) || data.statusCode < 100 || data.statusCode > 599
-    || data.outcome !== refundHistoryAccessOutcome(data.statusCode)
+    || data.outcome !== "authorized"
     || data.method !== "GET"
     || data.path !== "/api/admin/refund-history/page"
     || (data.actorUid !== null && (typeof data.actorUid !== "string"
@@ -63,7 +59,6 @@ function safeEvent(document) {
     id: document.id,
     action: data.action,
     outcome: data.outcome,
-    statusCode: data.statusCode,
     actorUid: data.actorUid,
     paymentId: data.paymentId,
     occurredAt,

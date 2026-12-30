@@ -11,7 +11,6 @@ type AccessEvent = {
   id: string;
   action: string;
   outcome: string;
-  statusCode: number;
   actorUid: string | null;
   paymentId: string | null;
   occurredAt: string;
@@ -32,7 +31,7 @@ function timeLabel(value: string) {
 }
 function outcomeLabel(value: string) {
   switch (value) {
-    case "allowed": return "Read allowed";
+    case "authorized": return "Authorized read attempt";
     case "unauthenticated": return "Not signed in";
     case "forbidden": return "Access denied";
     case "invalid_request": return "Invalid reference";
@@ -165,7 +164,7 @@ export default function AdminRefundHistoryAccessPage() {
         {error && <p className="kp-portal-feedback" role="alert">{error}</p>}
         <section className="kp-portal-panel">
           <div className="kp-portal-panel-heading">
-            <div><h2><ClipboardList size={18} /> Recent read attempts</h2><p>Newest first · 50 records per page · {retentionDays}-day retention policy.</p></div>
+            <div><h2><ClipboardList size={18} /> Recent authorized read attempts</h2><p>Newest first · 50 records per page · {retentionDays}-day retention policy.</p></div>
           </div>
           {events.length === 0 ? (
             <p className="kp-portal-empty">{error ? "Access events could not be loaded. Resolve the issue above and refresh." : "No refund-history read attempts have been recorded."}</p>
@@ -173,7 +172,7 @@ export default function AdminRefundHistoryAccessPage() {
             <article className="kp-portal-promo-row" key={event.id}>
               <div className="kp-portal-promo-placeholder"><ShieldCheck size={20} /></div>
               <div className="kp-portal-promo-copy">
-                <b>{outcomeLabel(event.outcome)} · HTTP {event.statusCode}</b>
+                <b>{outcomeLabel(event.outcome)}</b>
                 <span>Time: {timeLabel(event.occurredAt)}</span>
                 <span>{event.actorUid ? "Account UID: " + event.actorUid : "Unauthenticated request"}</span>
                 <span>Payment ID hash: {event.paymentId || "Not supplied or invalid"}</span>
