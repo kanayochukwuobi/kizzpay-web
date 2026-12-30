@@ -234,7 +234,7 @@ test("airtime network deletion is blocked while a data plan references the netwo
     state.dataPlans.set("plan-1", {
       name: "1GB",
       networkId: "network-1",
-      status: "active",
+      status: "disabled",
     });
 
     const response = await fetch(base + "/api/admin/airtime-networks/network-1", {
