@@ -27,9 +27,11 @@ function makeLedger(ownerUid, amountMinor) {
   };
 }
 
-async function withApi({ documents = [], fundingRequestDocuments = [], webhookEventDocuments = [], webhookEventPageResponses = [], ledgerById = new Map(), fundingRequests = new Map(), paymentById = new Map(), withdrawalRequests = new Map(), duplicateReferenceCounts = new Map(), ledgerReadFailure = false, parentReadFailure = false, cursorSecret = SECRET, now = () => 1000, requireSuperAdmin = (_req, _res, next) => next() } = {}, run) {
+async function withApi({ documents = [], fundingRequestDocuments = [], webhookEventDocuments = [], paymentPageResponses = [], fundingRequestPageResponses = [], webhookEventPageResponses = [], ledgerById = new Map(), fundingRequests = new Map(), paymentById = new Map(), withdrawalRequests = new Map(), duplicateReferenceCounts = new Map(), ledgerReadFailure = false, parentReadFailure = false, cursorSecret = SECRET, now = () => 1000, requireSuperAdmin = (_req, _res, next) => next() } = {}, run) {
   let readArgs;
   const readCalls = [];
+  let paymentPageIndex = 0;
+  let fundingRequestPageIndex = 0;
   let webhookPageIndex = 0;
   const webhookEventRecords = new Map(webhookEventDocuments.map((document) => [document.id, document.data]));
   const app = express();
@@ -94,6 +96,14 @@ async function withApi({ documents = [], fundingRequestDocuments = [], webhookEv
       const call = [collectionName, ...args];
       readCalls.push(call);
       if (!readArgs) readArgs = call;
+      if (collectionName === "walletPayments" && paymentPageResponses.length) {
+        const configured = paymentPageResponses[paymentPageIndex++];
+        if (configured) return configured;
+      }
+      if (collectionName === "walletFundingRequests" && fundingRequestPageResponses.length) {
+        const configured = fundingRequestPageResponses[fundingRequestPageIndex++];
+        if (configured) return configured;
+      }
       if (collectionName === "paystackWebhookEvents" && webhookEventPageResponses.length) {
         const configured = webhookEventPageResponses[webhookPageIndex++];
         if (configured) return configured;
@@ -913,5 +923,90 @@ test("classifies a failed refund explicitly without reversing the original walle
     assert.equal(body.records[0].refundAmountMinor, 0);
     assert.equal(body.records[0].ledgerStatus, "matching");
     assert.equal(body.records[0].refundSettlementRequired, false);
+  });
+});
+
+
+test("payment reconciliation paginates the persisted ISO createdAt string unchanged", async () => {
+  const paymentId = createHash("sha256").update(REFERENCE).digest("hex");
+  const createdAt = "2026-12-29T10:00:00.000Z";
+  await withApi({
+    paymentPageResponses: [
+      {
+        documents: [{
+          id: paymentId,
+          data: {
+            reference: REFERENCE,
+            ownerUid: "customer-owner-123456",
+            amountMinor: 25000,
+            currency: "NGN",
+            status: "pending",
+            createdAt,
+          },
+        }],
+        hasMore: true,
+        nextCursor: [createdAt, paymentId],
+      },
+      { documents: [], hasMore: false, nextCursor: null },
+    ],
+  }, async (base, _getReadArgs, getReadCalls) => {
+    const first = await fetch(base + "/api/admin/payment-reconciliation/page");
+    assert.equal(first.status, 200);
+    const firstBody = await first.json();
+    assert.equal(firstBody.hasMore, true);
+    assert.equal(typeof firstBody.nextCursor, "string");
+
+    const second = await fetch(
+      base + "/api/admin/payment-reconciliation/page?cursor=" + encodeURIComponent(firstBody.nextCursor),
+    );
+    assert.equal(second.status, 200);
+    assert.equal((await second.json()).hasMore, false);
+
+    const calls = getReadCalls();
+    assert.equal(calls.length, 2);
+    assert.deepEqual(calls[1][1].startAfter, [createdAt, paymentId]);
+    assert.equal(typeof calls[1][1].startAfter[0], "string");
+  });
+});
+
+test("funding-request reconciliation paginates the persisted ISO createdAt string unchanged", async () => {
+  const requestId = "e".repeat(64);
+  const createdAt = "2026-12-29T11:00:00.000Z";
+  await withApi({
+    fundingRequestPageResponses: [
+      {
+        documents: [{
+          id: requestId,
+          data: {
+            reference: REFERENCE,
+            ownerUid: "customer-owner-123456",
+            amountMinor: 25000,
+            currency: "NGN",
+            status: "initializing",
+            createdAt,
+          },
+        }],
+        hasMore: true,
+        nextCursor: [createdAt, requestId],
+      },
+      { documents: [], hasMore: false, nextCursor: null },
+    ],
+  }, async (base, _getReadArgs, getReadCalls) => {
+    const first = await fetch(base + "/api/admin/payment-reconciliation/funding-requests/page");
+    assert.equal(first.status, 200);
+    const firstBody = await first.json();
+    assert.equal(firstBody.hasMore, true);
+    assert.equal(typeof firstBody.nextCursor, "string");
+
+    const second = await fetch(
+      base + "/api/admin/payment-reconciliation/funding-requests/page?cursor=" + encodeURIComponent(firstBody.nextCursor),
+    );
+    assert.equal(second.status, 200);
+    assert.equal((await second.json()).hasMore, false);
+
+    const calls = getReadCalls();
+    assert.equal(calls.length, 2);
+    assert.deepEqual(calls[1][1].startAfter, [createdAt, requestId]);
+    assert.equal(typeof calls[1][1].startAfter[0], "string");
   });
 });
