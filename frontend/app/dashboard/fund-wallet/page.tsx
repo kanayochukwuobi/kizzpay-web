@@ -330,6 +330,13 @@ const { user, loading } = useAuth();
         setCheckoutActive(false);
         setStatus("success");
         setMessage("KizzPay verified your payment and has credited your spending wallet.");
+      } else if (result.status === "refund_verification_unavailable" && result.previouslyCredited === true) {
+        setCheckoutActive(false);
+        setCheckoutClosed(false);
+        setMayStartNewPayment(false);
+        setPaymentHeading("Existing payment needs refund verification");
+        setStatus("warning");
+        setMessage("KizzPay could not confirm whether Paystack recorded a refund for this previously credited payment. The existing wallet entry has not been changed. Verification will be retried; do not create another funding request for this reference.");
       } else if (result.status === "refund_pending") {
         setCheckoutActive(false);
         setCheckoutClosed(false);
