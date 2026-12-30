@@ -6,7 +6,7 @@ export function getPaystackWebhookSecret(env = process.env) {
     ? env.PAYSTACK_WEBHOOK_SECRET.trim()
     : "";
   if (!secret) return null;
-  if (!secret.startsWith("whsec_") || secret.length <= "whsec_".length || /\s/.test(secret)) {
+  if (!secret.startsWith("whsec_") || Buffer.byteLength(secret, "utf8") < 32 || /\s/.test(secret)) {
     throw new Error("Paystack webhook signing secret must be a valid whsec_ secret.");
   }
   return secret;
@@ -23,7 +23,8 @@ export function verifyPaystackWebhookSignature({
   now = () => Date.now(),
 }) {
   if (!Buffer.isBuffer(rawBody) || typeof webhookSecret !== "string"
-    || !webhookSecret.startsWith("whsec_") || typeof signatureHeader !== "string") {
+    || !webhookSecret.startsWith("whsec_") || Buffer.byteLength(webhookSecret, "utf8") < 32
+    || typeof signatureHeader !== "string") {
     return false;
   }
 
@@ -81,7 +82,8 @@ export function createPaystackWebhookRouter({
   eventStore,
   now,
 }) {
-  if (typeof webhookSecret !== "string" || !webhookSecret.startsWith("whsec_")) {
+  if (typeof webhookSecret !== "string" || !webhookSecret.startsWith("whsec_")
+    || Buffer.byteLength(webhookSecret, "utf8") < 32) {
     throw new TypeError("A Paystack webhook signing secret is required.");
   }
   if (!eventStore || typeof eventStore.enqueue !== "function") {

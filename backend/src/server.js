@@ -106,7 +106,7 @@ const apiRateLimiter = createIpRateLimiter({
 app.use("/api", (req, res, next) => {
   // The Paystack callback has its own high-entropy URL token and must be able
   // to process provider bursts without sharing the customer IP throttle.
-  if (req.path.startsWith("/paystack/transfer-approval/")) return next();
+  if (req.method === "POST" && /^\/paystack\/transfer-approval\/[^/]+$/.test(req.path)) return next();
   return apiRateLimiter(req, res, next);
 });
 
