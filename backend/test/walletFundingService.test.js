@@ -107,6 +107,7 @@ function makeHarness({ provider: suppliedProvider, now } = {}) {
         refundStatus: refund.status,
         refundAmountMinor: refund.refundAmountMinor,
         refundReference: refund.refundReference || null,
+        refundProviderUpdatedAt: refund.refundProviderUpdatedAt,
       };
       if (["processed", "partially_refunded"].includes(refund.status)) {
         if (record.status === "credited") updated.refundSettlementRequired = true;
@@ -369,7 +370,7 @@ test("wallet funding compares full refunds with Paystack's gross transaction amo
     async listRefundsForTransaction({ expectedAmountMinor }) {
       checkedAmountMinor = expectedAmountMinor;
       return { status: "partially_refunded", refundAmountMinor: 500000, refundReference: "refund_ref_123",
-        domain: "test", currency: "NGN" };
+        refundProviderUpdatedAt: "2026-12-30T10:00:00.000Z", domain: "test", currency: "NGN" };
     },
   };
   const { service, payments, ledgerCalls } = makeHarness({ provider });
@@ -391,7 +392,7 @@ test("wallet funding does not credit while a Paystack refund is pending", async 
     },
     async listRefundsForTransaction() {
       return { status: "pending", refundAmountMinor: 500000, refundReference: "refund_ref_123",
-        domain: "test", currency: "NGN" };
+        refundProviderUpdatedAt: "2026-12-30T10:00:00.000Z", domain: "test", currency: "NGN" };
     },
   };
   const { service, ledgerCalls, payments } = makeHarness({ provider });
@@ -413,7 +414,7 @@ test("a processed Paystack refund marks an uncredited funding attempt refunded",
     },
     async listRefundsForTransaction() {
       return { status: "processed", refundAmountMinor: 500000, refundReference: "refund_ref_123",
-        domain: "test", currency: "NGN" };
+        refundProviderUpdatedAt: "2026-12-30T10:00:00.000Z", domain: "test", currency: "NGN" };
     },
   };
   const { service, ledgerCalls, payments } = makeHarness({ provider });
@@ -437,7 +438,8 @@ test("a processed refund on a previously credited payment is flagged for wallet 
     async listRefundsForTransaction() {
       return refundStatus === "none"
         ? { status: "none", refundAmountMinor: 0, domain: "test", currency: "NGN" }
-        : { status: "processed", refundAmountMinor: 500000, refundReference: "refund_ref_123", domain: "test", currency: "NGN" };
+        : { status: "processed", refundAmountMinor: 500000, refundReference: "refund_ref_123",
+          refundProviderUpdatedAt: "2026-12-30T10:00:00.000Z", domain: "test", currency: "NGN" };
     },
   };
   const { service, ledgerCalls, payments } = makeHarness({ provider });
@@ -807,7 +809,7 @@ test("a failed refund remains visible while the original successful payment stay
     async listRefundsForTransaction() {
       return {
         status: "failed", refundAmountMinor: 0, refundReference: "refund_ref_123",
-        domain: "test", currency: "NGN",
+        refundProviderUpdatedAt: "2026-12-30T10:00:00.000Z", domain: "test", currency: "NGN",
       };
     },
   };
@@ -830,4 +832,34 @@ test("a failed refund remains visible while the original successful payment stay
   assert.equal(secondCheck.status, "credited");
   assert.equal(secondCheck.refundStatus, "failed");
   assert.equal(ledgerCalls.length, 1, "checking the failed refund must not post another wallet entry");
+});
+
+
+test("wallet funding fails closed when a refund observation has no provider update timestamp", async () => {
+  const provider = {
+    async initialize() { return { status: "pending" }; },
+    async verify({ reference, expectedAmountMinor, expectedCurrency }) {
+      return {
+        verified: true, status: "successful", providerStatus: "success", reference,
+        transactionId: 123456, amountMinor: expectedAmountMinor, requestedAmountMinor: expectedAmountMinor,
+        feeMinor: 0, amountMatches: true, amountMatchMode: "exact_amount",
+        currency: expectedCurrency, domain: "test",
+      };
+    },
+    async listRefundsForTransaction() {
+      return {
+        status: "processed", refundAmountMinor: 500000,
+        domain: "test", currency: "NGN",
+      };
+    },
+  };
+  const { service, payments, ledgerCalls } = makeHarness({ provider });
+  const initialized = await service.initialize({ ownerUid: "customer-a", amount: "5000" });
+  const result = await service.verify({ ownerUid: "customer-a", reference: initialized.reference });
+  assert.equal(result.status, "pending");
+  assert.equal(result.credited, false);
+  assert.equal(result.verificationReason, "refund_observation_version_unavailable");
+  assert.equal(payments.get(initialized.reference).status, "pending");
+  assert.equal(payments.get(initialized.reference).refundStatus, undefined);
+  assert.equal(ledgerCalls.length, 0);
 });
