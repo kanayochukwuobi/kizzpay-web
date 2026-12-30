@@ -207,6 +207,16 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Reversal review cases and deduplicated webhook signal receipts are
+    // backend-owned reconciliation records. Browser access is never allowed.
+    match /withdrawalReversalCases/{caseId} {
+      allow read, write: if false;
+    }
+
+    match /withdrawalReversalSignals/{signalId} {
+      allow read, write: if false;
+    }
+
     // Service catalogue shown to customers.
     match /serviceCatalog/{serviceId} {
       allow read: if isVerifiedAdmin();
