@@ -198,11 +198,21 @@ export function createPaymentReconciliationRouter({
         let ledger = null;
         let fundingRequest = null;
         let ledgerId = null;
+        let ledgerReadStatus = "not_checked";
         let fundingRequestReadStatus = "not_recorded";
         if (payment.reference && payment.ownerUid) {
           ledgerId = buildLedgerDocumentId(payment.ownerUid, `payment:${payment.reference}`);
-          const snapshot = await db.collection("walletLedger").doc(ledgerId).get();
-          if (snapshot.exists) ledger = snapshot.data();
+          try {
+            const snapshot = await db.collection("walletLedger").doc(ledgerId).get();
+            if (snapshot.exists) {
+              ledger = snapshot.data();
+              ledgerReadStatus = "available";
+            } else {
+              ledgerReadStatus = "not_found";
+            }
+          } catch {
+            ledgerReadStatus = "verification_unavailable";
+          }
         }
         if (payment.idempotencyRequestId && /^[a-f0-9]{64}$/.test(payment.idempotencyRequestId)) {
           try {
@@ -220,10 +230,13 @@ export function createPaymentReconciliationRouter({
         }
         const documentIdentityStatus = paymentDocumentIdentityStatus(id, payment.reference);
         const referenceUniquenessStatus = await paymentReferenceUniquenessStatus(db, payment.reference);
-        const ledgerLinkStatus = paymentLedgerLinkStatus(payment, ledger, ledgerId);
+        const ledgerLinkStatus = ledgerReadStatus === "verification_unavailable"
+          ? "verification_unavailable" : paymentLedgerLinkStatus(payment, ledger, ledgerId);
         const classification = payment.amountMinor === null || payment.currency !== "NGN"
           ? "payment_record_invalid"
-          : classifyPayment(payment, ledger, ledgerId);
+          : ledgerReadStatus === "verification_unavailable"
+            ? "ledger_verification_unavailable"
+            : classifyPayment(payment, ledger, ledgerId);
         return {
           id,
           reference: maskReference(payment.reference),
@@ -235,7 +248,9 @@ export function createPaymentReconciliationRouter({
           refundStatus: payment.refundStatus,
           refundAmountMinor: payment.refundAmountMinor,
           refundSettlementRequired: payment.refundSettlementRequired,
-          ledgerStatus: ledger ? (isMatchingFundingLedger(payment, ledger) ? "matching" : "mismatch") : "not_found",
+          ledgerStatus: ledgerReadStatus === "verification_unavailable"
+            ? "verification_unavailable"
+            : ledger ? (isMatchingFundingLedger(payment, ledger) ? "matching" : "mismatch") : "not_found",
           paymentLedgerLinkStatus: ledgerLinkStatus,
           fundingRequestLinkStatus: fundingRequestReadStatus,
           paymentDocumentIdentityStatus: documentIdentityStatus,
