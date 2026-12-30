@@ -210,7 +210,7 @@ It must not clear, delete, reset, or complete a marker, and must not retry the o
 
 ## 11. Fixture-based test coverage
 
-The fixture suite in `backend/test/walletBalancePreflight.test.js` currently exercises 38 test cases covering:
+The fixture suite in `backend/test/walletBalancePreflight.test.js` currently exercises 40 test cases covering:
 
 1. A consistent snapshot is reported as `READY_FOR_MANUAL_REVIEW`, with a masked owner key and `migrationAuthorized: false`.
 2. Owner discovery includes users and owners found only in ledger, payment, funding-request, withdrawal-request, wallet-summary, and migration-marker collections.
@@ -249,7 +249,9 @@ The fixture suite in `backend/test/walletBalancePreflight.test.js` currently exe
 35. An uncredited partial refund with an unresolved remainder requires manual review.
 36. A processed refund without `refundProcessedAt` is blocked.
 37. A non-credited payment with an existing funding journal is blocked.
-38. A complete migration marker with an invalid ledger count or missing completion timestamps is blocked.
+38. A complete migration marker with an invalid ledger count or missing/invalid lifecycle timestamps is blocked.
+39. A `wallet_refund` journal without a validated refund-posting contract requires manual review.
+40. A payment marked refunded while also claiming `refundStatus: none` is blocked.
 
 The suite is automatically included by `backend/scripts/runUnitTests.js`, which discovers `*.test.js` files. It has not been executed in this work session. Pagination and Firestore read failures are covered separately by the collector and adapter fixture suites.
 
@@ -337,7 +339,7 @@ The new collector test file at backend/test/walletBalancePreflightCollector.test
 The adapter fixture suite at backend/test/firestoreWalletBalancePreflightSource.test.js contains seven cases: one read-only transaction covers all seven collections and multiple pages; a collection read failure aborts the result; a mismatched QuerySnapshot.readTime is rejected; a database without transaction support is rejected; and a timestamp finer than microsecond precision is rejected; an out-of-window recent timestamp and a PITR request without explicit confirmation are also rejected. These tests use a mocked database and do not contact Firestore or load credentials. They have not been executed.
 
 
-The core fixture set now consists of 38 pure-analyzer cases, 12 generic collector cases and seven mocked Firestore Admin adapter cases (57 total core cases). Timestamp-policy and fixture-only CLI coverage is listed in the later operations sections. None have been executed in this work session.
+The core fixture set now consists of 40 pure-analyzer cases, 12 generic collector cases and seven mocked Firestore Admin adapter cases (59 total core cases). Timestamp-policy and fixture-only CLI coverage is listed in the later operations sections. None have been executed in this work session.
 
 
 ## 14. Operator-selected snapshot time
@@ -375,9 +377,9 @@ This command is a local integration fixture only. It does not prove that the Fir
 
 ## 16. Updated fixture coverage
 
-The added tests increase the documented fixture-only coverage to 74 cases across five files:
+The added tests increase the documented fixture-only coverage to 76 cases across five files:
 
-- Analyzer: 38 fixture cases in `backend/test/walletBalancePreflight.test.js`.
+- Analyzer: 40 fixture cases in `backend/test/walletBalancePreflight.test.js`.
 - Collector: 12 cases in `backend/test/walletBalancePreflightCollector.test.js`, including the time-budget abort.
 - Firestore adapter: 7 mocked cases in `backend/test/firestoreWalletBalancePreflightSource.test.js`, including recent-read age and PITR confirmation.
 - Timestamp policy: 13 cases in `backend/test/walletPreflightReadTime.test.js`.
