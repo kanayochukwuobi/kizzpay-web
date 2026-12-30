@@ -69,9 +69,16 @@ before(async () => {
     });
     await setDoc(doc(db, "refundHistoryAccessEvents/access-1"), {
       schemaVersion: 1, eventId: "access-1", action: "refund_history_read_attempt",
-      outcome: "allowed", statusCode: 200, method: "GET",
+      outcome: "authorized", method: "GET",
       path: "/api/admin/refund-history/page", actorUid: "admin-user",
       paymentId: "a".repeat(64), occurredAt: "2026-12-30T14:00:00.000Z",
+      expiresAt: new Date("2027-03-30T14:00:00.000Z"),
+    });
+    await setDoc(doc(db, "adminReadAccessEvents/read-1"), {
+      schemaVersion: 1, eventId: "read-1", action: "payment_reconciliation_page",
+      resourceType: "walletPayments", method: "GET",
+      path: "/api/admin/payment-reconciliation/page", actorUid: "admin-user",
+      occurredAt: "2026-12-30T14:00:00.000Z",
       expiresAt: new Date("2027-03-30T14:00:00.000Z"),
     });
     await setDoc(doc(db, "walletFundingRequests/request-1"), {
@@ -189,6 +196,11 @@ test("wallet and migration records deny all client access, including admins", as
     await assertFails(setDoc(doc(db, "refundHistoryAccessEvents/forged"), { outcome: "allowed" }));
     await assertFails(updateDoc(doc(db, "refundHistoryAccessEvents/access-1"), { outcome: "forbidden" }));
     await assertFails(deleteDoc(doc(db, "refundHistoryAccessEvents/access-1")));
+    await assertFails(getDoc(doc(db, "adminReadAccessEvents/read-1")));
+    await assertFails(getDocs(collection(db, "adminReadAccessEvents")));
+    await assertFails(setDoc(doc(db, "adminReadAccessEvents/forged"), { outcome: "authorized" }));
+    await assertFails(updateDoc(doc(db, "adminReadAccessEvents/read-1"), { actorUid: "forged" }));
+    await assertFails(deleteDoc(doc(db, "adminReadAccessEvents/read-1")));
     await assertFails(getDoc(doc(db, "walletFundingRequests/request-1")));
     await assertFails(setDoc(doc(db, "walletFundingRequests/forged"), { ownerUid: "customer-user" }));
     await assertFails(getDoc(doc(db, "withdrawalBeneficiaries/beneficiary-1")));

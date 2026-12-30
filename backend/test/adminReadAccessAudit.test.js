@@ -18,4 +18,19 @@ test("exhausted retries reject so route middleware can fail closed",async()=>{
  let n=0;const record=createAdminReadAccessRecorder({maxWriteAttempts:2,retryDelay:async()=>{},clock:()=>time,writeEvent:async()=>{n++;throw Object.assign(new Error("private"),{code:"unavailable"});}});
  await assert.rejects(()=>record({firebaseUser:{uid:"admin"}},"admin_withdrawals_page"),{code:"unavailable"});assert.equal(n,2);
 });
+test("middleware blocks the protected read when the audit writer fails",async()=>{
+ const middleware=createAdminReadAccessMiddleware({
+  action:"payment_reconciliation_page",
+  recordReadAccess:async()=>{throw Object.assign(new Error("private storage detail"),{code:"unavailable"});},
+ });
+ let nextCalled=false,status=0,body=null;
+ const response={
+  status(code){status=code;return this;},
+  set(){return this;},
+  json(value){body=value;return this;},
+ };
+ await middleware({firebaseUser:{uid:"trusted-admin"}},response,()=>{nextCalled=true;});
+ assert.equal(status,503);assert.equal(nextCalled,false);
+ assert.match(body.error,/access audit could not be recorded/);
+});
 test("registry fixes nine action/resource mappings",()=>assert.equal(Object.keys(ADMIN_READ_ACCESS_ACTIONS).length,9));
