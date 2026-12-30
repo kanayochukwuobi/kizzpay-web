@@ -213,6 +213,12 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
+    // Deterministic service-name claims are backend-only coordination
+    // records used to prevent concurrent service catalogue duplicates.
+    match /serviceCatalogNameClaims/{claimId} {
+      allow read, write: if false;
+    }
+
     // Airtime network catalogue.
     match /airtimeNetworks/{networkId} {
       allow read: if isVerifiedAdmin();
