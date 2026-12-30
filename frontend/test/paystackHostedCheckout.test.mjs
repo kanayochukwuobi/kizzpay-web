@@ -34,7 +34,7 @@ test("wallet funding navigates to the hosted Paystack page and does not load Inl
 test("returning from hosted checkout without a callback keeps the same payment pending", () => {
   const source = readFileSync(new URL("../app/dashboard/fund-wallet/page.tsx", import.meta.url), "utf8");
   assert.match(source, /const returnedWithoutProviderCallback =/);
-  assert.match(source, /setReference\\(candidate\\)/);
+  assert.ok(source.includes("setReference(candidate)"));
   assert.match(source, /Do not start another funding attempt until its status is confirmed/);
   assert.doesNotMatch(source, /recordCheckoutAbandonment/);
 });

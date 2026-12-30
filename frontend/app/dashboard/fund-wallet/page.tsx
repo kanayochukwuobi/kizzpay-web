@@ -162,9 +162,9 @@ const { user, loading } = useAuth();
       const savedCheckoutDeadline = sessionStorage.getItem("kizzpay_funding_checkout_deadline");
       const savedHostedCheckoutReference = sessionStorage.getItem("kizzpay_funding_hosted_checkout_reference");
       const requestedAmount = params.get("amount");
-      const amountToRestore = requestedAmount && /^\\d+(?:\\.\\d{1,2})?$/.test(requestedAmount)
+      const amountToRestore = requestedAmount && /^\d+(?:\.\d{1,2})?$/.test(requestedAmount)
         ? requestedAmount : savedAmount;
-      if (amountToRestore && /^\\d+(?:\\.\\d{1,2})?$/.test(amountToRestore)) setAmount(amountToRestore);
+      if (amountToRestore && /^\d+(?:\.\d{1,2})?$/.test(amountToRestore)) setAmount(amountToRestore);
       const candidate = callbackReference && /^kizzpay_[a-f0-9]{32}$/.test(callbackReference)
         ? callbackReference : saved;
       const savedClosedReference = sessionStorage.getItem("kizzpay_funding_checkout_closed_reference");
@@ -385,7 +385,7 @@ const { user, loading } = useAuth();
         if (result.status === "pending" && reference !== targetReference && result.checkoutAbandoned !== true) {
           setReference(targetReference);
           setCheckoutClosed(false);
-            try {
+          try {
             sessionStorage.setItem("kizzpay_pending_funding_reference", targetReference);
             if (Number.isSafeInteger(result.amountMinor) && result.amountMinor > 0) {
               sessionStorage.setItem("kizzpay_pending_funding_amount", (result.amountMinor / 100).toFixed(2));
