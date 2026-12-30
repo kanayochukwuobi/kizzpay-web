@@ -27,7 +27,7 @@ function makeLedger(ownerUid, amountMinor) {
   };
 }
 
-async function withApi({ documents = [], fundingRequestDocuments = [], ledgerById = new Map(), fundingRequests = new Map(), paymentById = new Map(), duplicateReferenceCounts = new Map(), cursorSecret = SECRET, requireSuperAdmin = (_req, _res, next) => next() } = {}, run) {
+async function withApi({ documents = [], fundingRequestDocuments = [], ledgerById = new Map(), fundingRequests = new Map(), paymentById = new Map(), duplicateReferenceCounts = new Map(), ledgerReadFailure = false, cursorSecret = SECRET, requireSuperAdmin = (_req, _res, next) => next() } = {}, run) {
   let readArgs;
   const app = express();
   app.use("/api", createPaymentReconciliationRouter({
@@ -39,6 +39,9 @@ async function withApi({ documents = [], fundingRequestDocuments = [], ledgerByI
         const collection = {
           doc(id) {
             return { async get() {
+              if (name === "walletLedger" && ledgerReadFailure) {
+                throw new Error("temporary ledger read failure");
+              }
               const value = records.get(id);
               return { exists: Boolean(value), data: () => value };
             } };
@@ -105,6 +108,28 @@ test("owner reconciliation classifies matching ledger and pending records withou
     assert.equal(body.records[1].classification, "pending");
     assert.deepEqual(getReadArgs()[0], "walletPayments");
     assert.equal(getReadArgs()[1].limit, 10);
+  });
+});
+
+test("keeps payment reconciliation records visible when one ledger read fails", async () => {
+  const ownerUid = "customer-owner-123456";
+  await withApi({
+    documents: [{
+      id: createHash("sha256").update(REFERENCE).digest("hex"),
+      data: {
+        reference: REFERENCE, ownerUid, amountMinor: 25000, currency: "NGN",
+        status: "credited",
+      },
+    }],
+    ledgerReadFailure: true,
+  }, async (base) => {
+    const response = await fetch(base + "/api/admin/payment-reconciliation/page");
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.records.length, 1);
+    assert.equal(body.records[0].ledgerStatus, "verification_unavailable");
+    assert.equal(body.records[0].paymentLedgerLinkStatus, "verification_unavailable");
+    assert.equal(body.records[0].classification, "ledger_verification_unavailable");
   });
 });
 
