@@ -1,6 +1,6 @@
 # Wallet Balance Migration: Read-Only Preflight and Recovery Design
 
-Status: design specification, pure fixture-tested analyzer, bounded snapshot-collection core, and concrete Firestore Admin read-only transaction adapter. There is no CLI or credential/bootstrap workflow yet. This document does not authorize a balance migration, a repair, or a production write.
+Status: design specification, pure fixture-tested analyzer, bounded snapshot-collection core, Firestore Admin read-only transaction adapter, operator-supplied snapshot-time validator, and fixture-only CLI. There is no Firebase credential/bootstrap workflow or production-data CLI. This document does not authorize a balance migration, a repair, or a production write.
 
 Related source:
 - `backend/scripts/backfillWalletBalances.js`
@@ -26,7 +26,7 @@ The preflight must:
 
 A report outcome of `READY_FOR_MANUAL_REVIEW` means only that the read-only checks found no blocker. It is not approval to run a migration and is not a guarantee that a later write would be safe.
 
-The report must be based on a complete, timestamped and stable data view supplied by an authorized maintainer. A scan of changing live data must not be represented as a final reconciliation.
+The report must be based on a complete, timestamped and stable data view supplied by an authorized maintainer. A scan of changing live data must not be represented as a final reconciliation. Snapshot time must be selected by the operator and validated before any Firestore transaction is opened; the collector must never silently substitute the current time.
 
 ## 2. Owner discovery must be exhaustive
 
@@ -250,7 +250,7 @@ The current backfill script has four confirmed design gaps:
 
 Do not run `backend/scripts/backfillWalletBalances.js` against a live or production dataset. The pure analyzer now exists at `backend/src/wallet/walletBalancePreflight.js`, with fixture-only tests at `backend/test/walletBalancePreflight.test.js`. It accepts seven fully collected collection snapshots (`users`, `walletLedger`, `walletAccounts`, `walletPayments`, `walletFundingRequests`, `withdrawalRequests`, and `walletBalanceMigrations`) and returns masked per-owner findings. Its input must mark a collection `complete: true` only after pagination is exhausted. An incomplete or missing collection yields `VERIFICATION_UNAVAILABLE`.
 
-The pure analyzer has no Firestore import, CLI entry point, environment loading, provider dependency, or write capability. The collector core paginates complete snapshots with a fixed read time and hard document/page/serialized-size limits. A separate Firestore Admin adapter now runs it inside one read-only transaction at the requested readTime. No credentials were loaded, no database connection was opened, and no customer dataset was read in this work session. The analyzer, collector and adapter fixture suites have not been executed. A reviewed snapshot-time selection/operations workflow and CLI remain unimplemented. The existing balance-writing script remains unchanged and outside this read-only work.
+The pure analyzer has no Firestore import, CLI entry point, environment loading, provider dependency, or write capability. The collector core paginates complete snapshots with a fixed read time and hard document/page/serialized-size limits. A separate Firestore Admin adapter now runs it inside one read-only transaction at the requested readTime. No credentials were loaded, no database connection was opened, and no customer dataset was read in this work session. The analyzer, collector, adapter, timestamp-policy and fixture-CLI test suites have not been executed in this work session. A real-data operator runbook, Firebase credential/bootstrap process, and authorized production snapshot workflow remain intentionally unimplemented. The fixture-only CLI is not a substitute for those controls. The existing balance-writing script remains unchanged and outside this read-only work.
 
 
 ## 13. Pure analyzer implementation boundary
@@ -322,3 +322,49 @@ The adapter fixture suite at backend/test/firestoreWalletBalancePreflightSource.
 
 
 The full preflight fixture set now consists of 23 pure-analyzer cases, 11 generic collector cases and five mocked Firestore Admin adapter cases (39 total cases). None have been executed in this work session.
+
+
+## 14. Operator-selected snapshot time
+
+The Firestore adapter now requires a caller-supplied RFC 3339 `readTime`. It does not select `Date.now()` as the snapshot time. It separately uses a local clock only to check that the selected timestamp is still inside Firestore's supported historical-read window.
+
+Two explicit modes are represented:
+
+- **Recent read:** the timestamp must be no more than one hour old and must have microsecond precision or coarser.
+- **PITR read:** the caller must explicitly select `snapshotMode: "pitr"`, confirm `pitrEnabled: true`, supply the database's `earliestVersionTime`, and select a whole-minute timestamp no more than seven days old and not earlier than that earliest version time.
+
+These are validation checks on operator-provided inputs; they do not discover or prove that PITR is enabled or that a supplied earliest-version value is authentic. A future operator workflow must obtain and independently verify the relevant database metadata before selecting PITR mode. Timestamp policy is implemented in `backend/src/wallet/walletPreflightReadTime.js` and is applied before the adapter calls `db.runTransaction`.
+
+The collector enforces a 3.5-minute default wall-clock budget and a four-minute hard maximum. This is below Firestore's documented 270-second transaction deadline. The time budget is an additional bound, not a guarantee that an individual page query can be cancelled at the exact deadline. The collector rejects the complete run on timeout; it does not return a partial snapshot.
+
+## 15. Fixture-only CLI workflow
+
+The only runnable command added at this stage is:
+
+```sh
+npm run wallet:preflight:fixture -- --self-test --read-time 2026-12-30T09:59:30.123456Z
+```
+
+It builds an in-memory synthetic owner with four zero-balance wallet summaries and a complete version-one marker, routes the synthetic pages through the real bounded collector, and passes the result through the pure analyzer. The selected read time is also used for synthetic document timestamps to keep the fixture internally consistent.
+
+The CLI:
+- requires `--self-test` and an explicit `--read-time`;
+- supports an explicit `--pitr` plus `--earliest-version-time` for exercising the PITR timestamp validator;
+- rejects unknown arguments, including Firebase project and credential options;
+- imports no Firebase SDK, does not read environment configuration or credentials, and does not contact any service;
+- prints aggregate counts only, never a raw owner identifier or payment/bank information; and
+- always reports `readOnly: true` and `migrationAuthorized: false`.
+
+This command is a local integration fixture only. It does not prove that the Firestore adapter can read a live database and must not be pointed at customer data. A separate production-data workflow would require a reviewed access policy, explicit project/database identity verification, least-privilege read access, auditable operator approval, secure report storage, retention limits, and independent review. None of that infrastructure is part of this change.
+
+## 16. Updated fixture coverage
+
+The added tests increase the documented fixture-only coverage to 56 cases across five files:
+
+- Analyzer: 23 fixture cases in `backend/test/walletBalancePreflight.test.js`.
+- Collector: 12 cases in `backend/test/walletBalancePreflightCollector.test.js`, including the time-budget abort.
+- Firestore adapter: 7 mocked cases in `backend/test/firestoreWalletBalancePreflightSource.test.js`, including recent-read age and PITR confirmation.
+- Timestamp policy: 10 cases in `backend/test/walletPreflightReadTime.test.js`.
+- CLI integration: 4 cases in `backend/test/walletBalancePreflightCli.test.js`.
+
+These are authored test cases, not verified passing tests. They have not been executed in this work session.
