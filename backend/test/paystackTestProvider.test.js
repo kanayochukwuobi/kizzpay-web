@@ -10,12 +10,12 @@ const payment = {
   customerEmail: "customer@example.com",
 };
 
-function jsonResponse(data, { status = 200, ok = true } = {}) {
+function jsonResponse(data, { status = 200, ok = true, meta = undefined } = {}) {
   return {
     ok,
     status,
     async json() {
-      return { status: true, data };
+      return { status: true, data, ...(meta === undefined ? {} : { meta }) };
     },
   };
 }
@@ -208,7 +208,7 @@ test("Paystack Test Mode refund lookup identifies processed and pending refunds 
       return jsonResponse([{
         id: 123, transaction: 987654, domain: "test", currency: "NGN",
         amount: 250000, status: refundStatus, reference: "refund_ref_123",
-      }]);
+      }], { meta: { total: 1, skipped: 0, perPage: "100", page: 1, pageCount: 1 } });
     },
   });
   const expected = { transactionId: 987654, expectedAmountMinor: 250000, expectedCurrency: "NGN" };
@@ -220,6 +220,69 @@ test("Paystack Test Mode refund lookup identifies processed and pending refunds 
   const pending = await provider.listRefundsForTransaction(expected);
   assert.equal(pending.status, "pending");
   assert.equal(pending.refundAmountMinor, 250000);
+});
+
+test("Paystack Test Mode refund lookup collects every page before classifying refunds", async () => {
+  const requestedPages = [];
+  const provider = createPaystackTestProvider({
+    secretKey: "sk_test_example123",
+    fetchImpl: async (url) => {
+      requestedPages.push(url);
+      const page = Number(new URL(url).searchParams.get("page"));
+      return page === 1
+        ? jsonResponse([{
+          id: 201, transaction: 987654, domain: "test", currency: "NGN",
+          amount: 100000, status: "processed", reference: "refund_part_201",
+        }], { meta: { total: 2, skipped: 0, perPage: "100", page: 1, pageCount: 2 } })
+        : jsonResponse([{
+          id: 202, transaction: 987654, domain: "test", currency: "NGN",
+          amount: 150000, status: "processed", reference: "refund_part_202",
+        }], { meta: { total: 2, skipped: 1, perPage: "100", page: 2, pageCount: 2 } });
+    },
+  });
+  const result = await provider.listRefundsForTransaction({
+    transactionId: 987654, expectedAmountMinor: 250000, expectedCurrency: "NGN",
+  });
+  assert.equal(requestedPages.length, 2);
+  assert.deepEqual(requestedPages.map((url) => new URL(url).searchParams.get("page")), ["1", "2"]);
+  assert.equal(result.status, "processed");
+  assert.equal(result.refundAmountMinor, 250000);
+  assert.equal(result.refundCount, 2);
+  assert.equal(result.refundReference, "refund_part_201");
+});
+
+test("Paystack Test Mode refund lookup fails closed when pagination is incomplete or exceeds its bound", async () => {
+  const provider = createPaystackTestProvider({
+    secretKey: "sk_test_example123",
+    fetchImpl: async (url) => {
+      const page = Number(new URL(url).searchParams.get("page"));
+      return page === 1
+        ? jsonResponse([], { meta: { total: 1001, skipped: 0, perPage: 100, page: 1, pageCount: 11 } })
+        : jsonResponse([], { meta: { total: 1001, skipped: 100, perPage: 100, page, pageCount: 11 } });
+    },
+  });
+  await assert.rejects(
+    provider.listRefundsForTransaction({
+      transactionId: 987654, expectedAmountMinor: 250000, expectedCurrency: "NGN",
+    }),
+    { code: "PAYMENT_PROVIDER_RESPONSE_INVALID" },
+  );
+});
+
+test("Paystack Test Mode refund lookup rejects inconsistent page metadata and impossible totals", async () => {
+  const provider = createPaystackTestProvider({
+    secretKey: "sk_test_example123",
+    fetchImpl: async (_url) => jsonResponse([{
+      id: 301, transaction: 987654, domain: "test", currency: "NGN",
+      amount: 260000, status: "processed", reference: "refund_too_large",
+    }], { meta: { total: 1, skipped: 0, perPage: 100, page: 2, pageCount: 1 } }),
+  });
+  await assert.rejects(
+    provider.listRefundsForTransaction({
+      transactionId: 987654, expectedAmountMinor: 250000, expectedCurrency: "NGN",
+    }),
+    { code: "PAYMENT_PROVIDER_RESPONSE_INVALID" },
+  );
 });
 
 test("Paystack verification accepts customer-paid fees while matching the original requested amount", async () => {
