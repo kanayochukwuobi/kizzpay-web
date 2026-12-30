@@ -72,6 +72,7 @@ function fakeSummaryDb(ownerUid, {
   historicalReadFailureCollection = null,
   reservedMinor = 0,
   omitSpendReservedMinor = false,
+  userRecord = null,
 } = {}) {
   const docs = new Map();
   let writeCount = 0;
@@ -83,6 +84,7 @@ function fakeSummaryDb(ownerUid, {
       version: 1,
     });
   }
+  if (userRecord) docs.set(`users/${ownerUid}`, structuredClone(userRecord));
   if (migrationStatus === "complete") {
     for (const [walletType, currency, balanceMinor] of [
       ["spend", "NGN", 12000],
@@ -190,6 +192,32 @@ test("returns spend wallet balance net of active withdrawal reservations", async
     { walletType: "savings", currency: "USD", balanceMinor: 2500 },
     { walletType: "savings", currency: "GBP", balanceMinor: 0 },
   ]);
+});
+
+
+test("does not initialize zero balances over a legacy wallet field in the user document", async () => {
+  for (const userRecord of [
+    { uid: "legacy-profile-balance", walletBalance: 7500 },
+    { uid: "legacy-profile-balance", legacyWallet: { balanceMinor: 0 } },
+  ]) {
+    const ownerUid = "legacy-profile-balance";
+    const db = fakeSummaryDb(ownerUid, { migrationStatus: null, userRecord });
+    const store = createFirestoreWalletReadStore({ db });
+
+    await assert.rejects(
+      () => store.getOwnerWalletBalances(ownerUid),
+      (error) => error.code === "WALLET_BALANCE_MIGRATION_REQUIRED",
+    );
+    assert.equal(db.writeCount, 0);
+    assert.equal(
+      db.getDocument(`walletBalanceMigrations/${buildWalletBalanceMigrationDocumentId(ownerUid)}`),
+      undefined,
+    );
+    assert.equal(
+      db.getDocument(`walletAccounts/${buildWalletBalanceDocumentId(ownerUid, "spend", "NGN")}`),
+      undefined,
+    );
+  }
 });
 
 test("initializes four zero balances for a new account with no ledger history", async () => {
