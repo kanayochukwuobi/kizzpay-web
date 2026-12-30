@@ -1,0 +1,172 @@
+const COLLECTIONS = Object.freeze([
+  "users",
+  "walletLedger",
+  "walletAccounts",
+  "walletPayments",
+  "walletFundingRequests",
+  "withdrawalRequests",
+  "walletBalanceMigrations",
+]);
+
+const DEFAULT_PAGE_SIZE = 200;
+const MAX_PAGE_SIZE = 200;
+const DEFAULT_MAX_DOCUMENTS = 25_000;
+const DEFAULT_MAX_SERIALIZED_BYTES = 16 * 1024 * 1024;
+const DEFAULT_MAX_PAGES_PER_COLLECTION = 10_000;
+
+function fail(code, collection, message) {
+  const error = new Error(message);
+  error.code = code;
+  if (collection) error.collection = collection;
+  return error;
+}
+
+function validatePositiveInteger(value, field, maximum) {
+  if (!Number.isSafeInteger(value) || value < 1 || value > maximum) {
+    throw fail("PREFLIGHT_CONFIGURATION_INVALID", null, field + " is outside its supported bounds.");
+  }
+}
+
+function serializedSize(document, collection) {
+  let serialized;
+  try {
+    serialized = JSON.stringify({ id: document.id, data: document.data });
+  } catch {
+    throw fail("PREFLIGHT_DOCUMENT_NOT_SERIALIZABLE", collection, "A document could not be safely measured.");
+  }
+  if (typeof serialized !== "string") {
+    throw fail("PREFLIGHT_DOCUMENT_NOT_SERIALIZABLE", collection, "A document could not be safely measured.");
+  }
+  return Buffer.byteLength(serialized, "utf8");
+}
+
+/**
+ * Collects a bounded in-memory snapshot from an injected read-only page adapter.
+ *
+ * The adapter contract is deliberately narrow:
+ *   readPage({ collection, pageSize, cursor, readTime })
+ *     -> { documents: [{ id, data }], hasMore, nextCursor, readTime }
+ *
+ * The adapter MUST read every page at the exact supplied Firestore readTime,
+ * order by document name ascending, and use a stable document-name cursor.
+ * This module never creates a Firestore client and has no write API.
+ *
+ * Any page error, missing page, cursor loop, read-time mismatch, duplicate
+ * document ID, or configured bound breach rejects the entire collection pass.
+ * A partial snapshot is never returned as complete.
+ */
+export async function collectWalletBalancePreflightSnapshot({
+  readPage,
+  readTime,
+  pageSize = DEFAULT_PAGE_SIZE,
+  maxDocuments = DEFAULT_MAX_DOCUMENTS,
+  maxSerializedBytes = DEFAULT_MAX_SERIALIZED_BYTES,
+  maxPagesPerCollection = DEFAULT_MAX_PAGES_PER_COLLECTION,
+  now = () => new Date().toISOString(),
+} = {}) {
+  if (typeof readPage !== "function") {
+    throw fail("PREFLIGHT_CONFIGURATION_INVALID", null, "A read-only page adapter is required.");
+  }
+  if (typeof readTime !== "string" || !readTime.trim() || !Number.isFinite(Date.parse(readTime))) {
+    throw fail("PREFLIGHT_READ_TIME_REQUIRED", null, "A fixed Firestore read time is required.");
+  }
+  validatePositiveInteger(pageSize, "pageSize", MAX_PAGE_SIZE);
+  validatePositiveInteger(maxDocuments, "maxDocuments", Number.MAX_SAFE_INTEGER);
+  validatePositiveInteger(maxSerializedBytes, "maxSerializedBytes", Number.MAX_SAFE_INTEGER);
+  validatePositiveInteger(maxPagesPerCollection, "maxPagesPerCollection", Number.MAX_SAFE_INTEGER);
+  if (typeof now !== "function") {
+    throw fail("PREFLIGHT_CONFIGURATION_INVALID", null, "A clock function is required.");
+  }
+
+  const startedAt = now();
+  const collections = {};
+  let totalDocuments = 0;
+  let totalSerializedBytes = 0;
+  let totalPages = 0;
+
+  for (const collection of COLLECTIONS) {
+    const documents = [];
+    const documentIds = new Set();
+    const cursors = new Set();
+    let cursor = null;
+    let pageCount = 0;
+
+    while (true) {
+      pageCount += 1;
+      totalPages += 1;
+      if (pageCount > maxPagesPerCollection) {
+        throw fail("PREFLIGHT_PAGE_LIMIT_EXCEEDED", collection, "The collection exceeded its configured page limit.");
+      }
+
+      let page;
+      try {
+        page = await readPage({ collection, pageSize, cursor, readTime });
+      } catch {
+        throw fail("PREFLIGHT_READ_FAILED", collection, "A collection page could not be read at the requested snapshot time.");
+      }
+
+      if (!page || !Array.isArray(page.documents) || typeof page.hasMore !== "boolean"
+        || page.readTime !== readTime
+        || (page.hasMore && (typeof page.nextCursor !== "string" || !page.nextCursor))
+        || (!page.hasMore && page.nextCursor != null)) {
+        throw fail("PREFLIGHT_PAGE_INVALID", collection, "The page response did not prove a complete consistent read.");
+      }
+      if (page.documents.length > pageSize || (page.hasMore && page.documents.length === 0)) {
+        throw fail("PREFLIGHT_PAGE_INVALID", collection, "The page size or continuation state is inconsistent.");
+      }
+
+      for (const document of page.documents) {
+        if (!document || typeof document.id !== "string" || !document.id
+          || !document.data || typeof document.data !== "object" || Array.isArray(document.data)) {
+          throw fail("PREFLIGHT_DOCUMENT_INVALID", collection, "A document in the collection page is malformed.");
+        }
+        if (documentIds.has(document.id)) {
+          throw fail("PREFLIGHT_DUPLICATE_DOCUMENT", collection, "A document appeared more than once during pagination.");
+        }
+        documentIds.add(document.id);
+
+        const bytes = serializedSize(document, collection);
+        totalDocuments += 1;
+        totalSerializedBytes += bytes;
+        if (totalDocuments > maxDocuments) {
+          throw fail("PREFLIGHT_DOCUMENT_LIMIT_EXCEEDED", collection, "The snapshot exceeded its configured document limit.");
+        }
+        if (totalSerializedBytes > maxSerializedBytes) {
+          throw fail("PREFLIGHT_MEMORY_BUDGET_EXCEEDED", collection, "The snapshot exceeded its configured serialized-size budget.");
+        }
+        documents.push(document);
+      }
+
+      if (!page.hasMore) break;
+      if (cursors.has(page.nextCursor) || page.nextCursor === cursor) {
+        throw fail("PREFLIGHT_CURSOR_LOOP", collection, "Pagination returned a repeated continuation cursor.");
+      }
+      cursors.add(page.nextCursor);
+      cursor = page.nextCursor;
+    }
+
+    collections[collection] = Object.freeze({
+      complete: true,
+      documents: Object.freeze(documents),
+      documentCount: documents.length,
+      pageCount,
+    });
+  }
+
+  return Object.freeze({
+    complete: true,
+    readOnly: true,
+    snapshotTime: readTime,
+    startedAt,
+    completedAt: now(),
+    totals: Object.freeze({
+      collections: COLLECTIONS.length,
+      documents: totalDocuments,
+      serializedBytes: totalSerializedBytes,
+      pages: totalPages,
+    }),
+    collections: Object.freeze(collections),
+  });
+}
+
+export const WALLET_PREFLIGHT_COLLECTIONS = COLLECTIONS;
