@@ -48,7 +48,12 @@ export function createSecurityEventRecorder({
       droppedInActiveWindow = 0;
     }
     const ip = String(req.ip || req.socket?.remoteAddress || "unknown").slice(0, 128);
-    const dedupeKey = category + ":" + ip + ":" + window;
+    const method = String(req.method || "UNKNOWN").slice(0, 12);
+    const requestPath = String(req.path || "/");
+    const path = requestPath.startsWith("/paystack/transfer-approval/")
+      ? "/paystack/transfer-approval/[token]"
+      : requestPath.slice(0, 180);
+    const dedupeKey = JSON.stringify([category, ip, method, path, window]);
     if (recordedWindows.has(dedupeKey) || pendingWrites.has(dedupeKey)) return;
 
     if (recordedWindows.size >= maxEntries) {
@@ -70,17 +75,13 @@ export function createSecurityEventRecorder({
     const ipHash = typeof hashSecret === "string" && Buffer.byteLength(hashSecret, "utf8") >= 32
       ? createHmac("sha256", hashSecret).update(ip).digest("hex")
       : null;
-    const requestPath = String(req.path || "/");
-    const path = requestPath.startsWith("/paystack/transfer-approval/")
-      ? "/paystack/transfer-approval/[token]"
-      : requestPath.slice(0, 180);
     const userAgent = String(req.headers?.["user-agent"] || "").slice(0, 180);
     const event = {
       eventId: randomUUID(),
       category,
       severity: category === "server_error" ? "error" : "warning",
       statusCode,
-      method: String(req.method || "UNKNOWN").slice(0, 12),
+      method,
       path,
       actorUid: typeof req.firebaseUser?.uid === "string" ? req.firebaseUser.uid : null,
       ipHash,
