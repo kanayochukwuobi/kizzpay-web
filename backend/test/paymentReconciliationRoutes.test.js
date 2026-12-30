@@ -857,3 +857,35 @@ test("flags missing or malformed refund reconciliation metadata instead of marki
   });
 });
 
+test("flags completed webhook events with missing or unsupported outcomes for review", async () => {
+  const eventId = "0".repeat(64);
+  const paymentId = createHash("sha256").update(REFERENCE).digest("hex");
+  await withApi({
+    webhookEventDocuments: [{
+      id: eventId,
+      data: {
+        eventId,
+        eventType: "charge.success",
+        reference: REFERENCE,
+        status: "completed",
+        outcome: "settled",
+        attemptCount: 1,
+        nextAttemptAt: null,
+        receivedAt: "2026-12-23T00:00:00.000Z",
+        completedAt: "2026-12-23T00:00:01.000Z",
+      },
+    }],
+    paymentById: new Map([[paymentId, {
+      reference: REFERENCE,
+      ownerUid: "customer-owner-123456",
+    }]]),
+  }, async (baseUrl) => {
+    const body = await (await fetch(baseUrl + "/api/admin/payment-reconciliation/webhook-events/page")).json();
+    assert.equal(body.records[0].queueState, "invalid_event_state");
+    assert.equal(body.records[0].outcome, null);
+    assert.equal(body.records[0].parentIntegrity, "matching");
+    assert.equal(body.records[0].deliveryUniquenessStatus, "unique");
+    assert.equal(body.records[0].needsReview, true);
+  });
+});
+
