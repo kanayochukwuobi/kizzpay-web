@@ -1,7 +1,6 @@
 import { createHmac, randomUUID } from "node:crypto";
 
 const WINDOW_MS = 60_000;
-const MAX_WRITES_PER_WINDOW = 60;
 const SENSITIVE_FIELD = /password|token|secret|otp|email|phone|nin|bvn|identity|account|card|payment|pin|credential|authorization/i;
 const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
@@ -30,24 +29,15 @@ function resourceFromPath(path) {
 export function createAdminAuditRecorder({
   writeEvent,
   hashSecret = "",
-  maxEventsPerWindow = MAX_WRITES_PER_WINDOW,
   maxWriteAttempts = 3,
   retryDelay = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   clock = Date.now,
 }) {
   if (typeof writeEvent !== "function") throw new TypeError("An admin audit event writer is required.");
-  if (!Number.isInteger(maxEventsPerWindow) || maxEventsPerWindow < 1) {
-    throw new TypeError("The admin audit write limit is invalid.");
-  }
   if (!Number.isInteger(maxWriteAttempts) || maxWriteAttempts < 1 || maxWriteAttempts > 5
     || typeof retryDelay !== "function") {
     throw new TypeError("The admin audit persistence retry configuration is invalid.");
   }
-
-  let activeWindow = null;
-  let writesThisWindow = 0;
-  let droppedThisWindow = 0;
-  let droppedPreviousWindow = 0;
 
   return function recordAdminMutation(req, res, next) {
     if (!WRITE_METHODS.has(String(req.method || "").toUpperCase())
@@ -64,18 +54,6 @@ export function createAdminAuditRecorder({
       if (!actorUid) return;
 
       const now = clock();
-      const window = Math.floor(now / WINDOW_MS);
-      if (activeWindow !== window) {
-        activeWindow = window;
-        writesThisWindow = 0;
-        droppedPreviousWindow = droppedThisWindow;
-        droppedThisWindow = 0;
-      }
-      if (writesThisWindow >= maxEventsPerWindow) {
-        droppedThisWindow += 1;
-        return;
-      }
-      writesThisWindow += 1;
 
       const path = String(req.originalUrl || req.path || "/").split("?")[0].slice(0, 180);
       const resource = resourceFromPath(path);
@@ -109,7 +87,6 @@ export function createAdminAuditRecorder({
         userAgent: String(req.headers?.["user-agent"] || "").slice(0, 180),
         occurredAt: new Date(now).toISOString(),
         expiresAt: new Date(now + 90 * 24 * 60 * 60 * 1000),
-        droppedPreviousWindow,
       };
 
       const persistWithRetry = async () => {
