@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, CheckCircle2, Clock3, LockKeyhole, ShieldCheck, Wallet, Zap } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import { useKizzPayTheme } from "@/lib/useKizzPayTheme";
-import { getFundingAttemptDisposition, getFundingVerificationFailure, getFundingCheckoutDeadline, hasFundingCheckoutExpired, getFundingSuccessMessage } from "@/lib/fundingAttemptState.mjs";
+import { getFundingAttemptDisposition, getFundingVerificationFailure, getFundingCheckoutDeadline, hasFundingCheckoutExpired, getFundingSuccessMessage, getFundingRefundPendingMessage } from "@/lib/fundingAttemptState.mjs";
 
 function fundingIdempotencyStorageKey(uid: string) {
   return "kizzpay:funding-init:" + uid;
@@ -353,7 +353,7 @@ const { user, loading } = useAuth();
         setMayStartNewPayment(false);
         setPaymentHeading("Refund in progress");
         setStatus("warning");
-        setMessage("Paystack has recorded a refund request, but it has not been marked as processed yet. KizzPay will not credit this funding request while the refund is pending.");
+        setMessage(getFundingRefundPendingMessage(result.previouslyCredited));
       } else if (result.status === "refunded") {
         setCheckoutActive(false);
         setCheckoutClosed(true);

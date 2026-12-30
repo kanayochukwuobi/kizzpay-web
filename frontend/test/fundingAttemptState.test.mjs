@@ -55,6 +55,16 @@ test("a failed refund is explained without implying the original wallet credit w
   assert.match(message, /original payment remains credited/i);
 });
 
+test("pending refund messaging distinguishes an already-credited payment from an uncredited one", async () => {
+  const { getFundingRefundPendingMessage } = await import("../lib/fundingAttemptState.mjs");
+  const previouslyCredited = getFundingRefundPendingMessage(true);
+  assert.match(previouslyCredited, /original wallet credit remains unchanged/i);
+  assert.match(previouslyCredited, /will not add another wallet credit/i);
+
+  const notYetCredited = getFundingRefundPendingMessage(false);
+  assert.match(notYetCredited, /will not credit this funding request/i);
+});
+
 test("ordinary successful funding keeps the standard success message", async () => {
   const { getFundingSuccessMessage } = await import("../lib/fundingAttemptState.mjs");
   assert.equal(

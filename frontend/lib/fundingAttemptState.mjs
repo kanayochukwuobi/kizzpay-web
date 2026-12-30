@@ -38,3 +38,10 @@ export function getFundingSuccessMessage(refundStatus) {
   }
   return "KizzPay verified your payment and has credited your spending wallet.";
 }
+
+export function getFundingRefundPendingMessage(previouslyCredited) {
+  if (previouslyCredited === true) {
+    return "Paystack has recorded a refund request for this payment, but it has not been processed yet. The original wallet credit remains unchanged; KizzPay will not add another wallet credit while the refund is pending.";
+  }
+  return "Paystack has recorded a refund request, but it has not been marked as processed yet. KizzPay will not credit this funding request while the refund is pending.";
+}
