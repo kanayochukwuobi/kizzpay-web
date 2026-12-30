@@ -183,6 +183,7 @@ async function inspectWebhookParent(db, event) {
     if (!paymentSnapshot.exists) {
       return duplicateSnapshot.docs.length === 1 ? "misplaced_document" : "missing";
     }
+    if (duplicateSnapshot.docs.length !== 1) return "reference_query_mismatch";
     const payment = paymentSnapshot.data() || {};
     return payment.reference === reference
       && typeof payment.ownerUid === "string" && payment.ownerUid.trim()
