@@ -42,6 +42,7 @@ export async function collectFirestoreWalletBalancePreflightSnapshot({
   maxSerializedBytes,
   maxPagesPerCollection,
   maxTotalPages,
+  maxDurationMs,
   clock = () => new Date().toISOString(),
 } = {}) {
   if (!db || typeof db.collection !== "function" || typeof db.runTransaction !== "function") {
@@ -93,6 +94,7 @@ export async function collectFirestoreWalletBalancePreflightSnapshot({
       maxSerializedBytes,
       maxPagesPerCollection,
       maxTotalPages,
+      maxDurationMs,
       now: clock,
     });
   }, {
