@@ -513,7 +513,11 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           });
         }
 
-        const occurredAt = serverTimestamp();
+        const occurredAtMs = now();
+        if (!Number.isSafeInteger(occurredAtMs) || occurredAtMs < 0) {
+          throw new TypeError("The reversal review clock must return a valid millisecond timestamp.");
+        }
+        const occurredAt = new Date(occurredAtMs).toISOString();
         transaction.create(signalRef, {
           requestId,
           eventId,
