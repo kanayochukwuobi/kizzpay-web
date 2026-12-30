@@ -521,9 +521,13 @@ test("a later verified success recovers an earlier abandoned payment exactly onc
         status: providerStatus === "success" ? "successful" : providerStatus,
         providerStatus,
         reference,
+        transactionId: 123456,
         amountMinor: expectedAmountMinor,
         currency: expectedCurrency,
       };
+    },
+    async listRefundsForTransaction({ expectedCurrency }) {
+      return { status: "none", refundAmountMinor: 0, domain: "test", currency: expectedCurrency };
     },
   };
   const { service, payments, getLedgerPostCount } = makeHarness({ provider });
