@@ -318,6 +318,12 @@
       "collectionGroup": "securityEvents",
       "fieldPath": "expiresAt",
       "indexes": []
+    },
+    {
+      "collectionGroup": "adminAuditOutbox",
+      "fieldPath": "expiresAt",
+      "ttl": true,
+      "indexes": []
     }
   ]
 }
