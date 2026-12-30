@@ -1,5 +1,6 @@
 import express from "express";
 import { randomUUID } from "node:crypto";
+import { createAdminAuditOutboxEvent } from "./adminAuditOutbox.js";
 import { safePublicUrl } from "./safePublicUrl.js";
 
 const PLACEMENTS = new Set(["dashboard", "more_services", "airtime", "games", "gift_cards", "foreign_numbers", "cable_tv", "electricity", "fund_wallet", "both"]);
@@ -87,27 +88,22 @@ export function createPromotionAdminRouter({ getDb, requireFirebaseAuth, require
           response = { id: ref.id, deleted: true };
         }
 
-        const event = {
+        transaction.create(auditRef, createAdminAuditOutboxEvent({
           eventId: auditEventId,
-          category: "admin_audit",
           action: operation === "create" ? "promotion_created"
             : operation === "delete" ? "promotion_deleted"
               : operation === "active" ? "promotion_active_changed" : "promotion_updated",
-          outcome: "succeeded",
-          severity: "info",
           actorUid,
           resourceType: "promotions",
           resourceId: ref.id,
           changedFields: operation === "delete" ? []
             : operation === "active" ? ["active"]
-              : Object.keys(promotion).filter((field) => AUDIT_FIELDS.has(field)).sort(),
+              : Object.keys(promotion).filter((field) => AUDIT_FIELDS.has(field)),
           method: operation === "create" ? "POST"
             : operation === "delete" ? "DELETE"
               : operation === "active" ? "PATCH" : "PUT",
           occurredAt: timestamp,
-          expiresAt: new Date(Date.parse(timestamp) + 90 * 24 * 60 * 60 * 1000),
-        };
-        transaction.create(auditRef, event);
+        }));
         return response;
       });
 
