@@ -232,12 +232,13 @@ test("verifies the payment-to-funding-request parent link", async () => {
       data: {
         reference: REFERENCE, ownerUid, amountMinor: 25000, currency: "NGN",
         status: "credited", ledgerId, idempotencyRequestId: requestId,
-        initializationStatus: "ready",
+        initializationStatus: "ready", createdAt: "2026-12-23T00:00:00.000Z",
       },
     }],
     ledgerById: new Map([[ledgerId, makeLedger(ownerUid, 25000)]]),
     fundingRequests: new Map([[requestId, {
-      ownerUid, reference: REFERENCE, amountMinor: 25000, currency: "NGN", status: "ready",
+      ownerUid, reference: REFERENCE, amountMinor: 25000, currency: "NGN",
+      status: "ready", createdAt: "2026-12-23T00:00:00.000Z",
     }]]),
   }, async (base) => {
     const body = await (await fetch(base + "/api/admin/payment-reconciliation/page")).json();
