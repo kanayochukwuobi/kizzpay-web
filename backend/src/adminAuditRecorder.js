@@ -56,7 +56,9 @@ export function createAdminAuditRecorder({
     }
 
     res.once("finish", () => {
-      if (res.statusCode < 200 || res.statusCode >= 300) return;
+      const succeeded = res.statusCode >= 200 && res.statusCode < 300;
+      const failed = res.statusCode >= 400;
+      if (!succeeded && !failed) return;
       const actorUid = typeof req.firebaseUser?.uid === "string" ? req.firebaseUser.uid : "";
       // Admin mutations must be authenticated. Do not create unattributed audit rows.
       if (!actorUid) return;
@@ -92,8 +94,10 @@ export function createAdminAuditRecorder({
       const event = {
         eventId: randomUUID(),
         category: "admin_audit",
-        action: actionFor(String(req.method).toUpperCase()),
-        severity: "info",
+        action: succeeded ? actionFor(String(req.method).toUpperCase()) : "admin_resource_mutation_failed",
+        attemptedAction: actionFor(String(req.method).toUpperCase()),
+        outcome: succeeded ? "succeeded" : (res.statusCode >= 500 ? "error" : "rejected"),
+        severity: succeeded ? "info" : (res.statusCode >= 500 ? "error" : "warning"),
         statusCode: res.statusCode,
         method: String(req.method || "UNKNOWN").slice(0, 12),
         path,
