@@ -134,11 +134,12 @@ export function createFirestoreWalletReadStore({ db }) {
           throw error;
         }
         const data = snapshot.data();
-        const reservedMinor = data.reservedMinor === undefined ? 0 : data.reservedMinor;
+        const reservedMinor = data.reservedMinor;
         if (data.ownerUid !== normalizedOwner || data.walletType !== walletType
           || data.currency !== currency || !Number.isSafeInteger(data.balanceMinor)
-          || data.balanceMinor < 0 || !Number.isSafeInteger(reservedMinor)
-          || reservedMinor < 0 || reservedMinor > data.balanceMinor) {
+          || data.balanceMinor < 0 || !Object.hasOwn(data, "reservedMinor")
+          || !Number.isSafeInteger(reservedMinor) || reservedMinor < 0
+          || reservedMinor > data.balanceMinor) {
           const error = new Error("A wallet balance record is invalid.");
           error.code = "WALLET_BALANCE_SUMMARY_INVALID";
           throw error;
