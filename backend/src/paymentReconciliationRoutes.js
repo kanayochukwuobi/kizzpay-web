@@ -478,37 +478,47 @@ export function createPaymentReconciliationRouter({
       if (!Number.isSafeInteger(currentTime) || currentTime < 0) {
         throw new TypeError("The webhook event clock returned an invalid timestamp.");
       }
+      const webhookPageSize = Math.min(pageSize, 25);
       const page = await readCollectionPage("paystackWebhookEvents", {
         filters: [],
         orderBy: [
           { field: "receivedAt", direction: "desc" },
           { field: "__name__", direction: "desc" },
         ],
-        limit: pageSize,
+        limit: webhookPageSize,
         startAfter,
       });
       const db = getDb();
       const records = await Promise.all(page.documents.map(async ({ id, data = {} }) => {
         const queueState = classifyWebhookQueueState(id, data, currentTime);
         const parentIntegrity = await inspectWebhookParent(db, data);
-        const eventType = typeof data.eventType === "string" ? data.eventType : "unknown";
+        const allowedEventTypes = new Set([
+          "charge.success", "refund.pending", "refund.processing", "refund.needs-attention",
+          "refund.failed", "refund.processed", "transfer.success", "transfer.failed", "transfer.reversed",
+        ]);
+        const allowedOutcomes = new Set([
+          "credited", "ignored_missing_payment", "refund_status_recorded",
+          "withdrawal_successful", "withdrawal_failed", "withdrawal_reversed", "ignored_missing_withdrawal",
+        ]);
+        const eventType = allowedEventTypes.has(data.eventType) ? data.eventType : "unknown";
         const isMissingParentOutcome = ["ignored_missing_payment", "ignored_missing_withdrawal"].includes(data.outcome);
         const needsReview = queueState === "dead_letter" || queueState === "completed_missing_parent"
           || queueState === "invalid_event_record" || queueState === "invalid_event_state"
-          || parentIntegrity !== "matching" && queueState !== "invalid_event_record";
+          || (parentIntegrity !== "matching" && queueState !== "invalid_event_record");
 
         return {
           id: maskEventId(id),
           eventType,
           reference: maskReference(typeof data.reference === "string" ? data.reference : ""),
-          status: typeof data.status === "string" ? data.status : "unknown",
+          status: ["pending", "completed", "failed"].includes(data.status) ? data.status : "unknown",
           queueState,
-          outcome: typeof data.outcome === "string" ? data.outcome : null,
+          outcome: allowedOutcomes.has(data.outcome) ? data.outcome : null,
           parentIntegrity,
           parentKind: eventType.startsWith("transfer.") ? "withdrawal" : "payment",
           attemptCount: Number.isSafeInteger(data.attemptCount) && data.attemptCount >= 0
             ? data.attemptCount : null,
-          lastErrorCode: typeof data.lastErrorCode === "string" ? data.lastErrorCode.slice(0, 80) : null,
+          lastErrorCode: typeof data.lastErrorCode === "string" && /^[A-Z0-9_]{1,80}$/.test(data.lastErrorCode)
+            ? data.lastErrorCode : null,
           receivedAt: timestampIso(data.receivedAt),
           lastAttemptAt: timestampIso(data.lastAttemptAt),
           completedAt: timestampIso(data.completedAt),
@@ -523,7 +533,7 @@ export function createPaymentReconciliationRouter({
         records,
         hasMore: page.hasMore === true,
         nextCursor,
-        pageSize,
+        pageSize: webhookPageSize,
         readOnly: true,
       });
     } catch (error) {
