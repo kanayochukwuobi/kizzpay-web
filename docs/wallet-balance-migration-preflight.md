@@ -1,6 +1,6 @@
 # Wallet Balance Migration: Read-Only Preflight and Recovery Design
 
-Status: design specification only. This document does not authorize a balance migration, a repair, or a production write.
+Status: design specification plus a pure fixture-tested analyzer. There is no Firestore collector or CLI yet. This document does not authorize a balance migration, a repair, or a production write.
 
 Related source:
 - `backend/scripts/backfillWalletBalances.js`
@@ -208,12 +208,12 @@ The preflight must:
 
 It must not clear, delete, reset, or complete a marker, and must not retry the old backfill as a recovery technique.
 
-## 11. Minimum fixture-based test matrix for a future preflight analyzer
+## 11. Fixture-based test matrix for the pure preflight analyzer
 
-Before any future diagnostic implementation is considered complete, pure fixture-based tests should cover:
+The current pure analyzer fixture suite covers:
 
 1. An owner found only in each of `walletPayments`, `walletFundingRequests`, `withdrawalRequests`, `walletAccounts`, or `walletBalanceMigrations` is still discovered.
-2. Pagination continues beyond one page and an injected page-read failure produces `VERIFICATION_UNAVAILABLE`.
+2. An incomplete collection snapshot produces `VERIFICATION_UNAVAILABLE`. Pagination itself belongs to the future Firestore collector, not the pure analyzer.
 3. A malformed ledger journal, wrong deterministic ID, wrong top-level idempotency key, or fingerprint mismatch blocks the owner.
 4. A ledger-derived total that differs from `balanceMinor`, is negative, or exceeds safe integer bounds blocks the owner.
 5. A missing summary, wrong account identity, or unsupported wallet definition blocks the owner.
@@ -225,7 +225,7 @@ Before any future diagnostic implementation is considered complete, pure fixture
 11. A `running`, unsupported-version or inconsistent `complete_v1` marker is blocked without being altered.
 12. Cross-owner records, orphan documents, unknown statuses and incomplete reads fail closed.
 
-These tests should use fixture data and mocked read adapters only. They must not initialize a provider, create checkout sessions, post ledger entries, mutate wallet balances, or call any payment/withdrawal settlement path.
+These tests use static fixture data only. They do not initialize a provider, create checkout sessions, post ledger entries, mutate wallet balances, or call any payment/withdrawal settlement path.
 
 ## 12. Current conclusion
 
@@ -235,4 +235,31 @@ The current backfill script has four confirmed design gaps:
 - existing `reservedMinor` values are neither validated nor preserved in the final wallet summary writes; and
 - active withdrawal requests are not reconciled against the held reservation total before completion.
 
-Do not run `backend/scripts/backfillWalletBalances.js` against a live or production dataset. The next implementation step, if separately approved, is a new read-only preflight analyzer with fixture-only tests. The existing balance-writing script remains unchanged and outside this read-only work.
+Do not run `backend/scripts/backfillWalletBalances.js` against a live or production dataset. The pure analyzer now exists at `backend/src/wallet/walletBalancePreflight.js`, with fixture-only tests at `backend/test/walletBalancePreflight.test.js`. It accepts seven fully collected collection snapshots (`users`, `walletLedger`, `walletAccounts`, `walletPayments`, `walletFundingRequests`, `withdrawalRequests`, and `walletBalanceMigrations`) and returns masked per-owner findings. Its input must mark a collection `complete: true` only after pagination is exhausted. An incomplete or missing collection yields `VERIFICATION_UNAVAILABLE`.
+
+The analyzer deliberately has no Firestore import, query adapter, CLI entry point, environment loading, provider dependency, or write capability. It does not fetch a snapshot itself and currently holds the supplied arrays in memory. A separate read-only collector, bounded-memory strategy, and consistent-snapshot procedure are still required before any dataset can be assessed. The current fixture suite has not been run in this work session. The existing balance-writing script remains unchanged and outside this read-only work.
+
+
+## 13. Pure analyzer implementation boundary
+
+The analyzer is a deterministic function over already-read documents. Each of the seven required collections must be supplied as:
+
+```js
+{
+  complete: true,
+  documents: [{ id: "document-id", data: { /* document fields */ } }]
+}
+```
+
+The analyzer checks:
+- owner discovery across users, ledger, summaries, payments, funding requests, withdrawal requests, and migration markers;
+- ledger normalization, canonical stored shape, deterministic identity, fingerprint, posted timestamp, safe balance totals, and cross-owner consistency;
+- all four summary identities, gross balance equality, reservation field validity, and savings reservation restrictions;
+- payment/ledger and payment/funding-request links, including initialization timestamps and reverse reservation-parent checks;
+- refund-accounting ambiguity without changing the ledger-derived posted balance;
+- active withdrawal reservation totals and exact successful-withdrawal journals; and
+- migration-marker identity and state without clearing or changing it.
+
+The report sets `readOnly: true` and `migrationAuthorized: false` unconditionally. `READY_FOR_MANUAL_REVIEW` is a diagnostic outcome only. It is not a migration approval or a recommendation to run the existing backfill.
+
+The analyzer currently expects complete arrays in memory. It is not a Firestore scanner and must not be presented as a production preflight command. A future collector must use bounded pagination, fail closed on page/query errors, record the source snapshot interval, and define how concurrent writes are excluded or reconciled. Until that is independently designed and reviewed, no real customer dataset should be passed into the analyzer.
