@@ -914,7 +914,7 @@ test("claims a transfer OTP once and releases the claim without writing the OTP"
 });
 
 test("does not restore an OTP claim after a transfer has already settled", async () => {
-  const { store, beneficiary } = await setup();
+  const { store, beneficiary, documents } = await setup();
   const reserved = await store.reserve(reservation({ beneficiaryId: beneficiary.id }));
   await store.markPending({
     ownerUid: "customer-a",
