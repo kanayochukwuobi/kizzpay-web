@@ -11,7 +11,7 @@ import {
 
 function makeFakeFirestore({
   ownerUid = "customer-a", balanceMinor = 100000, reservedMinor = 0, includeReservedMinor = true,
-  userRecord = null,
+  userRecord = null, failAuditOutbox = false,
 } = {}) {
   const documents = new Map();
   const walletId = buildWalletBalanceDocumentId(ownerUid, "spend", "NGN");
@@ -135,6 +135,9 @@ function makeFakeFirestore({
           return snapshotFor(ref.path, documents.get(ref.path));
         },
         create(ref, value) {
+          if (failAuditOutbox && ref.path.startsWith("adminAuditOutbox/")) {
+            throw new Error("synthetic audit outbox failure");
+          }
           if (documents.has(ref.path) || creates.some((item) => item.path === ref.path)) {
             const error = new Error("Document already exists");
             error.code = 6;
@@ -726,8 +729,8 @@ test("admin withdrawal register paginates and includes customer profile snapshot
   assert.equal(new Set([...first.withdrawals, ...second.withdrawals].map((item) => item.id)).size, 3);
 });
 
-test("owner approval claim is atomic and records the approving operator", async () => {
-  const { store, beneficiary } = await setup();
+test("owner approval claim and completion create audit rows in their state transactions", async () => {
+  const { store, documents, beneficiary } = await setup();
   const reserved = await store.reserve(reservation({
     beneficiaryId: beneficiary.id,
     ownerApprovalRequired: true,
@@ -741,6 +744,19 @@ test("owner approval claim is atomic and records the approving operator", async 
   });
   assert.equal(claimed.ownerApprovalStatus, "approved");
   assert.equal(claimed.ownerApprovedBy, "configured-owner");
+  let events = [...documents.entries()]
+    .filter(([path]) => path.startsWith("adminAuditOutbox/"))
+    .map(([, event]) => event);
+  assert.equal(events.length, 1);
+  assert.equal(events[0].action, "withdrawal_owner_approval_started");
+  assert.equal(events[0].actorUid, "configured-owner");
+  assert.equal(events[0].resourceId, reserved.request.id);
+  assert.deepEqual(events[0].changedFields, [
+    "ownerApprovalProcessingAt", "ownerApprovalStatus", "ownerApprovedAt", "ownerApprovedBy",
+  ]);
+  assert.equal(JSON.stringify(events[0]).includes("Test Customer"), false);
+  assert.equal(JSON.stringify(events[0]).includes("08012345678"), false);
+
   await assert.rejects(
     store.claimOwnerApproval({ requestId: reserved.request.id, operatorUid: "configured-owner" }),
     { code: "WITHDRAWAL_OWNER_APPROVAL_IN_PROGRESS" },
@@ -753,8 +769,64 @@ test("owner approval claim is atomic and records the approving operator", async 
   assert.equal(final.ownerApprovalStatus, "approved");
   assert.equal(final.ownerApprovalProcessingAt, null);
   assert.equal(final.ownerApprovedBy, "configured-owner");
+
+  events = [...documents.entries()]
+    .filter(([path]) => path.startsWith("adminAuditOutbox/"))
+    .map(([, event]) => event);
+  assert.equal(events.length, 2);
+  assert.ok(events.some(event => event.action === "withdrawal_owner_approval_completed"));
 });
 
+
+
+
+test("owner approval release is audited in the same transaction as the release transition", async () => {
+  const { store, documents, beneficiary } = await setup();
+  const reserved = await store.reserve(reservation({
+    beneficiaryId: beneficiary.id,
+    ownerApprovalRequired: true,
+    riskTier: "high",
+  }));
+  await store.claimOwnerApproval({
+    requestId: reserved.request.id,
+    operatorUid: "configured-owner",
+  });
+  const released = await store.releaseOwnerApproval({
+    requestId: reserved.request.id,
+    operatorUid: "configured-owner",
+  });
+  assert.equal(released.released, true);
+  const final = await store.getRequestForAdmin(reserved.request.id);
+  assert.equal(final.ownerApprovalStatus, "pending_owner");
+  const events = [...documents.entries()]
+    .filter(([path]) => path.startsWith("adminAuditOutbox/"))
+    .map(([, event]) => event);
+  assert.deepEqual(events.map(event => event.action).sort(), [
+    "withdrawal_owner_approval_released",
+    "withdrawal_owner_approval_started",
+  ]);
+});
+
+test("owner approval state does not change if its audit outbox record cannot be created", async () => {
+  const { store, documents, beneficiary } = await setup({ failAuditOutbox: true });
+  const reserved = await store.reserve(reservation({
+    beneficiaryId: beneficiary.id,
+    ownerApprovalRequired: true,
+    riskTier: "high",
+  }));
+  await assert.rejects(
+    store.claimOwnerApproval({
+      requestId: reserved.request.id,
+      operatorUid: "configured-owner",
+    }),
+    /synthetic audit outbox failure/,
+  );
+  const final = await store.getRequestForAdmin(reserved.request.id);
+  assert.equal(final.ownerApprovalStatus, "pending_owner");
+  assert.equal(final.ownerApprovedBy, null);
+  assert.equal(final.ownerApprovalProcessingAt, null);
+  assert.equal([...documents.keys()].filter(path => path.startsWith("adminAuditOutbox/")).length, 0);
+});
 
 test("a stale owner approval claim can recover without losing its request reference", async () => {
   const { store, beneficiary, documents } = await setup();
