@@ -208,22 +208,29 @@ The preflight must:
 
 It must not clear, delete, reset, or complete a marker, and must not retry the old backfill as a recovery technique.
 
-## 11. Fixture-based test matrix for the pure preflight analyzer
+## 11. Fixture-based test coverage
 
-The current pure analyzer fixture suite covers:
+The fixture suite in `backend/test/walletBalancePreflight.test.js` currently contains 17 tests covering:
 
-1. An owner found only in each of `walletPayments`, `walletFundingRequests`, `withdrawalRequests`, `walletAccounts`, or `walletBalanceMigrations` is still discovered.
-2. An incomplete collection snapshot produces `VERIFICATION_UNAVAILABLE`. Pagination itself belongs to the future Firestore collector, not the pure analyzer.
-3. A malformed ledger journal, wrong deterministic ID, wrong top-level idempotency key, or fingerprint mismatch blocks the owner.
-4. A ledger-derived total that differs from `balanceMinor`, is negative, or exceeds safe integer bounds blocks the owner.
-5. A missing summary, wrong account identity, or unsupported wallet definition blocks the owner.
-6. A credited payment with an absent/mismatched ledger, or a broken funding-request parent/back-pointer, blocks the owner.
-7. A legacy payment with no reservation pointer is classified for manual review.
-8. Refund status does not change the ledger-calculated posted balance; unresolved refund accounting is flagged.
-9. Active `reserved` and `pending` withdrawals are summed exactly and compared with `reservedMinor`.
-10. Successful withdrawals require their exact ledger journal; failed/reversed requests with a debit journal are flagged.
-11. A `running`, unsupported-version or inconsistent `complete_v1` marker is blocked without being altered.
-12. Cross-owner records, orphan documents, unknown statuses and incomplete reads fail closed.
+1. A consistent snapshot is reported as `READY_FOR_MANUAL_REVIEW`, with a masked owner key and `migrationAuthorized: false`.
+2. Owner discovery includes users and owners found only in ledger, payment, funding-request, withdrawal-request, wallet-summary, and migration-marker collections.
+3. A collection that is missing or not marked complete produces `VERIFICATION_UNAVAILABLE`.
+4. Invalid ledger document identity and fingerprint are rejected.
+5. A ledger whose nested transaction belongs to a different owner is rejected.
+6. A gross wallet-summary balance mismatch is rejected.
+7. A missing wallet summary is rejected rather than treated as a zero balance.
+8. A credited payment without its matching ledger journal is rejected.
+9. A legacy payment without a funding-request pointer is sent to manual review.
+10. Refund status does not alter the ledger-derived posted balance and does require manual accounting review.
+11. Funding-request owner/reference/amount/currency and initialization timestamp mismatches are rejected.
+12. Multiple active `reserved` and `pending` withdrawals are summed against `reservedMinor`.
+13. An active-withdrawal reservation mismatch is rejected.
+14. A successful withdrawal must match its exact deterministic ledger journal and fingerprint.
+15. Duplicate withdrawal references are rejected.
+16. A `running` migration marker is blocked and remains unchanged.
+17. Orphan documents are reported without exposing their raw document IDs.
+
+The suite is automatically included by `backend/scripts/runUnitTests.js`, which discovers `*.test.js` files. It has not been executed in this work session. Negative-balance/overflow, unsupported marker versions, unknown status values, and failed/reversed-withdrawal journal cases remain additional fixture coverage to add. Pagination and Firestore read failures belong to the future collector and are not exercised by this pure analyzer suite.
 
 These tests use static fixture data only. They do not initialize a provider, create checkout sessions, post ledger entries, mutate wallet balances, or call any payment/withdrawal settlement path.
 
