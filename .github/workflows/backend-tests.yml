@@ -64,11 +64,12 @@ jobs:
       - name: Check catalogue migration script syntax
         run: node --check backend/scripts/normalizeCatalogueFields.js
 
-      - name: Check catalogue route, server syntax and Firestore retention config
+      - name: Check catalogue route, server syntax, Firestore indexes and retention config
         run: |
           node --check backend/src/server.js
           node --check backend/src/dataPlanPaginationRoutes.js
           node --check backend/src/withdrawalReversalCaseRoutes.js
+          node -e "const fs = require('node:fs'); for (const file of ['firebase.json', 'firestore.indexes.json']) JSON.parse(fs.readFileSync(file, 'utf8'));"
           node backend/scripts/validateFirestoreRetentionConfig.js
 
       - name: Run backend tests
