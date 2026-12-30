@@ -50,6 +50,7 @@ async function withApi(run, {
       if (!authorized) return res.status(403).json({ error: "Super administrator required." });
       next();
     },
+    recordAccessAttempt(_req, _res, next) { next(); },
     cursorSecret: cursorSecretValue,
   }));
   const server = createServer(app);
