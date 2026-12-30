@@ -5,6 +5,10 @@ import { createDataPlanCursorCodec } from "./dataPlanCursor.js";
 
 const PAGE_SIZE = 50;
 const CURSOR_SCOPE = { networkId: "wallet_payments", category: "payment_reconciliation" };
+const FUNDING_REQUEST_CURSOR_SCOPE = {
+  networkId: "wallet_funding_requests",
+  category: "payment_reconciliation",
+};
 
 function maskReference(reference) {
   return typeof reference === "string" && reference.length > 18
@@ -256,6 +260,102 @@ export function createPaymentReconciliationRouter({
     } catch (error) {
       console.error("Payment reconciliation page read failed:", error?.code || "read_failed");
       return res.status(503).json({ error: "Payment reconciliation data is temporarily unavailable." });
+    }
+  });
+
+
+  router.get("/admin/payment-reconciliation/funding-requests/page", requireFirebaseAuth, requireSuperAdmin, async (req, res) => {
+    if (!codec) return res.status(503).json({ error: "Funding-request reconciliation pagination is not configured." });
+    const token = req.query.cursor === undefined ? "" : String(req.query.cursor);
+    let startAfter = [];
+    if (token) {
+      const decoded = codec.decode(token, FUNDING_REQUEST_CURSOR_SCOPE);
+      if (!decoded.ok) return res.status(400).json({ error: "The funding-request cursor is invalid or expired. Reload the page." });
+      startAfter = decoded.values;
+    }
+
+    try {
+      const page = await readCollectionPage("walletFundingRequests", {
+        filters: [],
+        orderBy: [
+          { field: "createdAt", direction: "desc" },
+          { field: "__name__", direction: "desc" },
+        ],
+        limit: pageSize,
+        startAfter,
+      });
+      const db = getDb();
+      const records = await Promise.all(page.documents.map(async ({ id, data = {} }) => {
+        const reference = typeof data.reference === "string" ? data.reference : "";
+        const ownerUid = typeof data.ownerUid === "string" ? data.ownerUid : "";
+        const amountMinor = Number.isSafeInteger(data.amountMinor) && data.amountMinor > 0
+          ? data.amountMinor : null;
+        const currency = data.currency === "NGN" ? "NGN" : "unknown";
+        let integrity = "invalid_request_record";
+        let duplicateReferenceStatus = "not_checked";
+
+        if (/^kizzpay_[a-f0-9]{32}$/.test(reference)
+          && ownerUid.trim() && amountMinor !== null && currency === "NGN") {
+          const paymentId = createHash("sha256").update(reference).digest("hex");
+          try {
+            const paymentSnapshot = await db.collection("walletPayments").doc(paymentId).get();
+            if (!paymentSnapshot.exists) {
+              integrity = "orphaned_request";
+            } else {
+              const payment = paymentSnapshot.data() || {};
+              if (payment.ownerUid !== ownerUid || payment.reference !== reference
+                || payment.amountMinor !== amountMinor || payment.currency !== currency
+                || payment.idempotencyRequestId !== id) {
+                integrity = "payment_request_mismatch";
+              } else if (payment.initializationStatus
+                && payment.initializationStatus !== data.status) {
+                integrity = "initialization_status_mismatch";
+              } else if (!["initializing", "ready", "uncertain"].includes(data.status)) {
+                integrity = "invalid_request_status";
+              } else {
+                integrity = "matching";
+              }
+            }
+          } catch {
+            integrity = "verification_unavailable";
+          }
+
+          try {
+            const duplicateSnapshot = await db.collection("walletFundingRequests")
+              .where("reference", "==", reference)
+              .limit(2)
+              .get();
+            duplicateReferenceStatus = duplicateSnapshot.docs.length > 1 ? "duplicate"
+              : duplicateSnapshot.docs.length === 1 ? "unique" : "not_found";
+          } catch {
+            duplicateReferenceStatus = "verification_unavailable";
+          }
+        }
+
+        return {
+          id,
+          reference: maskReference(reference),
+          ownerUid: maskOwnerUid(ownerUid),
+          amountMinor,
+          currency,
+          requestStatus: typeof data.status === "string" ? data.status : "unknown",
+          integrity,
+          duplicateReferenceStatus,
+          createdAt: typeof data.createdAt === "string" ? data.createdAt : null,
+        };
+      }));
+      const nextCursor = page.hasMore && page.nextCursor
+        ? codec.encode({ ...FUNDING_REQUEST_CURSOR_SCOPE, values: page.nextCursor }) : null;
+      return res.set("Cache-Control", "no-store").json({
+        records,
+        hasMore: page.hasMore === true,
+        nextCursor,
+        pageSize,
+        readOnly: true,
+      });
+    } catch (error) {
+      console.error("Funding-request reconciliation page read failed:", error?.code || "read_failed");
+      return res.status(503).json({ error: "Funding-request reconciliation data is temporarily unavailable." });
     }
   });
 
