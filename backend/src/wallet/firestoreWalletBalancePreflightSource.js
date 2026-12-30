@@ -66,7 +66,7 @@ export async function collectFirestoreWalletBalancePreflightSnapshot({
         .orderBy(FieldPath.documentId(), "asc")
         .limit(requestedPageSize + 1);
       if (cursor !== null) {
-        query = query.startAfter(collectionRef.doc(cursor));
+        query = query.startAfter(cursor);
       }
 
       const snapshot = await transaction.get(query);
