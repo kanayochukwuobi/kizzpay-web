@@ -48,15 +48,6 @@ test("audit outbox page is super-admin protected, bounded and returns only valid
           occurredAt: "2026-12-30T10:00:00.000Z",
           expiresAt: new Date("2027-03-30T10:00:00.000Z"),
         } },
-        { id: "c25c4b19-4a70-4b1f-9729-7cd349a6b2d4", data: {
-          eventId: "c25c4b19-4a70-4b1f-9729-7cd349a6b2d4",
-          category: "admin_audit", action: "promotion_updated",
-          outcome: "succeeded", severity: "warning", actorUid: "admin-2",
-          resourceType: "promotions", resourceId: "promotion-2",
-          changedFields: ["title", "active"], method: "PUT",
-          occurredAt: "2026-12-30T09:00:00.000Z",
-          expiresAt: new Date("2027-03-30T09:00:00.000Z"),
-        } },
       ],
       hasMore: true, nextCursor: ["2026-12-30T10:00:00.000Z", "event-1"],
     };
