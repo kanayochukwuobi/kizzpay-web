@@ -193,6 +193,22 @@ async function inspectWebhookParent(db, event) {
   }
 }
 
+async function webhookDeliveryUniquenessStatus(db, event) {
+  if (!event || typeof event.eventType !== "string"
+    || typeof event.reference !== "string") return "invalid_event";
+  try {
+    const snapshot = await db.collection("paystackWebhookEvents")
+      .where("eventType", "==", event.eventType)
+      .where("reference", "==", event.reference)
+      .limit(2)
+      .get();
+    if (snapshot.docs.length > 1) return "multiple_deliveries";
+    return snapshot.docs.length === 1 ? "unique" : "not_found";
+  } catch {
+    return "verification_unavailable";
+  }
+}
+
 function classifyPayment(payment, ledger, expectedLedgerId) {
   const hasLedger = Boolean(ledger);
   const ledgerMatches = hasLedger && isMatchingFundingLedger(payment, ledger);
@@ -492,7 +508,10 @@ export function createPaymentReconciliationRouter({
       const db = getDb();
       const records = await Promise.all(page.documents.map(async ({ id, data = {} }) => {
         const queueState = classifyWebhookQueueState(id, data, currentTime);
-        const parentIntegrity = await inspectWebhookParent(db, data);
+        const [parentIntegrity, deliveryUniquenessStatus] = await Promise.all([
+          inspectWebhookParent(db, data),
+          webhookDeliveryUniquenessStatus(db, data),
+        ]);
         const allowedEventTypes = new Set([
           "charge.success", "refund.pending", "refund.processing", "refund.needs-attention",
           "refund.failed", "refund.processed", "transfer.success", "transfer.failed", "transfer.reversed",
@@ -505,7 +524,8 @@ export function createPaymentReconciliationRouter({
         const isMissingParentOutcome = ["ignored_missing_payment", "ignored_missing_withdrawal"].includes(data.outcome);
         const needsReview = queueState === "dead_letter" || queueState === "completed_missing_parent"
           || queueState === "invalid_event_record" || queueState === "invalid_event_state"
-          || (parentIntegrity !== "matching" && queueState !== "invalid_event_record");
+          || (parentIntegrity !== "matching" && queueState !== "invalid_event_record")
+          || deliveryUniquenessStatus !== "unique";
 
         return {
           id: maskEventId(id),
@@ -515,6 +535,7 @@ export function createPaymentReconciliationRouter({
           queueState,
           outcome: allowedOutcomes.has(data.outcome) ? data.outcome : null,
           parentIntegrity,
+          deliveryUniquenessStatus,
           parentKind: eventType.startsWith("transfer.") ? "withdrawal" : "payment",
           attemptCount: Number.isSafeInteger(data.attemptCount) && data.attemptCount >= 0
             ? data.attemptCount : null,
