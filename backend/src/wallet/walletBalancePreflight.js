@@ -503,6 +503,8 @@ export function analyzeWalletBalancePreflight(input) {
       } else if (marker.data.status === "running") {
         addIssue(issues, "MIGRATION_MARKER_STUCK_OR_IN_PROGRESS", "BLOCKED", "walletBalanceMigrations");
       } else if (marker.data.status === "complete" && marker.data.version === 1) {
+        // ledgerRecords is the count observed when migration completed; new ledger
+        // posts append after migration, so it must not be compared to today's count.
         if (!validMinor(marker.data.ledgerRecords, true)
           || !timestampIsValid(marker.data.completedAt)
           || !timestampIsValid(marker.data.updatedAt)
