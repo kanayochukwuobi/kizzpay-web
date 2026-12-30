@@ -97,8 +97,8 @@ function parseArguments(args) {
   return options;
 }
 
-function buildSyntheticCollections() {
-  const nowIso = new Date().toISOString();
+function buildSyntheticCollections(snapshotTime) {
+  const nowIso = snapshotTime;
   const hash = (value) => createHash("sha256").update(value).digest("hex");
   const walletAccounts = WALLET_DEFINITIONS.map(([walletType, currency]) => ({
     id: buildWalletBalanceDocumentId(OWNER, walletType, currency),
@@ -148,7 +148,7 @@ async function runFixtureSelfTest(options) {
     pitrEnabled: options.pitr,
     earliestVersionTime: options.earliestVersionTime,
   });
-  const rows = buildSyntheticCollections();
+  const rows = buildSyntheticCollections(validatedTime.canonicalReadTime);
 
   const snapshot = await collectWalletBalancePreflightSnapshot({
     readTime: validatedTime.canonicalReadTime,
