@@ -290,7 +290,7 @@ The data-plan mutation transaction now creates an adminAuditOutbox document in t
 
 The outbox event ID is generated once before entering the Firestore transaction callback, so Firestore callback retries reuse the same document identity. If the transaction cannot create the outbox row, the plan and category writes do not commit. The legacy post-response recorder skips successful data-plan mutations after the transaction reports success, avoiding a second success event for the same operation. Rejected/failed requests remain visible to the existing recorder.
 
-Browser access to adminAuditOutbox is explicitly denied in Firestore rules. The repository now includes a dedicated super-admin reader; the general security-event viewer does not aggregate these outbox rows. The repository also declares a candidate TTL field policy, but no Firestore policy has been deployed or verified. The repository also denies browser reads and writes to both `adminAuditOutbox` and `securityEvents`.
+Browser access to `adminAuditOutbox` is explicitly denied in Firestore rules. A dedicated super-admin reader now exposes validated events; the general security-event viewer does not aggregate these outbox rows. The repository declares a candidate TTL field policy, but no Firestore policy has been deployed or verified.
 
 Synthetic regression cases have been authored for data-plan, airtime-network, service-product, platform-settings, promotion, service-catalogue, game/game-pack and owner-approval audit integration. The original data-plan tests and later route-family tests are documented in the sections below. No production Firestore data or deployed rules were accessed or changed.
 
