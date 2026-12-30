@@ -631,7 +631,7 @@ test("interrupted OTP resend stays locked when same-reference verification is un
   assert.equal(calls.some((call) => call.method === "completeOtpResendAttempt"), false);
 });
 
-test("a stale OTP resend is verified against the same reference before recovery and a new attempt", async () => {
+test("a stale OTP resend is recovered separately from a new provider command", async () => {
   const { service, calls, request } = makeHarness({
     initiatedStatus: "otp", verificationStatus: "otp",
   });
@@ -641,17 +641,26 @@ test("a stale OTP resend is verified against the same reference before recovery 
   request.otpResendAttemptId = "22222222-2222-4222-8222-222222222222";
   request.otpResendAttemptStartedAt = new Date(Date.now() - 121_000);
   request.otpResendAttemptOperatorUid = "previous-super-admin";
-  const result = await service.resendPaystackTransferOtp({
+
+  const recovered = await service.resendPaystackTransferOtp({
     requestId, operatorUid: "configured-super-admin",
   });
   const verifyIndex = calls.findIndex((call) => call.method === "verifyTransfer");
   const recoverIndex = calls.findIndex((call) => call.method === "recoverOtpResendAttempt");
-  const beginIndex = calls.findIndex((call) => call.method === "beginOtpResendAttempt");
-  const providerIndex = calls.findIndex((call) => call.method === "resendTransferOtp");
-  assert.equal(result.status, "pending");
+  assert.equal(recovered.status, "pending");
+  assert.match(recovered.message, /requesting another OTP separately/i);
   assert.ok(verifyIndex >= 0 && verifyIndex < recoverIndex);
-  assert.ok(recoverIndex < beginIndex);
-  assert.ok(beginIndex < providerIndex);
+  assert.equal(calls.some((call) => call.method === "beginOtpResendAttempt"), false);
+  assert.equal(calls.some((call) => call.method === "resendTransferOtp"), false);
+  assert.equal(request.otpResendAttemptId, null);
+
+  // A second explicit command can start a fresh attempt after recovery.
+  const resent = await service.resendPaystackTransferOtp({
+    requestId, operatorUid: "configured-super-admin",
+  });
+  assert.equal(resent.status, "pending");
+  assert.equal(calls.filter((call) => call.method === "beginOtpResendAttempt").length, 1);
+  assert.equal(calls.filter((call) => call.method === "resendTransferOtp").length, 1);
 });
 
 test("a different or missing approval request cannot be finalized", async () => {

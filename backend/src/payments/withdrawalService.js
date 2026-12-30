@@ -708,7 +708,12 @@ export function createWithdrawalService({
       if (request.otpResendAttemptId) {
         const reconciled = await reconcileStaleOtpResend(requestId, request);
         if (reconciled.checked.status !== "pending") return reconciled.checked;
-        request = reconciled.request;
+        // Recovery is a separate operation. Do not turn one admin click into
+        // both a stale-lease recovery and a second provider resend.
+        return Object.freeze({
+          ...reconciled.checked,
+          message: "The previous OTP resend was reconciled. Review the transfer status before requesting another OTP separately.",
+        });
       }
       if (!request || request.status !== "pending" || request.providerStatus !== "otp"
         || typeof request.providerTransferCode !== "string") {
