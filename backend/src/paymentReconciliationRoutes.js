@@ -14,6 +14,10 @@ const WEBHOOK_EVENT_CURSOR_SCOPE = {
   category: "payment_reconciliation",
 };
 
+const REFUND_STATUSES = new Set([
+  "pending", "processing", "needs_attention", "failed", "processed", "partially_refunded",
+]);
+
 function maskReference(reference) {
   return typeof reference === "string" && reference.length > 18
     ? `${reference.slice(0, 15)}…${reference.slice(-4)}`
@@ -218,6 +222,21 @@ function classifyPayment(payment, ledger, expectedLedgerId) {
   if (linkStatus === "mismatch") return "payment_ledger_link_mismatch";
   if (linkStatus === "orphaned") return "payment_ledger_orphaned";
   if (linkStatus === "missing" && hasLedger) return "payment_ledger_link_missing";
+  if (payment.refundStatus !== null && !REFUND_STATUSES.has(payment.refundStatus)) {
+    return "refund_state_invalid";
+  }
+  if (payment.refundStatus !== null
+    && (payment.refundAmountMinor === null
+      || (payment.refundStatus !== "failed" && payment.refundAmountMinor === 0))) {
+    return "refund_amount_invalid";
+  }
+  if (payment.refundAmountMinor !== null && payment.refundAmountMinor > payment.amountMinor) {
+    return "refund_amount_exceeds_payment";
+  }
+  if (["processed", "partially_refunded"].includes(payment.refundStatus)
+    && payment.status === "credited" && payment.refundSettlementRequired !== true) {
+    return "refund_wallet_reconciliation_flag_missing";
+  }
   if (payment.refundSettlementRequired === true) return "refund_wallet_reconciliation_required";
   if (payment.refundStatus === "needs_attention") return "refund_needs_attention";
   if (["pending", "processing"].includes(payment.refundStatus)) return "refund_pending";
