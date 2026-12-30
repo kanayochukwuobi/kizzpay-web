@@ -10,7 +10,8 @@
     "test:firestore-emulator": "node --test test/firestore-emulator.integration.test.js",
     "wallet:backfill-balances": "node scripts/backfillWalletBalances.js",
     "catalogue:normalize": "node scripts/normalizeCatalogueFields.js",
-    "catalogue:categories": "node scripts/migrateDataPlanCategories.js"
+    "catalogue:categories": "node scripts/migrateDataPlanCategories.js",
+    "wallet:preflight:fixture": "node scripts/walletBalancePreflight.js"
   },
   "dependencies": {
     "cors": "^2.8.5",
