@@ -329,6 +329,9 @@ export function createServiceCatalogueAdminRouter({ getDb, requireFirebaseAuth, 
             if (!serviceSnapshot.exists) {
               throw httpError(409, "A starter service name claim points to a missing service.");
             }
+            if (normalizedName(String(serviceSnapshot.data()?.name || "")) !== normalizedName(service.name)) {
+              throw httpError(409, "A starter service name claim does not match its catalogue record.");
+            }
             plans.push({ service, claimRef, serviceRef, exists: true });
           } else {
             const matches = await transaction.get(matchingNameQuery(db, service.name));
