@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 
 const WINDOW_MS = 60_000;
 const MAX_WRITES_PER_WINDOW = 60;
@@ -31,11 +31,17 @@ export function createAdminAuditRecorder({
   writeEvent,
   hashSecret = "",
   maxEventsPerWindow = MAX_WRITES_PER_WINDOW,
+  maxWriteAttempts = 3,
+  retryDelay = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   clock = Date.now,
 }) {
   if (typeof writeEvent !== "function") throw new TypeError("An admin audit event writer is required.");
   if (!Number.isInteger(maxEventsPerWindow) || maxEventsPerWindow < 1) {
     throw new TypeError("The admin audit write limit is invalid.");
+  }
+  if (!Number.isInteger(maxWriteAttempts) || maxWriteAttempts < 1 || maxWriteAttempts > 5
+    || typeof retryDelay !== "function") {
+    throw new TypeError("The admin audit persistence retry configuration is invalid.");
   }
 
   let activeWindow = null;
@@ -84,6 +90,7 @@ export function createAdminAuditRecorder({
         .sort();
 
       const event = {
+        eventId: randomUUID(),
         category: "admin_audit",
         action: actionFor(String(req.method).toUpperCase()),
         severity: "info",
@@ -101,8 +108,23 @@ export function createAdminAuditRecorder({
         droppedPreviousWindow,
       };
 
-      Promise.resolve(writeEvent(event)).catch((error) => {
-        console.error("Admin audit event could not be persisted:", error?.code || "write_failed");
+      const persistWithRetry = async () => {
+        let lastError;
+        for (let attempt = 1; attempt <= maxWriteAttempts; attempt += 1) {
+          try {
+            await writeEvent(event);
+            return;
+          } catch (error) {
+            lastError = error;
+            if (attempt < maxWriteAttempts) {
+              await retryDelay(Math.min(1_000, 100 * (2 ** (attempt - 1))));
+            }
+          }
+        }
+        throw lastError;
+      };
+      void persistWithRetry().catch((error) => {
+        console.error("Admin audit event could not be persisted after retries:", error?.code || "write_failed");
       });
     });
     return next();
