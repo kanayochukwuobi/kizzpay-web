@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
 import { createServer } from "node:http";
+import { Timestamp } from "firebase-admin/firestore";
 import { createWithdrawalReversalCaseRouter } from "../src/withdrawalReversalCaseRoutes.js";
 
 const cursorSecret = "synthetic-cursor-secret-with-at-least-32-bytes";
@@ -124,6 +125,61 @@ test("reversal review queue hides malformed records and rejects invalid cursors"
       }],
       hasMore: false,
       nextCursor: null,
+    }),
+  });
+});
+
+
+test("reversal review cursor safely paginates real Firestore Timestamp values", async () => {
+  const timestamp = Timestamp.fromDate(new Date("2026-12-30T10:00:00.000Z"));
+  const readOptions = [];
+  await withApi(async (base) => {
+    const first = await fetch(base + "/api/admin/withdrawal-reversal-cases/page");
+    assert.equal(first.status, 200);
+    const firstBody = await first.json();
+    assert.equal(firstBody.hasMore, true);
+    assert.equal(typeof firstBody.nextCursor, "string");
+
+    const second = await fetch(
+      base + "/api/admin/withdrawal-reversal-cases/page?cursor=" + encodeURIComponent(firstBody.nextCursor),
+    );
+    assert.equal(second.status, 200);
+    const secondBody = await second.json();
+    assert.equal(secondBody.hasMore, false);
+
+    assert.equal(readOptions.length, 2);
+    assert.ok(readOptions[1].startAfter[0] instanceof Date);
+    assert.equal(readOptions[1].startAfter[0].toISOString(), "2026-12-30T10:00:00.000Z");
+    assert.equal(readOptions[1].startAfter[1], requestId);
+  }, {
+    readPage: async (_collectionName, options) => {
+      readOptions.push(options);
+      return readOptions.length === 1
+        ? {
+          documents: [{ id: requestId, data: {
+            ...safeCase,
+            createdAt: timestamp,
+            firstSignalAt: timestamp,
+            lastSignalAt: timestamp,
+            updatedAt: timestamp,
+          } }],
+          hasMore: true,
+          nextCursor: [timestamp, requestId],
+        }
+        : { documents: [], hasMore: false, nextCursor: null };
+  });
+});
+
+test("reversal review rejects malformed Firestore timestamp cursor values", async () => {
+  await withApi(async (base) => {
+    const response = await fetch(base + "/api/admin/withdrawal-reversal-cases/page");
+    assert.equal(response.status, 503);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+  }, {
+    readPage: async () => ({
+      documents: [],
+      hasMore: true,
+      nextCursor: [{ toDate() { throw new Error("malformed timestamp"); } }, requestId],
     }),
   });
 });

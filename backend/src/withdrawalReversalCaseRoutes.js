@@ -6,19 +6,23 @@ const CURSOR_SCOPE = { networkId: "withdrawal_reversal_cases", category: "withdr
 const REQUEST_ID = /^[a-f0-9]{64}$/;
 
 function isoTimestamp(value) {
-  if (value instanceof Date && Number.isFinite(value.getTime())) return value.toISOString();
-  if (typeof value?.toDate === "function") {
-    const date = value.toDate();
+  try {
+    let date;
+    if (value instanceof Date) {
+      date = value;
+    } else if (typeof value?.toDate === "function") {
+      date = value.toDate();
+    } else if (typeof value?.toMillis === "function") {
+      date = new Date(value.toMillis());
+    } else if (typeof value === "string") {
+      date = new Date(value);
+    } else {
+      return null;
+    }
     return date instanceof Date && Number.isFinite(date.getTime()) ? date.toISOString() : null;
+  } catch {
+    return null;
   }
-  if (typeof value?.toMillis === "function") {
-    const milliseconds = value.toMillis();
-    return Number.isFinite(milliseconds) ? new Date(milliseconds).toISOString() : null;
-  }
-  if (typeof value === "string" && Number.isFinite(Date.parse(value))) {
-    return new Date(value).toISOString();
-  }
-  return null;
 }
 
 function safeCase(document) {
@@ -85,7 +89,15 @@ export function createWithdrawalReversalCaseRouter({
           error: "The reversal review cursor is invalid or expired. Reload the review queue.",
         });
       }
-      startAfter = decoded.values;
+      const cursorTimestamp = isoTimestamp(decoded.values[0]);
+      const cursorDocumentId = decoded.values[1];
+      if (!cursorTimestamp || !REQUEST_ID.test(cursorDocumentId || "")) {
+        return res.status(400).set("Cache-Control", "no-store").json({
+          error: "The reversal review cursor is invalid or expired. Reload the review queue.",
+        });
+      }
+      // Firestore stores createdAt as a Timestamp; restore a Date for startAfter.
+      startAfter = [new Date(cursorTimestamp), cursorDocumentId];
     }
 
     try {
@@ -100,8 +112,21 @@ export function createWithdrawalReversalCaseRouter({
       });
       const cases = (Array.isArray(page.documents) ? page.documents : [])
         .map(safeCase).filter(Boolean);
-      const nextCursor = page.hasMore === true && Array.isArray(page.nextCursor)
-        ? codec.encode({ ...CURSOR_SCOPE, values: page.nextCursor }) : null;
+      let nextCursor = null;
+      if (page.hasMore === true) {
+        const cursorTimestamp = Array.isArray(page.nextCursor)
+          ? isoTimestamp(page.nextCursor[0]) : null;
+        const cursorDocumentId = Array.isArray(page.nextCursor) ? page.nextCursor[1] : null;
+        if (!cursorTimestamp || !REQUEST_ID.test(cursorDocumentId || "")) {
+          throw new TypeError("The reversal review page returned an invalid Firestore cursor.");
+        }
+        // Timestamp values are not JSON-safe cursor fields. Sign their
+        // canonical ISO form and restore a Date on the next-page request.
+        nextCursor = codec.encode({
+          ...CURSOR_SCOPE,
+          values: [cursorTimestamp, cursorDocumentId],
+        });
+      }
       return res.set("Cache-Control", "no-store").json({
         cases,
         hasMore: page.hasMore === true,
