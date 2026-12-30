@@ -13,6 +13,9 @@ const hash = (value) => createHash("sha256").update(value).digest("hex");
 const validOwner = (value) => typeof value === "string" && value.trim().length > 0 && value.length <= 128;
 const validId = (value) => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 const validTransferCode = (value) => typeof value === "string" && /^TRF_[A-Za-z0-9_-]{4,100}$/.test(value);
+const validUuid = (value) => typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+const OTP_RESEND_LEASE_MS = 120_000;
+const OTP_RESEND_OUTCOMES = new Set(["provider_acknowledged", "provider_outcome_unknown"]);
 const PROVIDER_VERIFICATION_REASONS = new Set([
   "wrong_provider_environment",
   "reference_mismatch",
@@ -820,6 +823,213 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
       return Object.freeze({ id: snapshot.id, ...snapshot.data() });
     },
 
+    async beginOtpResendAttempt({ requestId, operatorUid }) {
+      if (!validId(requestId) || !validOwner(operatorUid)) {
+        throw new TypeError("A valid OTP resend request and authenticated operator are required.");
+      }
+      const normalizedOperator = operatorUid.trim();
+      const attemptId = randomUUID();
+      const startedAtMs = now();
+      if (!Number.isSafeInteger(startedAtMs) || startedAtMs < 0) {
+        throw new TypeError("The OTP resend clock must return a valid millisecond timestamp.");
+      }
+      const startedAt = new Date(startedAtMs);
+      const requestRef = requestCollection.doc(requestId);
+      const attemptRef = db.collection("paystackTransferAttempts").doc(attemptId);
+
+      return db.runTransaction(async (transaction) => {
+        const snapshot = await transaction.get(requestRef);
+        if (!snapshot.exists) throw fail("Withdrawal request was not found.", "WITHDRAWAL_NOT_FOUND");
+        const current = snapshot.data() || {};
+        if (current.status !== "pending" || current.providerStatus !== "otp"
+          || !validTransferCode(current.providerTransferCode)) {
+          throw fail("This transfer is not awaiting Paystack OTP approval.", "WITHDRAWAL_OTP_NOT_PENDING");
+        }
+        if (current.otpResendAttemptId) {
+          throw fail(
+            "A previous OTP resend is still being reconciled. Verify the same transfer before trying again.",
+            "OTP_RESEND_IN_PROGRESS",
+          );
+        }
+
+        const attempt = {
+          schemaVersion: 1,
+          attemptId,
+          requestId,
+          actorUid: normalizedOperator,
+          operation: "otp_resend",
+          status: "started",
+          startedAt,
+        };
+        transaction.create(attemptRef, attempt);
+        transaction.update(requestRef, {
+          otpResendAttemptId: attemptId,
+          otpResendAttemptStartedAt: startedAt,
+          otpResendAttemptOperatorUid: normalizedOperator,
+          updatedAt: serverTimestamp(),
+        });
+        return Object.freeze({
+          attemptId,
+          request: Object.freeze({ id: requestId, ...current }),
+        });
+      });
+    },
+
+    async completeOtpResendAttempt({ requestId, operatorUid, attemptId, outcome }) {
+      if (!validId(requestId) || !validOwner(operatorUid) || !validUuid(attemptId)
+        || !OTP_RESEND_OUTCOMES.has(outcome)) {
+        throw new TypeError("A valid OTP resend result receipt is required.");
+      }
+      const normalizedOperator = operatorUid.trim();
+      const requestRef = requestCollection.doc(requestId);
+      const attemptRef = db.collection("paystackTransferAttempts").doc(attemptId);
+      const receiptRef = db.collection("paystackTransferAttemptResults").doc(attemptId);
+      const completedAtMs = now();
+      if (!Number.isSafeInteger(completedAtMs) || completedAtMs < 0) {
+        throw new TypeError("The OTP resend clock must return a valid millisecond timestamp.");
+      }
+      const completedAt = new Date(completedAtMs);
+
+      return db.runTransaction(async (transaction) => {
+        const [requestSnapshot, attemptSnapshot, receiptSnapshot] = await Promise.all([
+          transaction.get(requestRef),
+          transaction.get(attemptRef),
+          transaction.get(receiptRef),
+        ]);
+        if (!attemptSnapshot.exists) {
+          throw fail("The OTP resend attempt could not be verified.", "OTP_RESEND_ATTEMPT_NOT_FOUND");
+        }
+        const attempt = attemptSnapshot.data() || {};
+        const attemptKeys = Object.keys(attempt).sort();
+        const expectedAttemptKeys = [
+          "actorUid", "attemptId", "operation", "requestId", "schemaVersion", "startedAt", "status",
+        ];
+        if (JSON.stringify(attemptKeys) !== JSON.stringify(expectedAttemptKeys)
+          || attempt.schemaVersion !== 1 || attempt.attemptId !== attemptId
+          || attempt.requestId !== requestId || attempt.actorUid !== normalizedOperator
+          || attempt.operation !== "otp_resend" || attempt.status !== "started"
+          || !Number.isFinite(timestampMillis(attempt.startedAt))) {
+          throw fail("The OTP resend attempt does not match this request and operator.", "OTP_RESEND_ATTEMPT_CONFLICT");
+        }
+
+        const receipt = {
+          schemaVersion: 1,
+          attemptId,
+          requestId,
+          actorUid: normalizedOperator,
+          operation: "otp_resend",
+          outcome,
+          completedAt,
+        };
+        if (receiptSnapshot.exists) {
+          const existing = receiptSnapshot.data() || {};
+          const receiptKeys = Object.keys(existing).sort();
+          const expectedReceiptKeys = [
+            "actorUid", "attemptId", "completedAt", "operation", "outcome", "requestId", "schemaVersion",
+          ];
+          if (JSON.stringify(receiptKeys) !== JSON.stringify(expectedReceiptKeys)
+            || existing.schemaVersion !== 1 || existing.attemptId !== attemptId
+            || existing.requestId !== requestId || existing.actorUid !== normalizedOperator
+            || existing.operation !== "otp_resend" || !OTP_RESEND_OUTCOMES.has(existing.outcome)
+            || !Number.isFinite(timestampMillis(existing.completedAt)) || existing.outcome !== outcome) {
+            throw fail("The OTP resend result conflicts with its existing receipt.", "OTP_RESEND_RECEIPT_CONFLICT");
+          }
+        } else {
+          transaction.create(receiptRef, receipt);
+        }
+
+        let released = false;
+        if (requestSnapshot.exists && requestSnapshot.data()?.otpResendAttemptId === attemptId) {
+          transaction.update(requestRef, {
+            otpResendAttemptId: null,
+            otpResendAttemptStartedAt: null,
+            otpResendAttemptOperatorUid: null,
+            updatedAt: serverTimestamp(),
+          });
+          released = true;
+        }
+        return Object.freeze({ recorded: true, duplicate: receiptSnapshot.exists, released });
+      });
+    },
+
+    async recoverOtpResendAttempt({ requestId, attemptId }) {
+      if (!validId(requestId) || !validUuid(attemptId)) {
+        throw new TypeError("A valid stale OTP resend attempt is required.");
+      }
+      const requestRef = requestCollection.doc(requestId);
+      const attemptRef = db.collection("paystackTransferAttempts").doc(attemptId);
+      const receiptRef = db.collection("paystackTransferAttemptResults").doc(attemptId);
+      const recoveredAtMs = now();
+      if (!Number.isSafeInteger(recoveredAtMs) || recoveredAtMs < 0) {
+        throw new TypeError("The OTP resend clock must return a valid millisecond timestamp.");
+      }
+      const recoveredAt = new Date(recoveredAtMs);
+
+      return db.runTransaction(async (transaction) => {
+        const [requestSnapshot, attemptSnapshot, receiptSnapshot] = await Promise.all([
+          transaction.get(requestRef),
+          transaction.get(attemptRef),
+          transaction.get(receiptRef),
+        ]);
+        if (!requestSnapshot.exists || requestSnapshot.data()?.otpResendAttemptId !== attemptId) {
+          return Object.freeze({ recovered: false });
+        }
+        if (!attemptSnapshot.exists) {
+          throw fail("The interrupted OTP resend attempt is missing its durable intent.", "OTP_RESEND_ATTEMPT_CONFLICT");
+        }
+        const current = requestSnapshot.data() || {};
+        const attempt = attemptSnapshot.data() || {};
+        const attemptKeys = Object.keys(attempt).sort();
+        const expectedAttemptKeys = [
+          "actorUid", "attemptId", "operation", "requestId", "schemaVersion", "startedAt", "status",
+        ];
+        const startedAtMs = timestampMillis(current.otpResendAttemptStartedAt);
+        if (JSON.stringify(attemptKeys) !== JSON.stringify(expectedAttemptKeys)
+          || attempt.schemaVersion !== 1 || attempt.attemptId !== attemptId
+          || attempt.requestId !== requestId || attempt.operation !== "otp_resend"
+          || attempt.status !== "started" || attempt.actorUid !== current.otpResendAttemptOperatorUid
+          || !Number.isFinite(startedAtMs) || recoveredAtMs - startedAtMs < OTP_RESEND_LEASE_MS) {
+          throw fail(
+            "The interrupted OTP resend is not ready for recovery. Verify the same transfer before retrying.",
+            "OTP_RESEND_IN_PROGRESS",
+          );
+        }
+
+        if (!receiptSnapshot.exists) {
+          transaction.create(receiptRef, {
+            schemaVersion: 1,
+            attemptId,
+            requestId,
+            actorUid: attempt.actorUid,
+            operation: "otp_resend",
+            outcome: "provider_outcome_unknown",
+            completedAt: recoveredAt,
+          });
+        } else {
+          const receipt = receiptSnapshot.data() || {};
+          const receiptKeys = Object.keys(receipt).sort();
+          const expectedReceiptKeys = [
+            "actorUid", "attemptId", "completedAt", "operation", "outcome", "requestId", "schemaVersion",
+          ];
+          if (JSON.stringify(receiptKeys) !== JSON.stringify(expectedReceiptKeys)
+            || receipt.schemaVersion !== 1 || receipt.attemptId !== attemptId
+            || receipt.requestId !== requestId || receipt.actorUid !== attempt.actorUid
+            || receipt.operation !== "otp_resend" || !OTP_RESEND_OUTCOMES.has(receipt.outcome)
+            || !Number.isFinite(timestampMillis(receipt.completedAt))) {
+            throw fail("The interrupted OTP resend has an invalid result receipt.", "OTP_RESEND_RECEIPT_CONFLICT");
+          }
+        }
+
+        transaction.update(requestRef, {
+          otpResendAttemptId: null,
+          otpResendAttemptStartedAt: null,
+          otpResendAttemptOperatorUid: null,
+          updatedAt: serverTimestamp(),
+        });
+        return Object.freeze({ recovered: true, outcome: "provider_outcome_unknown" });
+      });
+    },
+
     async claimOtpFinalization({ requestId, operatorUid }) {
       if (!validId(requestId) || !validOwner(operatorUid)) {
         throw new TypeError("A valid transfer approval request is required.");
@@ -834,6 +1044,10 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           throw fail("Withdrawal request was not found.", "WITHDRAWAL_NOT_FOUND");
         }
         const current = snapshot.data();
+        if (current.otpResendAttemptId) {
+          throw fail("An OTP resend is still being reconciled. Verify the same transfer before approving it.",
+            "OTP_RESEND_IN_PROGRESS");
+        }
         if (current.status !== "pending"
           || !["otp", "otp_processing"].includes(current.providerStatus)
           || !validTransferCode(current.providerTransferCode)) {

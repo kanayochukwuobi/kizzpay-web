@@ -913,6 +913,123 @@ test("claims a transfer OTP once and releases the claim without writing the OTP"
   assert.equal(Object.hasOwn(releaseAudit, "otp"), false);
 });
 
+test("OTP resend journal uses allowlisted intent and result documents with a transaction lease", async () => {
+  const { store, documents, beneficiary } = await setup();
+  const reserved = await store.reserve(reservation({ beneficiaryId: beneficiary.id }));
+  await store.markPending({
+    ownerUid: "customer-a",
+    requestId: reserved.request.id,
+    providerStatus: "otp",
+    transferCode: "TRF_test12345",
+  });
+
+  const attempt = await store.beginOtpResendAttempt({
+    requestId: reserved.request.id,
+    operatorUid: "configured-super-admin",
+  });
+  const intent = documents.get("paystackTransferAttempts/" + attempt.attemptId);
+  assert.deepEqual(Object.keys(intent).sort(), [
+    "actorUid", "attemptId", "operation", "requestId", "schemaVersion", "startedAt", "status",
+  ]);
+  assert.equal(intent.actorUid, "configured-super-admin");
+  assert.equal(intent.requestId, reserved.request.id);
+  assert.equal(intent.status, "started");
+  assert.equal(JSON.stringify(intent).includes("TRF_"), false);
+  assert.equal(JSON.stringify(intent).includes("20000"), false);
+
+  await assert.rejects(
+    () => store.beginOtpResendAttempt({
+      requestId: reserved.request.id,
+      operatorUid: "another-super-admin",
+    }),
+    (error) => error.code === "OTP_RESEND_IN_PROGRESS",
+  );
+  await assert.rejects(
+    () => store.claimOtpFinalization({
+      requestId: reserved.request.id,
+      operatorUid: "configured-super-admin",
+    }),
+    (error) => error.code === "OTP_RESEND_IN_PROGRESS",
+  );
+
+  await assert.rejects(
+    () => store.completeOtpResendAttempt({
+      requestId: reserved.request.id,
+      operatorUid: "attacker-uid",
+      attemptId: attempt.attemptId,
+      outcome: "provider_acknowledged",
+    }),
+    (error) => error.code === "OTP_RESEND_ATTEMPT_CONFLICT",
+  );
+  const completed = await store.completeOtpResendAttempt({
+    requestId: reserved.request.id,
+    operatorUid: "configured-super-admin",
+    attemptId: attempt.attemptId,
+    outcome: "provider_acknowledged",
+  });
+  assert.equal(completed.recorded, true);
+  assert.equal(completed.released, true);
+  const receipt = documents.get("paystackTransferAttemptResults/" + attempt.attemptId);
+  assert.deepEqual(Object.keys(receipt).sort(), [
+    "actorUid", "attemptId", "completedAt", "operation", "outcome", "requestId", "schemaVersion",
+  ]);
+  assert.equal(receipt.outcome, "provider_acknowledged");
+  assert.equal(JSON.stringify(receipt).includes("TRF_"), false);
+  assert.equal(JSON.stringify(receipt).includes("20000"), false);
+
+  const replay = await store.completeOtpResendAttempt({
+    requestId: reserved.request.id,
+    operatorUid: "configured-super-admin",
+    attemptId: attempt.attemptId,
+    outcome: "provider_acknowledged",
+  });
+  assert.equal(replay.duplicate, true);
+  await assert.rejects(
+    () => store.completeOtpResendAttempt({
+      requestId: reserved.request.id,
+      operatorUid: "configured-super-admin",
+      attemptId: attempt.attemptId,
+      outcome: "provider_outcome_unknown",
+    }),
+    (error) => error.code === "OTP_RESEND_RECEIPT_CONFLICT",
+  );
+  const nextAttempt = await store.beginOtpResendAttempt({
+    requestId: reserved.request.id,
+    operatorUid: "configured-super-admin",
+  });
+  assert.notEqual(nextAttempt.attemptId, attempt.attemptId);
+});
+
+test("stale OTP resend recovery writes an unknown receipt before releasing its lease", async () => {
+  const { store, documents, beneficiary } = await setup();
+  const reserved = await store.reserve(reservation({ beneficiaryId: beneficiary.id }));
+  await store.markPending({
+    ownerUid: "customer-a",
+    requestId: reserved.request.id,
+    providerStatus: "otp",
+    transferCode: "TRF_test12345",
+  });
+  const attempt = await store.beginOtpResendAttempt({
+    requestId: reserved.request.id,
+    operatorUid: "configured-super-admin",
+  });
+  const requestPath = "withdrawalRequests/" + reserved.request.id;
+  documents.set(requestPath, {
+    ...documents.get(requestPath),
+    otpResendAttemptStartedAt: new Date(Date.now() - 121_000),
+  });
+  const recovered = await store.recoverOtpResendAttempt({
+    requestId: reserved.request.id,
+    attemptId: attempt.attemptId,
+  });
+  assert.deepEqual(recovered, { recovered: true, outcome: "provider_outcome_unknown" });
+  const receipt = documents.get("paystackTransferAttemptResults/" + attempt.attemptId);
+  assert.equal(receipt.outcome, "provider_outcome_unknown");
+  const request = await store.getRequestForAdmin(reserved.request.id);
+  assert.equal(request.otpResendAttemptId, null);
+  assert.equal(request.otpResendAttemptStartedAt, null);
+});
+
 test("does not restore an OTP claim after a transfer has already settled", async () => {
   const { store, beneficiary, documents } = await setup();
   const reserved = await store.reserve(reservation({ beneficiaryId: beneficiary.id }));

@@ -283,3 +283,88 @@ test("real Firestore withdrawal reservations serialize concurrent requests and s
   assert.equal(storedLedger.data().transaction.totalMinor, 30000);
   assert.equal(otherOwnerRequest, null);
 });
+
+
+test("real Firestore OTP resend leases serialize concurrent resend and finalization claims", {
+  skip: !process.env.FIRESTORE_EMULATOR_HOST,
+}, async () => {
+  const ownerUid = "emulator-otp-owner-" + randomUUID();
+  const migrationRef = db.collection("walletBalanceMigrations")
+    .doc(buildWalletBalanceMigrationDocumentId(ownerUid));
+  const balanceRef = db.collection("walletAccounts")
+    .doc(buildWalletBalanceDocumentId(ownerUid, "spend", "NGN"));
+  await migrationRef.create({ ownerUid, status: "complete", version: 1 });
+  await balanceRef.create({
+    ownerUid, walletType: "spend", currency: "NGN",
+    balanceMinor: 50000, reservedMinor: 0,
+  });
+  const beneficiary = await withdrawalStore.saveBeneficiary({
+    ownerUid,
+    recipientCode: "RCP_" + randomUUID().replaceAll("-", ""),
+    recipientId: 12345678,
+    bankCode: "057",
+    bankName: "Zenith Bank",
+    accountName: "Synthetic OTP Test",
+    accountNumberLast4: "0001",
+  });
+  const reserved = await withdrawalStore.reserve({
+    ownerUid,
+    beneficiaryId: beneficiary.id,
+    idempotencyKey: "otp-resend-integration-" + randomUUID(),
+    amountMinor: 20000,
+    feeMinor: 2000,
+    transferAmountMinor: 18000,
+    minimumMinor: 10000,
+  });
+  await withdrawalStore.markPending({
+    ownerUid,
+    requestId: reserved.request.id,
+    providerStatus: "otp",
+    transferCode: "TRF_" + randomUUID().replaceAll("-", ""),
+  });
+
+  const starts = await Promise.allSettled(Array.from({ length: 8 }, (_, index) =>
+    withdrawalStore.beginOtpResendAttempt({
+      requestId: reserved.request.id,
+      operatorUid: "emulator-super-admin-" + index,
+    })));
+  const started = starts.filter((result) => result.status === "fulfilled");
+  const rejected = starts.filter((result) => result.status === "rejected");
+  assert.equal(started.length, 1, "only one resend intent may claim a withdrawal at a time");
+  assert.equal(rejected.length, 7);
+  assert.ok(rejected.every((result) => result.reason.code === "OTP_RESEND_IN_PROGRESS"));
+  const attempt = started[0].value;
+
+  await assert.rejects(
+    () => withdrawalStore.claimOtpFinalization({
+      requestId: reserved.request.id,
+      operatorUid: "emulator-super-admin-finalize",
+    }),
+    (error) => error.code === "OTP_RESEND_IN_PROGRESS",
+  );
+
+  await withdrawalStore.completeOtpResendAttempt({
+    requestId: reserved.request.id,
+    operatorUid: "emulator-super-admin-" + starts.findIndex((result) => result.status === "fulfilled"),
+    attemptId: attempt.attemptId,
+    outcome: "provider_acknowledged",
+  });
+  assert.equal((await db.collection("paystackTransferAttemptResults").doc(attempt.attemptId).get()).exists, true);
+
+  const interrupted = await withdrawalStore.beginOtpResendAttempt({
+    requestId: reserved.request.id,
+    operatorUid: "emulator-super-admin-interrupted",
+  });
+  await db.collection("withdrawalRequests").doc(reserved.request.id).update({
+    otpResendAttemptStartedAt: new Date(Date.now() - 121_000),
+  });
+  const recovered = await withdrawalStore.recoverOtpResendAttempt({
+    requestId: reserved.request.id,
+    attemptId: interrupted.attemptId,
+  });
+  assert.equal(recovered.recovered, true);
+  const recoveredReceipt = await db.collection("paystackTransferAttemptResults").doc(interrupted.attemptId).get();
+  assert.equal(recoveredReceipt.data().outcome, "provider_outcome_unknown");
+  const afterRecovery = await withdrawalStore.getRequestForAdmin(reserved.request.id);
+  assert.equal(afterRecovery.otpResendAttemptId, null);
+});

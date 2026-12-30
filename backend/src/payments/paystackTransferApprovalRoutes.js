@@ -35,7 +35,8 @@ function createUserRateLimit({ windowMs, maxRequests, operation }) {
 function sendApprovalError(res, error, fallback) {
   const code = typeof error?.code === "string" ? error.code : "";
   const status = code === "WITHDRAWAL_NOT_FOUND" ? 404
-    : ["WITHDRAWAL_OTP_NOT_PENDING", "OTP_APPROVAL_IN_PROGRESS"].includes(code) ? 409
+    : ["WITHDRAWAL_OTP_NOT_PENDING", "OTP_APPROVAL_IN_PROGRESS", "OTP_RESEND_IN_PROGRESS",
+      "TRANSFER_OTP_RESEND_RECONCILIATION_REQUIRED"].includes(code) ? 409
       : code === "TRANSFER_OTP_INVALID" ? 400
         : code === "TRANSFER_OTP_RATE_LIMITED" ? 429
           : 503;
@@ -43,9 +44,12 @@ function sendApprovalError(res, error, fallback) {
     "WITHDRAWAL_NOT_FOUND",
     "WITHDRAWAL_OTP_NOT_PENDING",
     "OTP_APPROVAL_IN_PROGRESS",
+    "OTP_RESEND_IN_PROGRESS",
+    "TRANSFER_OTP_RESEND_RECONCILIATION_REQUIRED",
     "TRANSFER_OTP_INVALID",
     "TRANSFER_OTP_FINALIZATION_FAILED",
     "TRANSFER_OTP_RESEND_FAILED",
+    "TRANSFER_OTP_ATTEMPT_RECORDING_FAILED",
   ].includes(code) && typeof error?.message === "string"
     ? error.message
     : fallback;
@@ -116,6 +120,7 @@ export function createPaystackTransferApprovalRouter({
     try {
       const result = await withdrawalService.resendPaystackTransferOtp({
         requestId: req.params.requestId,
+        operatorUid: req.firebaseUser.uid,
       });
       return res.set("Cache-Control", "no-store").json(result);
     } catch (error) {

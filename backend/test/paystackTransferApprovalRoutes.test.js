@@ -123,7 +123,7 @@ test("resend and verify endpoints pass only the selected withdrawal ID", async (
     assert.equal(resend.status, 200);
     assert.equal(verify.status, 200);
     assert.deepEqual(calls.filter((call) => call.method !== "list").map((call) => call.input), [
-      { requestId: id }, { requestId: id },
+      { requestId: id, operatorUid: "configured-owner-uid" }, { requestId: id },
     ]);
   });
 });

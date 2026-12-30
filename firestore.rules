@@ -217,6 +217,15 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // OTP resend intents and result receipts are append-only backend journal records.
+    match /paystackTransferAttempts/{attemptId} {
+      allow read, write: if false;
+    }
+
+    match /paystackTransferAttemptResults/{attemptId} {
+      allow read, write: if false;
+    }
+
     // Service catalogue shown to customers.
     match /serviceCatalog/{serviceId} {
       allow read: if isVerifiedAdmin();

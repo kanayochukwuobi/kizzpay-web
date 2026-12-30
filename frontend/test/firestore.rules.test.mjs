@@ -80,6 +80,14 @@ before(async () => {
     await setDoc(doc(db, "withdrawalReversalSignals/signal-1"), {
       requestId: "withdrawal-1", eventType: "transfer.reversed",
     });
+    await setDoc(doc(db, "paystackTransferAttempts/attempt-1"), {
+      schemaVersion: 1, attemptId: "attempt-1", requestId: "withdrawal-1",
+      actorUid: "admin-user", operation: "otp_resend", status: "started",
+    });
+    await setDoc(doc(db, "paystackTransferAttemptResults/attempt-1"), {
+      schemaVersion: 1, attemptId: "attempt-1", requestId: "withdrawal-1",
+      actorUid: "admin-user", operation: "otp_resend", outcome: "provider_acknowledged",
+    });
     await setDoc(doc(db, "paystackWebhookEvents/event-1"), {
       eventType: "charge.success", reference: "kizzpay_0123456789abcdef0123456789abcdef",
       status: "pending",
@@ -182,6 +190,13 @@ test("wallet and migration records deny all client access, including admins", as
     await assertFails(deleteDoc(doc(db, "withdrawalReversalCases/withdrawal-1")));
     await assertFails(getDoc(doc(db, "withdrawalReversalSignals/signal-1")));
     await assertFails(setDoc(doc(db, "withdrawalReversalSignals/forged"), { eventType: "transfer.reversed" }));
+    for (const collectionName of ["paystackTransferAttempts", "paystackTransferAttemptResults"]) {
+      await assertFails(getDoc(doc(db, collectionName + "/attempt-1")));
+      await assertFails(getDocs(collection(db, collectionName)));
+      await assertFails(setDoc(doc(db, collectionName + "/forged"), { operation: "otp_resend" }));
+      await assertFails(updateDoc(doc(db, collectionName + "/attempt-1"), { actorUid: "customer-user" }));
+      await assertFails(deleteDoc(doc(db, collectionName + "/attempt-1")));
+    }
     await assertFails(getDoc(doc(db, "paystackWebhookEvents/event-1")));
     await assertFails(setDoc(doc(db, "paystackWebhookEvents/forged"), { status: "pending" }));
     await assertFails(getDoc(doc(db, "dataPlanCategories/mtn__daily")));
@@ -199,6 +214,10 @@ test("only a verified admin can read admin catalogue and private provider config
   await assertSucceeds(getDoc(doc(adminDb, "dataPlans/plan-1")));
   await assertFails(getDoc(doc(customerDb, "privateServiceProductConfig/provider")));
   await assertFails(getDoc(doc(adminDb, "privateServiceProductConfig/provider")));
+  for (const collectionName of ["paystackTransferAttempts", "paystackTransferAttemptResults"]) {
+    await assertFails(getDoc(doc(adminDb, collectionName + "/attempt-1")));
+    await assertFails(getDocs(collection(adminDb, collectionName)));
+  }
 });
 
 test("catalogue mutations are backend-only and browser writes are denied", async () => {
