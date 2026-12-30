@@ -807,7 +807,11 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
       if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
         throw new TypeError("A valid transfer approval page size is required.");
       }
-      const snapshot = await requestCollection.where("status", "==", "pending").limit(limit).get();
+      const snapshot = await requestCollection
+        .where("status", "==", "pending")
+        .where("providerStatus", "in", ["otp", "unknown", "otp_processing"])
+        .limit(limit)
+        .get();
       return Object.freeze(snapshot.docs
         .map((doc) => ({ id: doc.id, ...doc.data() }))
         .filter((request) => {

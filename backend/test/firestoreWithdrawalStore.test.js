@@ -700,6 +700,36 @@ test("lists pending OTP requests without exposing them to customers or exposing 
   assert.equal(await store.getRequest("customer-b", reserved.request.id), null);
 });
 
+test("OTP approval queue filters eligible provider states before applying its page limit", async () => {
+  const { store, documents, beneficiary } = await setup();
+  for (let index = 0; index < 60; index += 1) {
+    documents.set("withdrawalRequests/" + index.toString(16).padStart(64, "0"), {
+      ownerUid: "customer-a",
+      reference: "kizzpay_wd_" + index.toString(16).padStart(32, "0"),
+      amountMinor: 20000,
+      feeMinor: 2000,
+      transferAmountMinor: 18000,
+      recipientCode: "RCP_test12345",
+      status: "pending",
+      providerStatus: "processing",
+      providerTransferCode: null,
+      createdAt: "2026-12-27T10:00:00.000Z",
+    });
+  }
+  const reserved = await store.reserve(reservation({ beneficiaryId: beneficiary.id }));
+  await store.markPending({
+    ownerUid: "customer-a",
+    requestId: reserved.request.id,
+    providerStatus: "otp",
+    transferCode: "TRF_test12345",
+  });
+
+  const page = await store.listOtpPendingRequests(1);
+  assert.equal(page.length, 1);
+  assert.equal(page[0].id, reserved.request.id);
+  assert.equal(page[0].providerStatus, "otp");
+});
+
 test("admin withdrawal register independently verifies deterministic ledger links", async () => {
   const { store, documents } = await setup();
   const createdAt = "2026-12-27T10:00:00.000Z";
