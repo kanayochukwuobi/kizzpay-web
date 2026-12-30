@@ -116,7 +116,6 @@ app.use(express.json({
 // Only safe field names, actor UID, resource metadata and a pseudonymous IP hash are retained.
 app.use("/api", createAdminAuditRecorder({
   hashSecret: process.env.SECURITY_LOG_HMAC_SECRET || "",
-  maxEventsPerWindow: 60,
   writeEvent: async (event) => {
     const db = getFirestore(getFirebaseAdminApp());
     const eventRef = db.collection("securityEvents").doc(event.eventId);
