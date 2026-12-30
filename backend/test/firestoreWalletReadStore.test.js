@@ -171,6 +171,22 @@ test("reads four migrated wallet balances from summary documents", async () => {
 });
 
 
+
+test("blocks wallet reads when a completed marker coexists with legacy user balances", async () => {
+  const ownerUid = "legacy-marked-wallet";
+  const db = fakeSummaryDb(ownerUid, {
+    migrationStatus: "complete",
+    userRecord: { uid: ownerUid, legacyWallet: { balanceMinor: 0 } },
+  });
+  const store = createFirestoreWalletReadStore({ db });
+
+  await assert.rejects(
+    () => store.getOwnerWalletBalances(ownerUid),
+    (error) => error.code === "WALLET_BALANCE_MIGRATION_REQUIRED",
+  );
+  assert.equal(db.writeCount, 0);
+});
+
 test("does not return available wallet balances when reservedMinor is absent", async () => {
   const store = createFirestoreWalletReadStore({
     db: fakeSummaryDb("legacy-summary-without-reservation", { omitSpendReservedMinor: true }),
