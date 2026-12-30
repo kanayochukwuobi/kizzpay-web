@@ -163,6 +163,18 @@ If any of these historical records exists while the migration marker is absent, 
 
 This is a fail-closed initialization guard, not a migration or repair operation. It does not infer balances from payment amounts, provider event outcomes, funding-attempt counts or withdrawal request amounts. The wallet ledger remains the authoritative posted-balance history; active withdrawal requests are a separate reservation check against the spend-wallet `reservedMinor`. Existing records are left unchanged and require a separate owner-by-owner migration/reconciliation procedure. The new webhook inbox panel is read-only and does not repair, requeue, complete or otherwise mutate webhook events.
 
+#### Existing backfill script: do not treat as production-ready
+
+A source review of `backend/scripts/backfillWalletBalances.js` found additional migration hazards that are not covered by the request-time initializer guard:
+
+- `collectOwners` includes every user and wallet-ledger owner, but migration does not inspect that owner's `walletPayments`, `walletFundingRequests` or `withdrawalRequests` before proceeding. A user with payment/withdrawal history and no wallet-ledger rows can therefore be migrated to four zero balances.
+- The script writes the migration marker as `running` before scanning and validating all ledger records. If a later read or validation fails, the marker can remain `running`, which blocks ordinary wallet reads until a deliberate recovery procedure handles it.
+- The existing-summary conflict check compares `balanceMinor` but does not validate or preserve `reservedMinor`. The final summary writes omit `reservedMinor`, so an existing active withdrawal reservation can be lost when the summaries are replaced.
+- It does not reconstruct or compare active withdrawal reservations against request records before marking migration complete.
+
+**Do not run this script against a live or production dataset until these issues have been addressed and covered by migration-specific tests.** A safe migration design must first reconcile historical ledger journals and payment/request links, preserve or independently verify each active withdrawal reservation, detect missing-parent records, and refuse ambiguous owners before writing a running/completed marker or replacing summaries. The script was only inspected; it was not executed or modified in this review.
+
+
 ## 7. Review conclusion
 
 No direct admin-route authorization bypass or broad client Firestore-rule allowance was identified in the reviewed files.
