@@ -383,13 +383,18 @@ export function createPaystackTestProvider({ secretKey, callbackUrl, fetchImpl =
         }
         const meta = {
           total: parsePageNumber(response.meta.total),
+          skipped: parsePageNumber(response.meta.skipped),
           perPage: parsePageNumber(response.meta.perPage),
           page: parsePageNumber(response.meta.page),
           pageCount: parsePageNumber(response.meta.pageCount),
         };
+        const expectedSkipped = (pageNumber - 1) * REFUND_PAGE_SIZE;
+        const expectedRecordCount = meta.total === null
+          ? null : Math.min(REFUND_PAGE_SIZE, Math.max(0, meta.total - expectedSkipped));
         if (Object.values(meta).some((value) => value === null)
           || meta.perPage !== REFUND_PAGE_SIZE || meta.page !== pageNumber
-          || response.data.length > REFUND_PAGE_SIZE) {
+          || meta.skipped !== expectedSkipped
+          || response.data.length !== expectedRecordCount) {
           throw providerError("PAYMENT_PROVIDER_RESPONSE_INVALID");
         }
         return { records: response.data, meta };
@@ -421,15 +426,18 @@ export function createPaystackTestProvider({ secretKey, callbackUrl, fetchImpl =
       const supportedRefundStatuses = new Set([
         "pending", "processing", "needs-attention", "failed", "processed",
       ]);
+      const seenRefundIds = new Set();
       const refunds = allRecords.map((item) => {
         const transaction = item && item.transaction && typeof item.transaction === "object"
           ? item.transaction.id : item?.transaction;
         const status = String(item?.status || "").toLowerCase();
-        if (!item || Number(transaction) !== transactionId || item.domain !== "test"
+        if (!item || !Number.isSafeInteger(item.id) || item.id <= 0 || seenRefundIds.has(item.id)
+          || Number(transaction) !== transactionId || item.domain !== "test"
           || item.currency !== expectedCurrency || safeMinorUnits(item.amount) === null
           || !supportedRefundStatuses.has(status)) {
           throw providerError("PAYMENT_PROVIDER_RESPONSE_INVALID");
         }
+        seenRefundIds.add(item.id);
         return { ...item, status };
       });
       const processed = refunds.filter((item) => String(item.status).toLowerCase() === "processed");
