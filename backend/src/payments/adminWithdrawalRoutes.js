@@ -129,6 +129,8 @@ export function createAdminWithdrawalRouter({
         operatorUid: req.firebaseUser.uid,
         criticalConfirmation,
       });
+      // The withdrawal store committed the authoritative owner-approval audit row.
+      req.adminAuditDurable = true;
       return res.status(result.status === "pending" ? 202 : 200)
         .set("Cache-Control", "no-store").json(result);
     } catch (error) {
