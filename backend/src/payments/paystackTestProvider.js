@@ -418,12 +418,19 @@ export function createPaystackTestProvider({ secretKey, callbackUrl, fetchImpl =
         throw providerError("PAYMENT_PROVIDER_RESPONSE_INVALID");
       }
 
-      const refunds = allRecords.filter((item) => {
+      const supportedRefundStatuses = new Set([
+        "pending", "processing", "needs-attention", "failed", "processed",
+      ]);
+      const refunds = allRecords.map((item) => {
         const transaction = item && item.transaction && typeof item.transaction === "object"
           ? item.transaction.id : item?.transaction;
-        return item && item.domain === "test" && Number(transaction) === transactionId
-          && item.currency === expectedCurrency && safeMinorUnits(item.amount) !== null
-          && ["pending", "processing", "needs-attention", "failed", "processed"].includes(String(item.status || "").toLowerCase());
+        const status = String(item?.status || "").toLowerCase();
+        if (!item || Number(transaction) !== transactionId || item.domain !== "test"
+          || item.currency !== expectedCurrency || safeMinorUnits(item.amount) === null
+          || !supportedRefundStatuses.has(status)) {
+          throw providerError("PAYMENT_PROVIDER_RESPONSE_INVALID");
+        }
+        return { ...item, status };
       });
       const processed = refunds.filter((item) => String(item.status).toLowerCase() === "processed");
       const active = refunds.filter((item) => ["pending", "processing", "needs-attention"].includes(String(item.status).toLowerCase()));
