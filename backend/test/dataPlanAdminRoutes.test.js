@@ -10,6 +10,7 @@ async function withApi({
   readCollectionPage = async () => ({ documents: [], hasMore: false, nextCursor: null }),
   readDocument = async () => ({ data: { status: "ready", version: 1 } }),
   cursorSecret = SECRET,
+  recordReadAccess = async () => {},
 } = {}, run) {
   const app = express();
   app.use(express.json());
@@ -20,6 +21,7 @@ async function withApi({
     readCollectionPage,
     readDocument,
     cursorSecret,
+    recordReadAccess,
   }));
   const server = createServer(app);
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -79,6 +81,22 @@ test("admin data-plan list uses a bounded stable page and returns a signed curso
     const next = await fetch(base + "/api/admin/data-plans/?cursor=" + encodeURIComponent(body.nextCursor));
     assert.equal(next.status, 200);
     assert.deepEqual(query[1].startAfter, [1, "plan-1"]);
+  });
+});
+
+test("admin data-plan access audit runs before migration and page reads", async () => {
+  let migrationRead = false;
+  await withApi({
+    recordReadAccess: async (_req, action) => {
+      assert.equal(action, "admin_data_plans_page");
+      throw new Error("audit unavailable");
+    },
+    readDocument: async () => { migrationRead = true; return { data: { status: "ready", version: 1 } }; },
+    readCollectionPage: async () => { throw new Error("page read must not run"); },
+  }, async (base) => {
+    const response = await fetch(base + "/api/admin/data-plans/");
+    assert.equal(response.status, 503);
+    assert.equal(migrationRead, false);
   });
 });
 
@@ -166,6 +184,7 @@ async function withMutationApi(db, run) {
     readCollectionPage: async () => ({ documents: [], hasMore: false, nextCursor: null }),
     readDocument: async () => ({ data: { status: "ready", version: 1 } }),
     cursorSecret: SECRET,
+    recordReadAccess: async () => {},
   }));
   const server = createServer(app);
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));

@@ -220,6 +220,17 @@ test("game and pack mutations roll back if audit creation fails", async () => {
   }, { failAudit: true });
 });
 
+test("game artwork URLs reject credential-bearing HTTPS URLs", async () => {
+  await withApi(async (base) => {
+    const response = await fetch(base + "/api/admin/games", {
+      method: "POST", headers, body: JSON.stringify({
+        ...game, imageUrl: "https://user:password@example.com/game.png",
+      }),
+    });
+    assert.equal(response.status, 400);
+  });
+});
+
 test("game catalogue mutations require authentication and validate submitted data", async () => {
   await withApi(async base => {
     const invalid = await fetch(base + "/api/admin/games", {

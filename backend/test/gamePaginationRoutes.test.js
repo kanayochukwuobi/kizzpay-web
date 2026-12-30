@@ -5,10 +5,10 @@ import { createServer } from "node:http";
 import { createGamePaginationRouter } from "../src/gamePaginationRoutes.js";
 
 const SECRET = "test-only-game-catalogue-cursor-secret-32-bytes";
-async function withApi({ readCollectionPage = async () => ({ documents: [], hasMore: false, nextCursor: null }), cursorSecret = SECRET, pageSize = 2 } = {}, run) {
+async function withApi({ readCollectionPage = async () => ({ documents: [], hasMore: false, nextCursor: null }), cursorSecret = SECRET, pageSize = 2, recordReadAccess = async () => {} } = {}, run) {
   const app = express();
   app.use("/api", createGamePaginationRouter({
-    readCollectionPage, cursorSecret, gamePageSize: pageSize, packPageSize: pageSize, adminPageSize: pageSize,
+    readCollectionPage, cursorSecret, recordReadAccess, gamePageSize: pageSize, packPageSize: pageSize, adminPageSize: pageSize,
     requireFirebaseAuth: (_req, _res, next) => next(),
     requireAdmin: (_req, _res, next) => next(),
   }));
@@ -99,6 +99,32 @@ test("admin game and pack endpoints return bounded inactive-inclusive pages", as
     assert.equal(calls[1][1].limit, 2);
     assert.deepEqual(calls[0][1].filters, []);
     assert.deepEqual(calls[1][1].filters, []);
+  });
+});
+
+test("game and pack admin reads are audited before queries and fail closed", async () => {
+  const order = [];
+  await withApi({
+    recordReadAccess: async (_req, action) => { order.push("audit:" + action); },
+    readCollectionPage: async (collection) => {
+      order.push("read:" + collection);
+      return { documents: [], hasMore: false, nextCursor: null };
+    },
+  }, async (base) => {
+    assert.equal((await fetch(base + "/api/admin/games/page")).status, 200);
+    assert.equal((await fetch(base + "/api/admin/game-packs/page")).status, 200);
+    assert.deepEqual(order, [
+      "audit:admin_games_page", "read:games",
+      "audit:admin_game_packs_page", "read:gamePacks",
+    ]);
+  });
+  let sourceRead = false;
+  await withApi({
+    recordReadAccess: async () => { throw new Error("audit unavailable"); },
+    readCollectionPage: async () => { sourceRead = true; return { documents: [], hasMore: false, nextCursor: null }; },
+  }, async (base) => {
+    assert.equal((await fetch(base + "/api/admin/games/page")).status, 503);
+    assert.equal(sourceRead, false);
   });
 });
 
