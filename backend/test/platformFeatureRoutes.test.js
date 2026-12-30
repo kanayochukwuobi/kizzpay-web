@@ -213,12 +213,14 @@ test("the authorized owner can update fee and minimum settings atomically", asyn
       method: "PUT",
       headers: ownerHeaders(),
       body: JSON.stringify({
+        withdrawalEnabled: true,
         withdrawalFeeMinor: 12500,
         withdrawalMinimumMinor: 100000,
       }),
     });
     assert.equal(response.status, 200);
     const result = await response.json();
+    assert.equal(result.withdrawalEnabled, true);
     assert.equal(result.withdrawalFeeMinor, 12500);
     assert.equal(result.withdrawalMinimumMinor, 100000);
     assert.equal(state.stored.withdrawalFeeMinor, 12500);
@@ -342,7 +344,13 @@ test("the authorized owner can set ordered risk thresholds", async () => {
 });
 
 test("public platform settings do not disclose internal risk thresholds", async () => {
-  await withApi({}, async (base) => {
+  await withApi({
+    initialSettings: {
+      withdrawalMonitorThresholdMinor: 12000000,
+      withdrawalOwnerApprovalThresholdMinor: 60000000,
+      withdrawalCriticalThresholdMinor: 120000000,
+    },
+  }, async (base) => {
     const response = await fetch(base + "/api/platform/features");
     assert.equal(response.status, 200);
     const data = await response.json();
