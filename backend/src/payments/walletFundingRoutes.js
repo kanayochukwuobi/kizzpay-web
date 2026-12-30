@@ -65,7 +65,7 @@ export function createWalletFundingRouter({ requireFirebaseAuth, fundingService 
       const responseStatus = result.status === "credited"
         ? 200
         : result.replayed
-          ? (result.accessCode ? 200 : 202)
+          ? (result.authorizationUrl ? 200 : 202)
           : 201;
       return res.status(responseStatus).set("Cache-Control", "no-store").json({
         reference: result.reference,
@@ -73,7 +73,6 @@ export function createWalletFundingRouter({ requireFirebaseAuth, fundingService 
         currency: result.currency,
         status: result.status,
         authorizationUrl: result.authorizationUrl,
-        accessCode: result.accessCode,
         replayed: result.replayed === true,
         message: result.message,
       });
@@ -89,7 +88,6 @@ export function createWalletFundingRouter({ requireFirebaseAuth, fundingService 
           currency: "NGN",
           status: "pending",
           authorizationUrl: null,
-          accessCode: null,
           message: "The provider response was interrupted. This payment remains pending and can be checked safely.",
         });
       }

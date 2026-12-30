@@ -169,7 +169,7 @@ jobs:
         run: npm ci --prefix frontend
 
       - name: Run frontend regression tests
-        run: node --test frontend/test/fundingAttemptState.test.mjs frontend/test/dashboardNavigation.test.mjs frontend/test/fundingReconciliationAvailability.test.mjs frontend/test/servicePurchasesDisabled.test.mjs frontend/test/adminDashboardExperience.test.mjs
+        run: node --test frontend/test/fundingAttemptState.test.mjs frontend/test/dashboardNavigation.test.mjs frontend/test/fundingReconciliationAvailability.test.mjs frontend/test/servicePurchasesDisabled.test.mjs frontend/test/adminDashboardExperience.test.mjs frontend/test/paystackHostedCheckout.test.mjs
 
       - name: Build frontend
         run: npm run build --prefix frontend

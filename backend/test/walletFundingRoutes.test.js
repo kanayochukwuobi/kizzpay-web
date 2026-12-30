@@ -55,7 +55,7 @@ test("funding initialization uses the authenticated UID and returns no-store", a
         amountMinor: 25000,
         currency: "NGN",
         status: "pending",
-        authorizationUrl: null,
+        authorizationUrl: "https://checkout.paystack.com/test-session",
         accessCode: "test-access-code",
         message: "Continue to secure checkout.",
       };
@@ -71,13 +71,14 @@ test("funding initialization uses the authenticated UID and returns no-store", a
     ownerUid: "customer-a", amount: "250.00", customerEmail: "customer@example.com",
     idempotencyKey: "test-idempotency-key-000001",
   });
-  assert.deepEqual(await response.json(), {
+  const body = await response.json();
+  assert.equal("accessCode" in body, false);
+  assert.deepEqual(body, {
     reference: "kizzpay_test",
     amountMinor: 25000,
     currency: "NGN",
     status: "pending",
-    authorizationUrl: null,
-    accessCode: "test-access-code",
+    authorizationUrl: "https://checkout.paystack.com/test-session",
     message: "Continue to secure checkout.",
     replayed: false,
   });
@@ -125,8 +126,31 @@ test("a replayed initialized funding request returns the original checkout detai
   assert.equal(response.status, 200);
   const body = await response.json();
   assert.equal(body.reference, reference);
-  assert.equal(body.accessCode, "test-access-code");
+  assert.equal(body.authorizationUrl, "https://checkout.paystack.com/test-session");
+  assert.equal("accessCode" in body, false);
   assert.equal(body.replayed, true);
+});
+
+test("a replayed initialization without a hosted checkout URL remains pending", async () => {
+  const service = {
+    async initialize() {
+      return {
+        reference: "kizzpay_abcdef0123456789abcdef0123456789",
+        amountMinor: 50000,
+        currency: "NGN",
+        status: "pending",
+        authorizationUrl: null,
+        accessCode: null,
+        replayed: true,
+      };
+    },
+    async verify() {},
+  };
+  const response = await request(makeApp({ service }), "/api/wallet-funding/initialize", { amount: "500.00" });
+  assert.equal(response.status, 202);
+  const body = await response.json();
+  assert.equal(body.status, "pending");
+  assert.equal("accessCode" in body, false);
 });
 
 test("funding initialization rejects non-string amounts", async () => {
