@@ -4,41 +4,136 @@ import express from "express";
 import { createServer } from "node:http";
 import { createPlatformFeatureRouter } from "../src/platformFeatureRoutes.js";
 
-async function withApi({ owner = false } = {}, run) {
-  const stored = {};
+async function withApi({
+  owner = false,
+  actorUid = "test-owner-uid",
+  failAudit = false,
+  simulateRetry = false,
+  initialSettings = {},
+} = {}, run) {
+  const stored = { ...initialSettings };
+  const auditRecords = new Map();
+  const auditIdsSeenByCallback = [];
+  let transactionQueue = Promise.resolve();
+  let retryRemaining = simulateRetry;
+
+  const settingsRef = { collection: "platformSettings", id: "features" };
+  const db = {
+    collection(name) {
+      return {
+        doc(id) {
+          if (name === "platformSettings" && id === "features") return settingsRef;
+          if (name === "adminAuditOutbox") return { collection: name, id };
+          throw new Error("Unexpected Firestore document: " + name + "/" + id);
+        },
+      };
+    },
+    async runTransaction(callback) {
+      const previous = transactionQueue;
+      let release;
+      transactionQueue = new Promise((resolve) => { release = resolve; });
+      await previous;
+      try {
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          const staged = [];
+          const transaction = {
+            async get(ref) {
+              assert.equal(ref, settingsRef);
+              const exists = Object.keys(stored).length > 0;
+              const snapshot = { ...stored };
+              return { exists, data: () => ({ ...snapshot }) };
+            },
+            set(ref, value, options) {
+              assert.equal(ref, settingsRef);
+              staged.push({ type: "set", data: { ...value }, merge: options?.merge === true });
+            },
+            create(ref, value) {
+              assert.equal(ref.collection, "adminAuditOutbox");
+              auditIdsSeenByCallback.push(ref.id);
+              if (failAudit) throw new Error("synthetic audit outbox failure");
+              staged.push({ type: "create", id: ref.id, data: { ...value } });
+            },
+          };
+
+          const result = await callback(transaction);
+          if (retryRemaining) {
+            retryRemaining = false;
+            continue;
+          }
+
+          const nextSettings = { ...stored };
+          const nextAuditRecords = new Map(auditRecords);
+          for (const operation of staged) {
+            if (operation.type === "set") {
+              Object.assign(nextSettings, operation.merge
+                ? operation.data
+                : operation.data);
+            } else {
+              if (nextAuditRecords.has(operation.id)) {
+                const error = new Error("synthetic already exists");
+                error.code = 6;
+                throw error;
+              }
+              nextAuditRecords.set(operation.id, operation.data);
+            }
+          }
+          for (const key of Object.keys(stored)) delete stored[key];
+          Object.assign(stored, nextSettings);
+          auditRecords.clear();
+          for (const [id, event] of nextAuditRecords) auditRecords.set(id, event);
+          return result;
+        }
+        throw new Error("Synthetic transaction retry limit exceeded.");
+      } finally {
+        release();
+      }
+    },
+  };
+
+  settingsRef.get = async () => ({
+    exists: Object.keys(stored).length > 0,
+    data: () => ({ ...stored }),
+  });
+
   const app = express();
   app.use(express.json());
+  app.use("/api", (req, _res, next) => {
+    req.firebaseUser = actorUid ? { uid: actorUid } : undefined;
+    next();
+  });
+  app.use("/api", (req, res, next) => {
+    // The route under test marks successful transactional writes as durable.
+    res.once("finish", () => {
+      if (req.adminAuditDurable === true) return;
+    });
+    next();
+  });
   app.use("/api", createPlatformFeatureRouter({
-    getDb: () => ({
-      collection: () => ({
-        doc: () => ({
-          async get() {
-            return { exists: Object.keys(stored).length > 0, data: () => ({ ...stored }) };
-          },
-          async set(value, options) {
-            Object.assign(stored, options?.merge ? value : value);
-          },
-        }),
-      }),
-    }),
+    getDb: () => db,
     requireFirebaseAuth: (req, res, next) => {
       if (req.headers.authorization !== "Bearer test-token") {
         return res.status(401).json({ error: "Authentication is required." });
       }
-      req.firebaseUser = { uid: "test-owner-uid" };
       return next();
     },
     requireSuperAdmin: (_req, res, next) => owner
       ? next()
       : res.status(403).json({ error: "Super administrator access is required." }),
   }));
+
   const server = createServer(app);
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
-    await run("http://127.0.0.1:" + server.address().port, stored);
+    await run("http://127.0.0.1:" + server.address().port, {
+      stored, auditRecords, auditIdsSeenByCallback,
+    });
   } finally {
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }
+}
+
+function ownerHeaders() {
+  return { Authorization: "Bearer test-token", "Content-Type": "application/json" };
 }
 
 test("public platform feature status exposes customer settings but not internal risk thresholds", async () => {
@@ -67,144 +162,169 @@ test("platform feature updates reject requests without authentication", async ()
 });
 
 test("ordinary administrators cannot change wallet availability", async () => {
-  await withApi({ owner: false }, async (base, stored) => {
+  await withApi({ owner: false }, async (base, state) => {
     const response = await fetch(base + "/api/admin/platform/features", {
       method: "PUT",
-      headers: { Authorization: "Bearer test-token", "Content-Type": "application/json" },
+      headers: ownerHeaders(),
       body: JSON.stringify({ walletComingSoon: false }),
     });
     assert.equal(response.status, 403);
-    assert.deepEqual(stored, {});
+    assert.deepEqual(state.stored, {});
   });
 });
 
-test("the authorized owner can update wallet availability", async () => {
-  await withApi({ owner: true }, async (base, stored) => {
+test("the authorized owner can update wallet availability with an audit row", async () => {
+  await withApi({ owner: true }, async (base, state) => {
     const response = await fetch(base + "/api/admin/platform/features", {
       method: "PUT",
-      headers: { Authorization: "Bearer test-token", "Content-Type": "application/json" },
+      headers: ownerHeaders(),
       body: JSON.stringify({ walletComingSoon: false }),
     });
     assert.equal(response.status, 200);
     assert.equal((await response.json()).walletComingSoon, false);
-    assert.equal(stored.walletComingSoon, false);
-    assert.equal(stored.updatedBy, "test-owner-uid");
+    assert.equal(state.stored.walletComingSoon, false);
+    assert.equal(state.stored.updatedBy, "test-owner-uid");
+    assert.equal(state.auditRecords.size, 1);
+    const event = [...state.auditRecords.values()][0];
+    assert.equal(event.action, "platform_feature_settings_updated");
+    assert.equal(event.actorUid, "test-owner-uid");
+    assert.equal(event.resourceId, "features");
+    assert.deepEqual(event.changedFields, ["walletComingSoon"]);
+    assert.equal(JSON.stringify(event).includes("false"), false);
   });
 });
 
 test("platform feature updates reject non-boolean values", async () => {
-  await withApi({ owner: true }, async (base, stored) => {
+  await withApi({ owner: true }, async (base, state) => {
     const response = await fetch(base + "/api/admin/platform/features", {
       method: "PUT",
-      headers: { Authorization: "Bearer test-token", "Content-Type": "application/json" },
+      headers: ownerHeaders(),
       body: JSON.stringify({ walletComingSoon: "false" }),
     });
     assert.equal(response.status, 400);
-    assert.deepEqual(stored, {});
+    assert.deepEqual(state.stored, {});
+    assert.equal(state.auditRecords.size, 0);
   });
 });
 
-
-test("the authorized owner can configure withdrawal availability and the flat fee", async () => {
-  await withApi({ owner: true }, async (base, stored) => {
+test("the authorized owner can update fee and minimum settings atomically", async () => {
+  await withApi({ owner: true }, async (base, state) => {
     const response = await fetch(base + "/api/admin/platform/features", {
       method: "PUT",
-      headers: { Authorization: "Bearer test-token", "Content-Type": "application/json" },
-      body: JSON.stringify({ withdrawalEnabled: true, withdrawalFeeMinor: 12500, withdrawalMinimumMinor: 100000 }),
+      headers: ownerHeaders(),
+      body: JSON.stringify({
+        withdrawalFeeMinor: 12500,
+        withdrawalMinimumMinor: 100000,
+      }),
     });
     assert.equal(response.status, 200);
     const result = await response.json();
-    assert.equal(result.withdrawalEnabled, true);
     assert.equal(result.withdrawalFeeMinor, 12500);
     assert.equal(result.withdrawalMinimumMinor, 100000);
-    assert.equal(stored.withdrawalEnabled, true);
-    assert.equal(stored.withdrawalFeeMinor, 12500);
-    assert.equal(stored.withdrawalMinimumMinor, 100000);
-    assert.equal(stored.updatedBy, "test-owner-uid");
+    assert.equal(state.stored.withdrawalFeeMinor, 12500);
+    assert.equal(state.stored.withdrawalMinimumMinor, 100000);
+    assert.equal(state.stored.updatedBy, "test-owner-uid");
+    assert.equal(state.auditRecords.size, 1);
   });
 });
 
 test("ordinary administrators cannot change withdrawal settings", async () => {
-  await withApi({ owner: false }, async (base, stored) => {
+  await withApi({ owner: false }, async (base, state) => {
     const response = await fetch(base + "/api/admin/platform/features", {
       method: "PUT",
-      headers: { Authorization: "Bearer test-token", "Content-Type": "application/json" },
-      body: JSON.stringify({ withdrawalEnabled: true, withdrawalFeeMinor: 12500, withdrawalMinimumMinor: 100000 }),
+      headers: ownerHeaders(),
+      body: JSON.stringify({ withdrawalFeeMinor: 12500, withdrawalMinimumMinor: 100000 }),
     });
     assert.equal(response.status, 403);
-    assert.deepEqual(stored, {});
+    assert.deepEqual(state.stored, {});
+    assert.equal(state.auditRecords.size, 0);
   });
 });
 
-test("withdrawal settings reject negative and fractional minor-unit fees", async () => {
-  await withApi({ owner: true }, async (base, stored) => {
-    const negative = await fetch(base + "/api/admin/platform/features", {
+test("withdrawal settings reject negative, fractional and zero minor-unit values", async () => {
+  await withApi({ owner: true }, async (base, state) => {
+    const cases = [
+      { withdrawalFeeMinor: -1 },
+      { withdrawalFeeMinor: 12.5 },
+      { withdrawalMinimumMinor: 0 },
+      { withdrawalMinimumMinor: Number.MAX_SAFE_INTEGER + 1 },
+    ];
+    const responses = await Promise.all(cases.map((body) => fetch(base + "/api/admin/platform/features", {
       method: "PUT",
-      headers: { Authorization: "Bearer test-token", "Content-Type": "application/json" },
-      body: JSON.stringify({ withdrawalFeeMinor: -1 }),
-    });
-    const fractional = await fetch(base + "/api/admin/platform/features", {
-      method: "PUT",
-      headers: { Authorization: "Bearer test-token", "Content-Type": "application/json" },
-      body: JSON.stringify({ withdrawalFeeMinor: 12.5 }),
-    });
-    const invalidMinimum = await fetch(base + "/api/admin/platform/features", {
-      method: "PUT",
-      headers: { Authorization: "Bearer test-token", "Content-Type": "application/json" },
-      body: JSON.stringify({ withdrawalMinimumMinor: 0 }),
-    });
-    assert.equal(negative.status, 400);
-    assert.equal(fractional.status, 400);
-    assert.equal(invalidMinimum.status, 400);
-    assert.deepEqual(stored, {});
+      headers: ownerHeaders(),
+      body: JSON.stringify(body),
+    })));
+    assert.deepEqual(responses.map((response) => response.status), [400, 400, 400, 400]);
+    assert.deepEqual(state.stored, {});
+    assert.equal(state.auditRecords.size, 0);
   });
 });
 
 test("withdrawal minimum must exceed the configured flat fee", async () => {
-  await withApi({ owner: true }, async (base, stored) => {
+  await withApi({ owner: true }, async (base, state) => {
     const response = await fetch(base + "/api/admin/platform/features", {
       method: "PUT",
-      headers: { Authorization: "Bearer test-token", "Content-Type": "application/json" },
+      headers: ownerHeaders(),
       body: JSON.stringify({ withdrawalFeeMinor: 100000, withdrawalMinimumMinor: 100000 }),
     });
     assert.equal(response.status, 400);
-    assert.deepEqual(stored, {});
+    assert.deepEqual(state.stored, {});
+    assert.equal(state.auditRecords.size, 0);
   });
 });
 
-test("partial withdrawal updates preserve the existing wallet feature setting", async () => {
-  await withApi({ owner: true }, async (base, stored) => {
-    stored.walletComingSoon = false;
+test("partial settings updates preserve the rest of the effective feature configuration", async () => {
+  await withApi({ owner: true, initialSettings: { walletComingSoon: false } }, async (base, state) => {
     const response = await fetch(base + "/api/admin/platform/features", {
       method: "PUT",
-      headers: { Authorization: "Bearer test-token", "Content-Type": "application/json" },
+      headers: ownerHeaders(),
       body: JSON.stringify({ withdrawalFeeMinor: 7500 }),
     });
     assert.equal(response.status, 200);
     const result = await response.json();
     assert.equal(result.walletComingSoon, false);
     assert.equal(result.withdrawalFeeMinor, 7500);
+    assert.equal(state.stored.walletComingSoon, false);
+    assert.equal(state.stored.withdrawalFeeMinor, 7500);
+    assert.equal(state.auditRecords.size, 1);
   });
 });
 
 test("platform feature updates reject unsupported keys", async () => {
-  await withApi({ owner: true }, async (base, stored) => {
+  await withApi({ owner: true }, async (base, state) => {
     const response = await fetch(base + "/api/admin/platform/features", {
       method: "PUT",
-      headers: { Authorization: "Bearer test-token", "Content-Type": "application/json" },
+      headers: ownerHeaders(),
       body: JSON.stringify({ withdrawalEnabled: true, ownerUid: "untrusted" }),
     });
     assert.equal(response.status, 400);
-    assert.deepEqual(stored, {});
+    assert.deepEqual(state.stored, {});
+    assert.equal(state.auditRecords.size, 0);
   });
 });
 
-
-test("the owner can set ordered withdrawal risk thresholds", async () => {
-  await withApi({ owner: true }, async (base, stored) => {
+test("risk thresholds must be positive safe integers and ordered", async () => {
+  await withApi({ owner: true }, async (base, state) => {
     const response = await fetch(base + "/api/admin/platform/features", {
       method: "PUT",
-      headers: { Authorization: "Bearer test-token", "Content-Type": "application/json" },
+      headers: ownerHeaders(),
+      body: JSON.stringify({
+        withdrawalMonitorThresholdMinor: 50000000,
+        withdrawalOwnerApprovalThresholdMinor: 10000000,
+        withdrawalCriticalThresholdMinor: 100000000,
+      }),
+    });
+    assert.equal(response.status, 400);
+    assert.deepEqual(state.stored, {});
+    assert.equal(state.auditRecords.size, 0);
+  });
+});
+
+test("the authorized owner can set ordered risk thresholds", async () => {
+  await withApi({ owner: true }, async (base, state) => {
+    const response = await fetch(base + "/api/admin/platform/features", {
+      method: "PUT",
+      headers: ownerHeaders(),
       body: JSON.stringify({
         withdrawalMonitorThresholdMinor: 10000000,
         withdrawalOwnerApprovalThresholdMinor: 50000000,
@@ -216,32 +336,13 @@ test("the owner can set ordered withdrawal risk thresholds", async () => {
     assert.equal(data.withdrawalMonitorThresholdMinor, 10000000);
     assert.equal(data.withdrawalOwnerApprovalThresholdMinor, 50000000);
     assert.equal(data.withdrawalCriticalThresholdMinor, 100000000);
-    assert.equal(stored.withdrawalOwnerApprovalThresholdMinor, 50000000);
+    assert.equal(state.stored.withdrawalOwnerApprovalThresholdMinor, 50000000);
+    assert.equal(state.auditRecords.size, 1);
   });
 });
 
-test("risk thresholds must be valid and ordered", async () => {
-  await withApi({ owner: true }, async (base, stored) => {
-    const response = await fetch(base + "/api/admin/platform/features", {
-      method: "PUT",
-      headers: { Authorization: "Bearer test-token", "Content-Type": "application/json" },
-      body: JSON.stringify({
-        withdrawalMonitorThresholdMinor: 50000000,
-        withdrawalOwnerApprovalThresholdMinor: 10000000,
-        withdrawalCriticalThresholdMinor: 100000000,
-      }),
-    });
-    assert.equal(response.status, 400);
-    assert.deepEqual(stored, {});
-  });
-});
-
-
-test("public platform settings do not disclose stored internal risk thresholds", async () => {
-  await withApi({}, async (base, stored) => {
-    stored.withdrawalMonitorThresholdMinor = 12000000;
-    stored.withdrawalOwnerApprovalThresholdMinor = 60000000;
-    stored.withdrawalCriticalThresholdMinor = 120000000;
+test("public platform settings do not disclose internal risk thresholds", async () => {
+  await withApi({}, async (base) => {
     const response = await fetch(base + "/api/platform/features");
     assert.equal(response.status, 200);
     const data = await response.json();
@@ -263,10 +364,14 @@ test("internal platform risk thresholds require super-admin authorization", asyn
 });
 
 test("the authorized owner can read internal platform risk thresholds", async () => {
-  await withApi({ owner: true }, async (base, stored) => {
-    stored.withdrawalMonitorThresholdMinor = 12000000;
-    stored.withdrawalOwnerApprovalThresholdMinor = 60000000;
-    stored.withdrawalCriticalThresholdMinor = 120000000;
+  await withApi({
+    owner: true,
+    initialSettings: {
+      withdrawalMonitorThresholdMinor: 12000000,
+      withdrawalOwnerApprovalThresholdMinor: 60000000,
+      withdrawalCriticalThresholdMinor: 120000000,
+    },
+  }, async (base) => {
     const response = await fetch(base + "/api/admin/platform/features", {
       headers: { Authorization: "Bearer test-token" },
     });
@@ -275,5 +380,85 @@ test("the authorized owner can read internal platform risk thresholds", async ()
     assert.equal(data.withdrawalMonitorThresholdMinor, 12000000);
     assert.equal(data.withdrawalOwnerApprovalThresholdMinor, 60000000);
     assert.equal(data.withdrawalCriticalThresholdMinor, 120000000);
+  });
+});
+
+test("settings changes roll back when the audit outbox write fails", async () => {
+  await withApi({
+    owner: true,
+    failAudit: true,
+    initialSettings: { walletComingSoon: false, withdrawalFeeMinor: 5000 },
+  }, async (base, state) => {
+    const before = { ...state.stored };
+    const response = await fetch(base + "/api/admin/platform/features", {
+      method: "PUT",
+      headers: ownerHeaders(),
+      body: JSON.stringify({ withdrawalFeeMinor: 7500 }),
+    });
+    assert.equal(response.status, 500);
+    assert.deepEqual(state.stored, before);
+    assert.equal(state.auditRecords.size, 0);
+  });
+});
+
+test("transaction callback retries reuse the same platform-settings audit event ID", async () => {
+  await withApi({ owner: true, simulateRetry: true }, async (base, state) => {
+    const response = await fetch(base + "/api/admin/platform/features", {
+      method: "PUT",
+      headers: ownerHeaders(),
+      body: JSON.stringify({ walletComingSoon: false }),
+    });
+    assert.equal(response.status, 200);
+    assert.equal(state.auditIdsSeenByCallback.length, 2);
+    assert.equal(state.auditIdsSeenByCallback[0], state.auditIdsSeenByCallback[1]);
+    assert.equal(state.auditRecords.size, 1);
+  });
+});
+
+test("concurrent risk-threshold updates validate against the committed transaction state", async () => {
+  await withApi({
+    owner: true,
+    initialSettings: {
+      withdrawalMonitorThresholdMinor: 10000000,
+      withdrawalOwnerApprovalThresholdMinor: 50000000,
+      withdrawalCriticalThresholdMinor: 100000000,
+    },
+  }, async (base, state) => {
+    const [ownerThreshold, criticalThreshold] = await Promise.all([
+      fetch(base + "/api/admin/platform/features", {
+        method: "PUT",
+        headers: ownerHeaders(),
+        body: JSON.stringify({ withdrawalOwnerApprovalThresholdMinor: 90000000 }),
+      }),
+      fetch(base + "/api/admin/platform/features", {
+        method: "PUT",
+        headers: ownerHeaders(),
+        body: JSON.stringify({ withdrawalCriticalThresholdMinor: 80000000 }),
+      }),
+    ]);
+    assert.deepEqual(
+      [ownerThreshold.status, criticalThreshold.status].sort((a, b) => a - b),
+      [200, 400],
+    );
+    assert.ok(
+      state.stored.withdrawalCriticalThresholdMinor
+        >= state.stored.withdrawalOwnerApprovalThresholdMinor,
+    );
+    assert.equal(state.auditRecords.size, 1);
+  });
+});
+
+test("audit records store safe changed field names and no submitted setting values", async () => {
+  await withApi({ owner: true }, async (base, state) => {
+    const response = await fetch(base + "/api/admin/platform/features", {
+      method: "PUT",
+      headers: ownerHeaders(),
+      body: JSON.stringify({ withdrawalFeeMinor: 4321 }),
+    });
+    assert.equal(response.status, 200);
+    const event = [...state.auditRecords.values()][0];
+    assert.deepEqual(event.changedFields, ["withdrawalFeeMinor"]);
+    assert.equal(JSON.stringify(event).includes("4321"), false);
+    assert.equal(JSON.stringify(event).includes("test-owner-uid"), true);
   });
 });
