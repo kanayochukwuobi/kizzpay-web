@@ -218,16 +218,43 @@ test("super-admin service-product operations commit public, private and audit re
   });
 });
 
-test("service-product creation and update roll back when audit outbox creation fails", async () => {
+test("create, update and delete roll back when audit outbox creation fails", async () => {
   await withApi(async (base, state) => {
-    const response = await fetch(base + "/api/admin/service-products", {
+    const create = await fetch(base + "/api/admin/service-products", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(product),
     });
-    assert.equal(response.status, 500);
+    assert.equal(create.status, 500);
     assert.equal(state.stores.serviceProducts.size, 0);
     assert.equal(state.stores.privateServiceProductConfig.size, 0);
+    assert.equal(state.stores.adminAuditOutbox.size, 0);
+
+    state.stores.serviceProducts.set("existing-product", {
+      service: "gift_cards",
+      name: "Before",
+      metadata: null,
+    });
+    state.stores.privateServiceProductConfig.set("existing-product", {
+      metadata: "private before",
+    });
+
+    const update = await fetch(base + "/api/admin/service-products/existing-product", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(product),
+    });
+    assert.equal(update.status, 500);
+    assert.equal(state.stores.serviceProducts.get("existing-product").name, "Before");
+    assert.equal(state.stores.privateServiceProductConfig.get("existing-product").metadata, "private before");
+    assert.equal(state.stores.adminAuditOutbox.size, 0);
+
+    const remove = await fetch(base + "/api/admin/service-products/existing-product", {
+      method: "DELETE",
+    });
+    assert.equal(remove.status, 500);
+    assert.equal(state.stores.serviceProducts.get("existing-product").name, "Before");
+    assert.equal(state.stores.privateServiceProductConfig.get("existing-product").metadata, "private before");
     assert.equal(state.stores.adminAuditOutbox.size, 0);
   }, { failOutbox: true });
 });
