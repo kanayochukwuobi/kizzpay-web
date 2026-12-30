@@ -17,6 +17,10 @@ const WEBHOOK_EVENT_CURSOR_SCOPE = {
 const REFUND_STATUSES = new Set([
   "pending", "processing", "needs_attention", "failed", "processed", "partially_refunded",
 ]);
+const WEBHOOK_OUTCOMES = new Set([
+  "credited", "ignored_missing_payment", "refund_status_recorded",
+  "withdrawal_successful", "withdrawal_failed", "withdrawal_reversed", "ignored_missing_withdrawal",
+]);
 
 function maskReference(reference) {
   return typeof reference === "string" && reference.length > 18
@@ -144,6 +148,7 @@ function classifyWebhookQueueState(id, event, nowMs) {
   }
   if (event.status === "failed") return "dead_letter";
   if (event.status === "completed") {
+    if (!WEBHOOK_OUTCOMES.has(event.outcome)) return "invalid_event_state";
     return ["ignored_missing_payment", "ignored_missing_withdrawal"].includes(event.outcome)
       ? "completed_missing_parent" : "completed";
   }
@@ -535,10 +540,6 @@ export function createPaymentReconciliationRouter({
           "charge.success", "refund.pending", "refund.processing", "refund.needs-attention",
           "refund.failed", "refund.processed", "transfer.success", "transfer.failed", "transfer.reversed",
         ]);
-        const allowedOutcomes = new Set([
-          "credited", "ignored_missing_payment", "refund_status_recorded",
-          "withdrawal_successful", "withdrawal_failed", "withdrawal_reversed", "ignored_missing_withdrawal",
-        ]);
         const eventType = allowedEventTypes.has(data.eventType) ? data.eventType : "unknown";
         const isMissingParentOutcome = ["ignored_missing_payment", "ignored_missing_withdrawal"].includes(data.outcome);
         const needsReview = queueState === "dead_letter" || queueState === "completed_missing_parent"
@@ -552,7 +553,7 @@ export function createPaymentReconciliationRouter({
           reference: maskReference(typeof data.reference === "string" ? data.reference : ""),
           status: ["pending", "completed", "failed"].includes(data.status) ? data.status : "unknown",
           queueState,
-          outcome: allowedOutcomes.has(data.outcome) ? data.outcome : null,
+          outcome: WEBHOOK_OUTCOMES.has(data.outcome) ? data.outcome : null,
           parentIntegrity,
           deliveryUniquenessStatus,
           parentKind: eventType.startsWith("transfer.") ? "withdrawal" : "payment",
