@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { createLedgerTransaction } from "../wallet/ledgerModel.js";
 import { buildWalletBalanceDocumentId, buildWalletBalanceMigrationDocumentId } from "../wallet/walletBalanceIds.js";
 import { buildLedgerDocumentId } from "../wallet/firestoreLedgerStore.js";
+import { containsLegacyWalletField } from "../wallet/legacyWalletFieldDetector.js";
 
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const validOwner = (value) => typeof value === "string" && value.trim().length > 0 && value.length <= 128;
@@ -364,6 +365,7 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
       const beneficiaryRef = beneficiaryCollection.doc(input.beneficiaryId);
       const balanceRef = db.collection("walletAccounts")
         .doc(buildWalletBalanceDocumentId(ownerUid, "spend", "NGN"));
+      const userRef = db.collection("users").doc(ownerUid);
       const migrationRef = db.collection("walletBalanceMigrations")
         .doc(buildWalletBalanceMigrationDocumentId(ownerUid));
       const fingerprint = hash(JSON.stringify([
@@ -381,11 +383,16 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           }
           return Object.freeze({ created: false, request: Object.freeze({ id: requestId, ...existing }) });
         }
-        const [beneficiarySnapshot, migrationSnapshot, balanceSnapshot] = await Promise.all([
+        const [userSnapshot, beneficiarySnapshot, migrationSnapshot, balanceSnapshot] = await Promise.all([
+          transaction.get(userRef),
           transaction.get(beneficiaryRef),
           transaction.get(migrationRef),
           transaction.get(balanceRef),
         ]);
+        if (userSnapshot.exists && containsLegacyWalletField(userSnapshot.data() || {})) {
+          throw fail("Legacy wallet information requires manual review before a new withdrawal can be reserved.",
+            "WALLET_BALANCE_MIGRATION_REQUIRED");
+        }
         if (!beneficiarySnapshot.exists || beneficiarySnapshot.data()?.ownerUid !== ownerUid
           || beneficiarySnapshot.data()?.status !== "active") {
           throw fail("The selected bank account was not found.", "WITHDRAWAL_BENEFICIARY_NOT_FOUND");
