@@ -464,15 +464,18 @@ export function analyzeWalletBalancePreflight(input) {
           addIssue(issues, "WALLET_SUMMARY_IDENTITY_OR_BALANCE_INVALID", "BLOCKED", "walletAccounts");
           continue;
         }
-        const reservedMinor = summary.reservedMinor === undefined ? 0 : summary.reservedMinor;
-        if (summary.reservedMinor === undefined) {
-          addIssue(issues, "RESERVED_MINOR_FIELD_ABSENT", "INFO", "walletAccounts");
-        }
-        if (!validMinor(reservedMinor, true) || reservedMinor > summary.balanceMinor) {
-          addIssue(issues, "WALLET_SUMMARY_RESERVATION_INVALID", "BLOCKED", "walletAccounts");
-        }
-        if (walletType !== "spend" && reservedMinor !== 0) {
-          addIssue(issues, "SAVINGS_WALLET_HAS_RESERVATION", "BLOCKED", "walletAccounts");
+        if (!Object.hasOwn(summary, "reservedMinor")) {
+          // Older backfills omitted this field. Do not infer that a missing
+          // reservation amount means zero; that requires independent review.
+          addIssue(issues, "RESERVED_MINOR_FIELD_ABSENT", "MANUAL_REVIEW_REQUIRED", "walletAccounts");
+        } else {
+          const reservedMinor = summary.reservedMinor;
+          if (!validMinor(reservedMinor, true) || reservedMinor > summary.balanceMinor) {
+            addIssue(issues, "WALLET_SUMMARY_RESERVATION_INVALID", "BLOCKED", "walletAccounts");
+          }
+          if (walletType !== "spend" && reservedMinor !== 0) {
+            addIssue(issues, "SAVINGS_WALLET_HAS_RESERVATION", "BLOCKED", "walletAccounts");
+          }
         }
         if (summary.balanceMinor !== calculatedBalances.get(key)) {
           addIssue(issues, "LEDGER_AND_SUMMARY_BALANCE_MISMATCH", "BLOCKED", "walletAccounts");
@@ -663,8 +666,8 @@ export function analyzeWalletBalancePreflight(input) {
     }
 
     const spendSummary = summaryById.get(buildWalletBalanceDocumentId(ownerUid, "spend", "NGN"));
-    if (spendSummary) {
-      const reservedMinor = spendSummary.data.reservedMinor === undefined ? 0 : spendSummary.data.reservedMinor;
+    if (spendSummary && Object.hasOwn(spendSummary.data, "reservedMinor")) {
+      const reservedMinor = spendSummary.data.reservedMinor;
       if (validMinor(reservedMinor, true) && reservedMinor !== expectedReservedMinor) {
         addIssue(issues, "ACTIVE_WITHDRAWAL_RESERVATION_MISMATCH", "BLOCKED", "walletAccounts");
       }
@@ -693,6 +696,12 @@ export function analyzeWalletBalancePreflight(input) {
       }
       if (transactionType === "wallet_refund") {
         addIssue(issues, "WALLET_REFUND_JOURNAL_UNVERIFIED", "MANUAL_REVIEW_REQUIRED", "walletLedger");
+      } else if (transactionType !== "wallet_funding" && transactionType !== "wallet_withdrawal") {
+        // The ledger model intentionally accepts extensible transaction types.
+        // Only funding and withdrawal currently have source records reconciled
+        // by this preflight. A balanced journal alone is not proof of origin.
+        addIssue(issues, "LEDGER_TRANSACTION_TYPE_SOURCE_UNVERIFIED",
+          "MANUAL_REVIEW_REQUIRED", "walletLedger");
       }
 
       if (isWithdrawalKey) {
