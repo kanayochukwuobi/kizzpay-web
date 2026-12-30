@@ -299,7 +299,7 @@ export function analyzeWalletBalancePreflight(input) {
       if (ledgerById.has(row.id)) {
         addIssue(issues, "DUPLICATE_LEDGER_DOCUMENT_ID", "BLOCKED", "walletLedger");
       }
-      const normalized = { id: row.id, ...record, transaction: validated };
+      const normalized = { ...record, id: row.id, transaction: validated };
       ledgerById.set(row.id, normalized);
       validatedLedgers.push(normalized);
 
@@ -407,7 +407,7 @@ export function analyzeWalletBalancePreflight(input) {
         continue;
       }
       if (!paymentsByReference.has(payment.reference)) paymentsByReference.set(payment.reference, []);
-      paymentsByReference.get(payment.reference).push({ id: row.id, ...payment });
+      paymentsByReference.get(payment.reference).push({ ...payment, id: row.id });
       if (!KNOWN_PAYMENT_STATUSES.has(payment.status)) {
         addIssue(issues, "PAYMENT_STATUS_UNKNOWN", "MANUAL_REVIEW_REQUIRED", "walletPayments");
       }
