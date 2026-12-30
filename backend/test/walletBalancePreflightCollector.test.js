@@ -219,3 +219,28 @@ test("rejects a snapshot that exceeds the total page budget across collections",
     (error) => error.code === "PREFLIGHT_TOTAL_PAGE_LIMIT_EXCEEDED",
   );
 });
+
+test("aborts when the snapshot exceeds its configured wall-clock budget", async () => {
+  const rows = sourceRows();
+  const baseTime = Date.parse(READ_TIME);
+  let clockCalls = 0;
+  let pageCalls = 0;
+  await assert.rejects(
+    () => collectWalletBalancePreflightSnapshot({
+      readPage: async ({ collection, readTime }) => {
+        pageCalls += 1;
+        return {
+          documents: rows[collection],
+          hasMore: false,
+          nextCursor: null,
+          readTime,
+        };
+      },
+      readTime: READ_TIME,
+      maxDurationMs: 10,
+      now: () => new Date(baseTime + clockCalls++ * 20).toISOString(),
+    }),
+    (error) => error.code === "PREFLIGHT_TIME_LIMIT_EXCEEDED",
+  );
+  assert.equal(pageCalls, 0);
+});
