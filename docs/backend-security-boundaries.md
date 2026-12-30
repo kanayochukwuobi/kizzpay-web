@@ -1,0 +1,115 @@
+# Backend Authorization, Secrets and Firestore Security Review
+
+Review target: `financial-readonly-hardening`
+
+This document records source-level findings. It does not certify deployed infrastructure, Firebase project settings, hosting configuration, secret-manager configuration, or production data.
+
+## 1. Authorization controls confirmed in source
+
+### Firebase authentication
+
+- Bearer Firebase ID tokens are verified by the backend.
+- Token revocation is checked during verification.
+- Email verification is required before protected API routes proceed.
+- Administrator role is re-read from `users/{uid}` for each protected request.
+
+### Administrator roles
+
+- General catalogue administration requires Firebase authentication and a current Firestore role of `admin`.
+- Sensitive owner-only routes additionally require a configured super-admin UID, matching verified email, and the Firestore admin role.
+- Payment reconciliation and security-event history are super-admin protected.
+- Internal platform risk thresholds are now read from a super-admin-only endpoint; the public feature endpoint returns customer-facing settings only.
+- High-value administrative approval routes have separate owner authorization and recent-authentication checks.
+
+### Route authorization map
+
+| Route group | Required authorization |
+|---|---|
+| Catalogue data plans, games, promotions, services and airtime networks | Verified admin |
+| Service-product management | Super admin |
+| Payment reconciliation | Super admin |
+| Security-event history | Super admin |
+| Internal platform settings | Super admin |
+| Customer wallet and funding-attempt history | Firebase-authenticated owner |
+| Withdrawal register | Verified admin |
+| High-value withdrawal approval and Paystack transfer approvals | Super admin |
+| Paystack transfer callback | High-entropy configured callback token |
+
+Public catalogue and product read routes are intentional customer-facing reads; they do not expose private payment, wallet or provider records.
+
+## 2. Firestore rules confirmed in source
+
+The reviewed rules deny browser-client access to:
+
+- `walletAccounts`
+- `walletLedger`
+- `walletPayments`
+- `walletFundingRequests`
+- `paystackWebhookEvents`
+- `withdrawalBeneficiaries`
+- `withdrawalRequests`
+- `customerTransactionPins`
+- `securityEvents`
+
+Other backend-owned metadata collections are also explicitly denied. No broad catch-all client read/write allowance was found in the reviewed rules; unmatched paths default to denial.
+
+The `users/{uid}` rules allow a customer to read their own profile, create only a customer-role profile, and update a small set of non-privileged profile fields. Role and verification changes are not customer-editable.
+
+These rules do not constrain Firebase Admin SDK access. Backend routes must continue enforcing ownership and role checks.
+
+## 3. Secret-handling controls confirmed in source
+
+- Root Git ignore rules cover `.env`, `.env.*` (while allowing example files), and common Firebase service-account JSON naming patterns.
+- The tracked backend environment example contains placeholders rather than actual credentials.
+- Firebase Admin initialization requires a configured credentials path and explicit project ID, and rejects a mismatched existing default Admin app.
+- Transaction PIN functionality fails closed unless its pepper is at least 32 bytes.
+- Signed pagination routes fail closed when their cursor secret is absent or too short.
+- Paystack provider selection defaults to disabled and permits only the Test Mode key format.
+- The transfer-approval callback is mounted only when its configured path token is at least 32 bytes.
+- The security-log HMAC secret is optional; without it, raw IP addresses are not stored and the event has no network hash.
+
+A source review cannot establish whether any secret has ever been committed historically, whether current deployment values are strong, or whether Firebase IAM permissions are least-privilege. Those require repository secret scanning and deployment-side review.
+
+## 4. Deployment-dependent risks requiring verification
+
+### Trusted proxy and client IP handling
+
+The Express application does not currently configure `trust proxy`. The in-memory IP limiter relies on Express `req.ip`.
+
+- Direct-to-Node deployments can use the direct client address.
+- Behind a reverse proxy, the observed address may be the proxy address unless the exact trusted proxy topology is configured.
+- Trusting arbitrary forwarded headers is unsafe because clients may spoof them.
+
+Before deployment, configure an exact trusted proxy hop count or CIDR set based on the actual hosting topology, then verify observed client addresses using controlled requests.
+
+### Multi-instance rate limiting
+
+The current IP limiter is in-memory and single-instance. It is not a shared quota across multiple backend instances. Production deployments with multiple instances need edge throttling or a shared rate-limit store.
+
+### Transfer-approval callback URL token
+
+The machine callback uses a high-entropy secret in the URL path and is deliberately excluded from the general IP rate limiter to avoid interfering with provider callback bursts.
+
+The application security-event recorder redacts this token path. The deployment must also ensure reverse-proxy, hosting, tracing and access logs do not retain the unredacted callback URL. The token must be rotated if exposure is suspected.
+
+### Firebase credentials and IAM
+
+Verify the deployed Admin credential belongs to the intended Firebase project and has only the IAM permissions required by the backend. Prefer managed workload identity/Application Default Credentials in supported hosting environments rather than distributing long-lived service-account JSON keys.
+
+### Security-event retention
+
+The application writes a 90-day `expiresAt` field. Firestore TTL requires a separately configured and verified TTL policy for the `securityEvents` collection group. See `docs/security-event-retention.md`.
+
+## 5. Audit durability limitation
+
+Admin, security and account-session event writers now use stable event IDs, bounded retries and create-only Firestore writes.
+
+However, the global admin mutation recorder observes the response after the route has completed. It cannot make the business mutation and audit write atomic. If the process stops after the response but before the audit write commits, the audit record may be missing.
+
+A stronger guarantee requires a durable audit outbox or an audit record written as part of the same Firestore transaction/batch as the relevant administrative mutation. That must be implemented at the individual mutation boundary; it should not be simulated by an unawaited global response hook.
+
+## 6. Review conclusion
+
+No direct admin-route authorization bypass or broad client Firestore-rule allowance was identified in the reviewed files.
+
+The main remaining work is deployment verification (proxy trust, distributed rate limiting, callback URL redaction, IAM and TTL), durable audit-outbox design, and a repository-wide historical secret scan. These are distinct from the source-level role and Firestore protections already present.
