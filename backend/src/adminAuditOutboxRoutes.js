@@ -1,5 +1,6 @@
 import express from "express";
 import { createDataPlanCursorCodec } from "./dataPlanCursor.js";
+import { isValidAdminAuditOutboxEvent } from "./adminAuditOutbox.js";
 
 const PAGE_SIZE = 50;
 const CURSOR_SCOPE = { networkId: "admin_audit_outbox", category: "admin_audit_outbox" };
@@ -8,28 +9,18 @@ const SENSITIVE_FIELD = /password|token|secret|otp|email|phone|nin|bvn|identity|
 
 function safeEvent(document) {
   const data = document?.data && typeof document.data === "object" ? document.data : {};
-  const occurredAt = typeof data.occurredAt === "string" && Number.isFinite(Date.parse(data.occurredAt))
-    ? data.occurredAt : null;
-  if (data.category !== "admin_audit" || data.outcome !== "succeeded"
-    || typeof data.eventId !== "string" || data.eventId !== document.id
-    || typeof data.action !== "string" || !/^[a-z][a-z0-9_]{2,79}$/.test(data.action)
-    || typeof data.actorUid !== "string" || !data.actorUid
-    || typeof data.resourceType !== "string" || !data.resourceType
-    || typeof data.resourceId !== "string" || !data.resourceId || !occurredAt) return null;
-
-  const changedFields = Array.isArray(data.changedFields)
-    ? data.changedFields.filter((field) => typeof field === "string"
-      && SAFE_FIELD.test(field) && !SENSITIVE_FIELD.test(field)).slice(0, 30) : [];
+  if (!isValidAdminAuditOutboxEvent(data, { documentId: document?.id })) return null;
   return {
     id: document.id,
     action: data.action,
-    outcome: "succeeded",
+    outcome: data.outcome,
+    severity: data.severity,
     actorUid: data.actorUid,
     resourceType: data.resourceType,
     resourceId: data.resourceId,
-    changedFields,
-    method: ["POST", "PUT", "PATCH", "DELETE"].includes(data.method) ? data.method : null,
-    occurredAt,
+    changedFields: data.changedFields,
+    method: data.method,
+    occurredAt: data.occurredAt,
   };
 }
 
