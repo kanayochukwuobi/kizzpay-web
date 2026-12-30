@@ -484,7 +484,7 @@ export function createPaystackTestProvider({ secretKey, callbackUrl, fetchImpl =
         ? [...refunds].sort((a, b) =>
           Date.parse(b.providerUpdatedAt) - Date.parse(a.providerUpdatedAt))[0] || null
         : null;
-      const status = active.some((item) => String(item.status).toLowerCase() === "needs-attention") ? "needs_attention"
+      const status = active.some((item) => item.status === "needs_attention") ? "needs_attention"
         : active.some((item) => String(item.status).toLowerCase() === "processing") ? "processing"
           : active.length ? "pending"
             : processedAmountMinor >= expectedAmountMinor ? "processed"
@@ -494,8 +494,7 @@ export function createPaystackTestProvider({ secretKey, callbackUrl, fetchImpl =
         status,
         refundAmountMinor,
         processedAmountMinor,
-        refundReference: latest && typeof latest.reference === "string"
-          && /^[A-Za-z0-9_-]{8,64}$/.test(latest.reference) ? latest.reference : null,
+        refundReference: latest?.refundReference || null,
         refundProviderUpdatedAt: latest?.providerUpdatedAt || null,
         refundCount: refunds.length,
         transactionId,

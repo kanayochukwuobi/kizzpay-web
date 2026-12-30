@@ -630,6 +630,6 @@ test("refund store rejects observations without a valid provider update timestam
     () => store.markRefundStatus(payment().reference, "customer-a", {
       ...refundObservation([refundRecord({ status: "failed", providerUpdatedAt: null })]),
     }),
-    /provider refund update timestamp/,
+    /missing its update timestamp/,
   );
 });
