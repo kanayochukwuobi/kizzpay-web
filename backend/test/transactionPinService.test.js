@@ -94,3 +94,27 @@ test("fails closed without a configured server-side pepper", async () => {
     code: "TRANSACTION_PIN_SERVICE_UNAVAILABLE",
   });
 });
+
+test("treats malformed stored PIN records as unavailable and refuses verification", async () => {
+  const db = createMemoryDb();
+  const service = createTransactionPinService({ db, pepper });
+  const key = "customerTransactionPins/customer-a";
+  const valid = {
+    pinSalt: "a".repeat(32),
+    pinHash: Buffer.alloc(64, 7).toString("base64"),
+    failedAttempts: 0,
+    lockedUntil: 0,
+  };
+  for (const invalid of [
+    { ...valid, pinSalt: "not-a-salt" },
+    { ...valid, pinHash: "malformed" },
+    { ...valid, failedAttempts: -1 },
+    { ...valid, lockedUntil: Number.NaN },
+  ]) {
+    db.documents.set(key, invalid);
+    assert.equal((await service.getStatus({ uid: "customer-a" })).isSet, false);
+    await assert.rejects(service.verifyPin({ uid: "customer-a", pin: "4826" }), {
+      code: "TRANSACTION_PIN_RECORD_INVALID",
+    });
+  }
+});
