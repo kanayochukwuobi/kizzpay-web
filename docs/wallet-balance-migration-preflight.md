@@ -283,7 +283,7 @@ The concrete adapter in backend/src/wallet/firestoreWalletBalancePreflightSource
 
 Firestore documents a microsecond-precision readTime within the previous hour; with PITR enabled, a whole-minute read time can be used within the previous seven days, subject to earliestVersionTime. See the Firestore point-in-time recovery documentation. The collector does not validate these service-side time-window rules: the adapter must pass the timestamp through unchanged and fail if Firestore rejects it. Record the requested snapshot time, collection names, run start/end, counts and adapter version in the report, without logging document bodies or identifiers.
 
-The Admin SDK adapter exists, but the credential/bootstrap path, operator-controlled snapshot-time selection workflow, CLI, and real Firestore integration tests remain unimplemented. The adapter accepts an existing db instance; it does not initialize Firebase Admin or read credentials. Read-only transactions are not retried and have a finite transaction lifetime. Any timeout or failed page rejects the complete scan; no partial snapshot is returned. Until the operational workflow and adapter are independently reviewed and tested, do not point it at customer or production data. The existing balance-writing backfill remains unchanged and outside this read-only work.
+The Admin SDK adapter exists, but the credential/bootstrap path, operator-controlled snapshot-time selection workflow, CLI, and real Firestore integration tests remain unimplemented. The adapter accepts an existing db instance; it does not initialize Firebase Admin or read credentials. Read-only transactions do not lock documents and are not retried. Firestore transactions time out after 270 seconds and after 60 seconds with no reads. Any timeout or failed page rejects the complete scan; no partial snapshot is returned. Until the operational workflow and adapter are independently reviewed and tested, do not point it at customer or production data. The existing balance-writing backfill remains unchanged and outside this read-only work.
 
 ## 14. Bounded Firestore snapshot collection
 
@@ -318,7 +318,7 @@ The new collector test file at backend/test/walletBalancePreflightCollector.test
 
 ### Firestore Admin source adapter tests
 
-The adapter fixture suite at backend/test/firestoreWalletBalancePreflightSource.test.js contains four cases: one read-only transaction covers all seven collections and multiple pages; a collection read failure aborts the result; a mismatched QuerySnapshot.readTime is rejected; and a database without transaction support is rejected. These tests use a mocked database and do not contact Firestore or load credentials. They have not been executed.
+The adapter fixture suite at backend/test/firestoreWalletBalancePreflightSource.test.js contains five cases: one read-only transaction covers all seven collections and multiple pages; a collection read failure aborts the result; a mismatched QuerySnapshot.readTime is rejected; a database without transaction support is rejected; and a timestamp finer than microsecond precision is rejected. These tests use a mocked database and do not contact Firestore or load credentials. They have not been executed.
 
 
-The full preflight fixture set now consists of 23 pure-analyzer cases, 11 generic collector cases and four mocked Firestore Admin adapter cases (38 total cases). None have been executed in this work session.
+The full preflight fixture set now consists of 23 pure-analyzer cases, 11 generic collector cases and five mocked Firestore Admin adapter cases (39 total cases). None have been executed in this work session.
