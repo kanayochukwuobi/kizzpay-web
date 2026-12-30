@@ -136,3 +136,15 @@ test("rejects a Firestore database without transaction support", async () => {
     (error) => error.code === "PREFLIGHT_CONFIGURATION_INVALID",
   );
 });
+
+test("rejects read times finer than Firestore microsecond precision", async () => {
+  const { db } = mockFirestore(rowsFor());
+  await assert.rejects(
+    () => collectFirestoreWalletBalancePreflightSnapshot({
+      db,
+      readTime: "2026-12-29T10:00:00.000000001Z",
+      now: () => READ_TIME,
+    }),
+    (error) => error.code === "PREFLIGHT_READ_TIME_INVALID",
+  );
+});
