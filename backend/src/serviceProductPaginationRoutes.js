@@ -2,6 +2,7 @@ import express from "express";
 import { createDataPlanCursorCodec } from "./dataPlanCursor.js";
 import { safePublicUrl } from "./safePublicUrl.js";
 import { createAdminReadAccessMiddleware } from "./adminReadAccessAudit.js";
+import { sanitizeServiceProductMetadata } from "./serviceProductMetadata.js";
 
 const PAGE_SIZE = 24;
 const ADMIN_PAGE_SIZE = 50;
@@ -87,11 +88,11 @@ export function createServiceProductPaginationRouter({
         const snapshots = refs.length ? await getDb().getAll(...refs) : [];
         const privateById = new Map(snapshots.map((snapshot) => [
           snapshot.id,
-          snapshot.exists ? String(snapshot.data()?.metadata || "") : "",
+          snapshot.exists ? sanitizeServiceProductMetadata(snapshot.data()?.metadata) : "",
         ]));
         const legacyById = new Map(page.documents.map(({ id, data = {} }) => [
           id,
-          typeof data.metadata === "string" ? data.metadata : "",
+          sanitizeServiceProductMetadata(data.metadata),
         ]));
         for (const item of products) {
           item.metadata = privateById.get(item.id) || legacyById.get(item.id) || "";

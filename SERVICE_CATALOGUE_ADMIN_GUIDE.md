@@ -44,6 +44,12 @@ Changes are read by both customer pages from the same API. No frontend catalogue
 
 Changing a service to **Available** does not create a purchase flow. Before enabling it, implement and test its customer page, input validation, provider/API integration, price handling, transaction records, error handling, and any required reconciliation. Keep it Coming Soon until those pieces are ready.
 
+## Service-product notes and provider credentials
+
+The service-product manager's **Non-secret product notes** field is only for descriptive catalogue information such as provider SKUs, denominations, and package details. It is private to the super-admin service-product endpoint and is not included in customer catalogue responses. The backend rejects common structured credential formats and suppresses credential-like values when reading legacy records; this pattern check is a guardrail, not a complete secret scanner.
+
+Never put API keys, passwords, access tokens, webhook secrets, private keys, or other credentials in this field or in Firestore catalogue documents. Provider credentials must remain server-side in the deployment's secret-management mechanism and must be read only by the specific backend integration that needs them. The current service-product notes field is not a provider-credential store or a provider integration configuration API.
+
 ## Firestore document fields
 
 Collection: `serviceCatalog`

@@ -2,6 +2,7 @@ import express from "express";
 import { randomUUID } from "node:crypto";
 import { createAdminAuditOutboxEvent } from "./adminAuditOutbox.js";
 import { safePublicUrl } from "./safePublicUrl.js";
+import { isSafeServiceProductMetadata } from "./serviceProductMetadata.js";
 
 const SERVICE_TYPES = new Set(["gift_cards", "foreign_numbers", "cable_tv", "electricity"]);
 const AUDIT_PUBLIC_FIELDS = new Set([
@@ -29,15 +30,17 @@ function validateProduct(input) {
   const imageUrl = String(input?.imageUrl || "").trim();
   const category = String(input?.category || "").trim();
   const currency = String(input?.currency || "NGN").trim().toUpperCase();
-  const metadata = String(input?.metadata || "").trim();
+  const metadata = input?.metadata === undefined || input?.metadata === null
+    ? "" : typeof input.metadata === "string" ? input.metadata.trim() : null;
   const price = Number(input?.price);
   const sortOrder = Number(input?.sortOrder ?? 0);
   if (!SERVICE_TYPES.has(service) || !name || name.length > 100 || description.length > 500
     || category.length > 100 || !/^[A-Z]{3}$/.test(currency)
     || !Number.isFinite(price) || price < 0 || price > 100000000
     || !Number.isInteger(sortOrder) || sortOrder < 0 || sortOrder > 100000
-    || typeof input?.active !== "boolean" || metadata.length > 2000
-    || (imageUrl && !safePublicUrl(imageUrl))) throw httpError(400, "The service-product details are invalid or incomplete.");
+    || typeof input?.active !== "boolean" || metadata === null || metadata.length > 2000
+    || !isSafeServiceProductMetadata(metadata)
+    || (imageUrl && !safePublicUrl(imageUrl))) throw httpError(400, "The service-product details or non-secret notes are invalid or incomplete.");
   return {
     publicData: {
       service, name, description, imageUrl: safePublicUrl(imageUrl),

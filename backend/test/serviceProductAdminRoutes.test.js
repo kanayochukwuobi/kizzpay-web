@@ -336,6 +336,30 @@ test("service-product API rejects unsafe artwork URLs, invalid service types and
   });
 });
 
+test("service-product notes reject common credential formats before any write", async () => {
+  await withApi(async (base, state) => {
+    const unsafeValues = [
+      "PAYSTACK_SECRET_KEY=sk_test_12345678901234567890",
+      '{"access_token":"opaque-access-token-value"}',
+      "Authorization: Bearer abcdefghijklmnopqrstuvwxyz123456",
+      "-----BEGIN PRIVATE KEY-----\\nsynthetic-private-key\\n-----END PRIVATE KEY-----",
+      "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyIn0.signaturevalue123456",
+      "ghp_123456789012345678901234567890123456",
+    ];
+    for (const metadata of unsafeValues) {
+      const response = await fetch(base + "/api/admin/service-products", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ...product, metadata }),
+      });
+      assert.equal(response.status, 400, metadata);
+    }
+    assert.equal(state.stores.serviceProducts.size, 0);
+    assert.equal(state.stores.privateServiceProductConfig.size, 0);
+    assert.equal(state.stores.adminAuditOutbox.size, 0);
+  });
+});
+
 test("service-product API requires authentication and super-administrator authorization", async () => {
   await withApi(async (base) => {
     const response = await fetch(base + "/api/admin/service-products", {

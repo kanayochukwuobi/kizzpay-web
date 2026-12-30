@@ -120,6 +120,32 @@ test("admin product page is protected, bounded and attaches private config only 
 });
 
 
+test("admin service-product response suppresses credential-like private and legacy notes", async () => {
+  await withApi({
+    readCollectionPage: async () => ({
+      documents: [
+        { id: "private-risk", data: { service: "gift_cards", name: "Private risk", active: false, sortOrder: 1, price: 10 } },
+        { id: "legacy-risk", data: { service: "gift_cards", name: "Legacy risk", active: false, sortOrder: 2, price: 20, metadata: 'api_key="legacy-secret-value"' } },
+      ],
+      hasMore: false, nextCursor: null,
+    }),
+    getDb: () => ({
+      collection: (name) => ({ doc: (id) => ({ name, id }) }),
+      getAll: async () => [
+        { id: "private-risk", exists: true, data: () => ({ metadata: "PAYSTACK_SECRET_KEY=sk_live_12345678901234567890" }) },
+        { id: "legacy-risk", exists: false, data: () => ({}) },
+      ],
+    }),
+  }, async (base) => {
+    const response = await fetch(base + "/api/admin/service-products?service=gift_cards");
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.deepEqual(body.products.map((item) => item.metadata), ["", ""]);
+    assert.equal(JSON.stringify(body).includes("sk_live_"), false);
+    assert.equal(JSON.stringify(body).includes("legacy-secret-value"), false);
+  });
+});
+
 test("private service-product reads fail closed when access audit persistence fails", async () => {
   let sourceRead = false;
   await withApi({
