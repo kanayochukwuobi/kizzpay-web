@@ -144,7 +144,7 @@ The webhook inbox stores a deterministic event ID derived from the signed raw bo
 
 The separate payment-store `markCredited` method remains a legacy status-mutating interface. The inspected `walletFundingService.verify` path calls the atomic ledger writer instead. A targeted review of the main funding composition, webhook, wallet and route modules found no runtime call sites for `markCredited`; store tests still call it directly. This targeted review is not a full-repository proof, so keep the method isolated from the production funding path and verify all references before considering removal.
 
-The new withdrawal-history and reservation-history composite indexes are present in `firestore.indexes.json`; they still require deployment and confirmation in the target Firebase project. Regression tests have been added for owner isolation, newest-first history, withdrawal journal integrity, aggregate reservation consistency, payment and funding-request identity links, duplicate references, webhook dead-letter/parent consistency, worker lease visibility and per-record read failures. They have not yet been executed in this environment.
+The new withdrawal-history and reservation-history composite indexes are present in `firestore.indexes.json`; they still require deployment and confirmation in the target Firebase project. Regression tests have been added for owner isolation, newest-first history, withdrawal journal integrity, aggregate reservation consistency, payment and funding-request identity links, duplicate references, webhook dead-letter/parent consistency, worker lease visibility, webhook timestamp-cursor round trips and per-record read failures. They have not yet been executed in this environment.
 
 ### Remaining orphan/migration concern
 
