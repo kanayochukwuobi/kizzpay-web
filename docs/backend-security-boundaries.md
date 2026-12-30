@@ -379,3 +379,12 @@ The durable owner-approval audit record is written in the authoritative Firestor
 The admin route marks the successful approval response as durably audited only after the service returns from the store-backed workflow, preventing the legacy post-response admin recorder from producing a duplicate generic success record. The event indicates an owner-approval workflow state only; it does not mean a provider transfer was settled. Provider settlement remains a separately verified state transition.
 
 Synthetic store tests cover start/completion/release events, privacy and rollback when outbox creation fails; the HTTP test covers suppression of the generic response audit. They have not been executed. A Firestore-emulator contention test is still required to validate the real transaction behavior. No provider call, withdrawal execution, live account access or production deployment was performed for this audit change.
+
+### Financial audit boundary: Paystack transfer approval
+
+The super-admin Paystack transfer-approval API exposes provider-status verification, OTP resend and OTP finalization actions. These endpoints delegate to the withdrawal service and can advance provider/withdrawal state. They are not registered in the shared `adminAuditOutbox` action map, and the route does not mark their responses as transactionally audited. The general `createAdminAuditRecorder` middleware observes these `/admin/` POST requests and attempts to write a generic endpoint-level record to `securityEvents` after the HTTP response, but that record is not part of the same Firestore transaction as the transfer-state transition and its persistence failure cannot roll back that transition.
+
+Do not treat that generic response record as an authoritative history of provider status or transfer settlement. This is a distinct financial workflow, not another catalogue mutation. Any future audit-hardening change must be designed alongside the provider verification and transfer state machine, record only non-secret transition metadata, preserve idempotency/retry semantics, and keep OTPs, provider credentials, transfer codes and customer financial values out of audit payloads. A provider-status check or OTP finalization request must not be described as a settled transfer; only the authoritative verified settlement transition can establish that state.
+
+This source review did not call a provider, run a transfer workflow, access live financial data, or change withdrawal/payment code. The transfer-approval audit gap remains explicitly open for a separate review.
+
