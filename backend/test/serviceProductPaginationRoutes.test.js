@@ -13,12 +13,14 @@ async function withApi({
   pageSize = 2,
   adminPageSize = 2,
   superAdmin = true,
+  recordReadAccess = async () => {},
 } = {}, run) {
   const app = express();
   app.use("/api", createServiceProductPaginationRouter({
     readCollectionPage, getDb,
     requireFirebaseAuth: (_req, _res, next) => next(),
     requireSuperAdmin: (_req, res, next) => superAdmin ? next() : res.status(403).json({ error: "Super administrator access is required." }),
+    recordReadAccess,
     cursorSecret, pageSize, adminPageSize,
   }));
   const server = createServer(app);
@@ -78,6 +80,7 @@ test("customer cursor is signed and bound to the selected service", async () => 
 test("admin product page is protected, bounded and attaches private config only on admin response", async () => {
   let query;
   let requestedPrivateIds = [];
+  let auditAction = null;
   await withApi({
     readCollectionPage: async (...args) => {
       query = args;
@@ -89,6 +92,7 @@ test("admin product page is protected, bounded and attaches private config only 
         hasMore: false, nextCursor: null,
       };
     },
+    recordReadAccess: async (_req, action) => { auditAction = action; },
     getDb: () => ({
       collection: (name) => ({ doc: (id) => ({ name, id }) }),
       getAll: async (...refs) => {
@@ -108,12 +112,30 @@ test("admin product page is protected, bounded and attaches private config only 
     assert.equal(body.products[1].id, "legacy-broken");
     assert.equal(body.products[1].name, "");
     assert.deepEqual(requestedPrivateIds, ["p1", "legacy-broken"]);
+    assert.equal(auditAction, "admin_service_products_page");
     assert.equal(query[1].limit, 2);
     assert.deepEqual(query[1].filters, [["service", "==", "gift_cards"]]);
     assert.deepEqual(query[1].orderBy, [{ field: "__name__", direction: "asc" }]);
   });
 });
 
+
+test("private service-product reads fail closed when access audit persistence fails", async () => {
+  let sourceRead = false;
+  await withApi({
+    recordReadAccess: async () => {
+      throw Object.assign(new Error("private storage error"), { code: "unavailable" });
+    },
+    readCollectionPage: async () => {
+      sourceRead = true;
+      return { documents: [], hasMore: false, nextCursor: null };
+    },
+  }, async (base) => {
+    const response = await fetch(base + "/api/admin/service-products?service=gift_cards");
+    assert.equal(response.status, 503);
+    assert.equal(sourceRead, false);
+  });
+});
 
 test("ordinary administrators cannot access the private service-product admin page", async () => {
   await withApi({ superAdmin: false }, async (base) => {

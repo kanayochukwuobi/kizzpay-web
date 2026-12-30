@@ -39,7 +39,14 @@ test("admin data-plan list uses a bounded stable page and returns a signed curso
       return {
         documents: [{
           id: "plan-1",
-          data: { name: "1GB", networkId: "n1", dataAmount: "1GB", price: 500, sortOrder: 1, status: "active" },
+          data: {
+            name: "1GB", networkId: "n1", networkCode: "N1", networkName: "Network One",
+            dataAmount: "1GB", validity: "30 days", price: 500, category: "basic",
+            categoryLabel: "Basic", categoryOrder: 2, description: "Starter data",
+            featured: true, sortOrder: 1, status: "active",
+            ownerUid: "private-owner", email: "private@example.invalid",
+            apiKey: "must-not-leak", providerConfig: { token: "must-not-leak" },
+          },
         }],
         hasMore: true,
         nextCursor: [1, "plan-1"],
@@ -49,7 +56,16 @@ test("admin data-plan list uses a bounded stable page and returns a signed curso
     const response = await fetch(base + "/api/admin/data-plans/");
     assert.equal(response.status, 200);
     const body = await response.json();
-    assert.equal(body.plans[0].id, "plan-1");
+    assert.deepEqual(body.plans[0], {
+      id: "plan-1", name: "1GB", networkId: "n1", networkCode: "N1",
+      networkName: "Network One", dataAmount: "1GB", validity: "30 days",
+      price: 500, category: "basic", categoryLabel: "Basic", categoryOrder: 2,
+      description: "Starter data", featured: true, sortOrder: 1, status: "active",
+    });
+    const serialized = JSON.stringify(body.plans[0]);
+    for (const secret of ["private-owner", "private@example.invalid", "must-not-leak", "providerConfig"]) {
+      assert.equal(serialized.includes(secret), false);
+    }
     assert.equal(body.hasMore, true);
     assert.equal(typeof body.nextCursor, "string");
     assert.deepEqual(query, ["dataPlans", {

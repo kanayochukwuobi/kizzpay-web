@@ -10,12 +10,14 @@ async function withApi({
   failAudit = false,
   simulateRetry = false,
   initialSettings = {},
+  recordReadAccess = async () => {},
 } = {}, run) {
   const stored = { ...initialSettings };
   const auditRecords = new Map();
   const auditIdsSeenByCallback = [];
   let transactionQueue = Promise.resolve();
   let retryRemaining = simulateRetry;
+  const readOrder = [];
 
   const settingsRef = { collection: "platformSettings", id: "features" };
   const db = {
@@ -90,10 +92,13 @@ async function withApi({
     },
   };
 
-  settingsRef.get = async () => ({
-    exists: Object.keys(stored).length > 0,
-    data: () => ({ ...stored }),
-  });
+  settingsRef.get = async () => {
+    readOrder.push("settings_read");
+    return {
+      exists: Object.keys(stored).length > 0,
+      data: () => ({ ...stored }),
+    };
+  };
 
   const app = express();
   app.use(express.json());
@@ -112,13 +117,17 @@ async function withApi({
     requireSuperAdmin: (_req, res, next) => owner
       ? next()
       : res.status(403).json({ error: "Super administrator access is required." }),
+    recordReadAccess: async (req, action) => {
+      readOrder.push(action);
+      await recordReadAccess(req, action);
+    },
   }));
 
   const server = createServer(app);
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
     await run("http://127.0.0.1:" + server.address().port, {
-      stored, auditRecords, auditIdsSeenByCallback,
+      stored, auditRecords, auditIdsSeenByCallback, readOrder,
     });
   } finally {
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
@@ -140,6 +149,27 @@ test("public platform feature status exposes customer settings but not internal 
       withdrawalFeeMinor: 0,
       withdrawalMinimumMinor: 100000,
     });
+  });
+});
+
+test("internal platform settings read is audited after authorization and before source access", async () => {
+  await withApi({ owner: true }, async (base, state) => {
+    const response = await fetch(base + "/api/admin/platform/features", { headers: ownerHeaders() });
+    assert.equal(response.status, 200);
+    assert.deepEqual(state.readOrder, ["admin_platform_feature_settings_page", "settings_read"]);
+  });
+});
+
+test("platform settings read fails closed when the access audit cannot persist", async () => {
+  await withApi({
+    owner: true,
+    recordReadAccess: async () => {
+      throw Object.assign(new Error("private storage error"), { code: "unavailable" });
+    },
+  }, async (base, state) => {
+    const response = await fetch(base + "/api/admin/platform/features", { headers: ownerHeaders() });
+    assert.equal(response.status, 503);
+    assert.deepEqual(state.readOrder, ["admin_platform_feature_settings_page"]);
   });
 });
 
