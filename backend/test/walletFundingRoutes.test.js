@@ -349,3 +349,29 @@ test("checkout abandonment requires authenticated Firebase ownership", async () 
   });
   assert.equal(response.status, 401);
 });
+
+test("previously credited payments with unavailable refund verification return HTTP 202", async () => {
+  const service = {
+    async initialize() {},
+    async verify() {
+      return {
+        status: "refund_verification_unavailable",
+        credited: false,
+        previouslyCredited: true,
+        refundVerificationRequired: true,
+        verificationReason: "refund_lookup_unavailable",
+      };
+    },
+  };
+  const response = await request(
+    makeApp({ service }),
+    "/api/wallet-funding/verify",
+    { reference: "kizzpay_0123456789abcdef0123456789abcdef" },
+  );
+  assert.equal(response.status, 202);
+  const body = await response.json();
+  assert.equal(body.status, "refund_verification_unavailable");
+  assert.equal(body.previouslyCredited, true);
+  assert.equal(body.credited, false);
+});
+
