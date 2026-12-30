@@ -26,7 +26,11 @@ function getFeatureSettings(snapshot) {
   return {
     walletComingSoon,
     walletStatus: walletComingSoon ? "coming_soon" : "temporarily_unavailable",
-    withdrawalEnabled: settings.withdrawalEnabled === true,
+    // Never advertise withdrawals as enabled when their fee is missing or invalid.
+    withdrawalEnabled: settings.withdrawalEnabled === true
+      && withdrawalFeeMinor > 0 && withdrawalMinimumMinor > withdrawalFeeMinor
+      && withdrawalOwnerApprovalThresholdMinor >= withdrawalMonitorThresholdMinor
+      && withdrawalCriticalThresholdMinor >= withdrawalOwnerApprovalThresholdMinor,
     withdrawalFeeMinor,
     withdrawalMinimumMinor,
     withdrawalMonitorThresholdMinor,
@@ -89,6 +93,9 @@ function normalizedPersistedSettings(settings) {
 }
 
 function validateEffectiveSettings(settings) {
+  if (settings.withdrawalEnabled && settings.withdrawalFeeMinor <= 0) {
+    throw httpError(400, "Set a positive withdrawal fee before enabling withdrawals.");
+  }
   if (settings.withdrawalMinimumMinor <= settings.withdrawalFeeMinor) {
     throw httpError(400, "The minimum withdrawal must be greater than the withdrawal fee.");
   }

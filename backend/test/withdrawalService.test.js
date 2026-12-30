@@ -9,6 +9,7 @@ const idempotencyKey = "withdrawal-test-key-1234567890";
 
 function makeHarness({
   enabled = true,
+  withdrawalFeeMinor = 10000,
   initiatedStatus = "success",
   verificationStatus = "successful",
   verifyError = null,
@@ -319,7 +320,7 @@ function makeHarness({
       exists: true,
       data: () => ({
         withdrawalEnabled: enabled,
-        withdrawalFeeMinor: 10000,
+        withdrawalFeeMinor,
         withdrawalMinimumMinor: 100000,
         withdrawalMonitorThresholdMinor: 10000000,
         withdrawalOwnerApprovalThresholdMinor: 50000000,
@@ -362,6 +363,21 @@ test("withdrawal configuration must be enabled before a test beneficiary is crea
     (error) => error.code === "WITHDRAWALS_DISABLED",
   );
   assert.equal(calls.some((call) => call.method === "createTransferRecipient"), false);
+});
+
+test("customer withdrawals fail closed when enabled settings have a zero fee", async () => {
+  const { service, calls } = makeHarness({ enabled: true, withdrawalFeeMinor: 0 });
+  await assert.rejects(
+    service.createRequest({
+      ownerUid: "customer-a",
+      amount: "2000.00",
+      beneficiaryId,
+      idempotencyKey,
+    }),
+    (error) => error.code === "WITHDRAWAL_SETTINGS_INVALID",
+  );
+  assert.equal(calls.some((call) => call.method === "reserve"), false);
+  assert.equal(calls.some((call) => call.method === "initiateTransfer"), false);
 });
 
 test("requires the minimum amount and uses the fee to compute the net Test Mode transfer", async () => {

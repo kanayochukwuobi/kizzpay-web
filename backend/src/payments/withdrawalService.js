@@ -28,7 +28,9 @@ function settingsFromSnapshot(snapshot) {
     && data.withdrawalOwnerApprovalThresholdMinor > 0 ? data.withdrawalOwnerApprovalThresholdMinor : 50_000_000;
   const criticalThresholdMinor = Number.isSafeInteger(data.withdrawalCriticalThresholdMinor)
     && data.withdrawalCriticalThresholdMinor > 0 ? data.withdrawalCriticalThresholdMinor : 100_000_000;
-  if (minimumMinor <= feeMinor || ownerApprovalThresholdMinor < monitorThresholdMinor
+  if ((data.withdrawalEnabled === true && feeMinor <= 0)
+    || minimumMinor <= feeMinor
+    || ownerApprovalThresholdMinor < monitorThresholdMinor
     || criticalThresholdMinor < ownerApprovalThresholdMinor) {
     throw serviceError("Withdrawal settings need to be corrected before customers can withdraw.", "WITHDRAWAL_SETTINGS_INVALID");
   }

@@ -230,6 +230,48 @@ test("platform feature updates reject non-boolean values", async () => {
   });
 });
 
+test("withdrawals cannot be enabled with a zero fee", async () => {
+  await withApi({ owner: true }, async (base, state) => {
+    const response = await fetch(base + "/api/admin/platform/features", {
+      method: "PUT",
+      headers: ownerHeaders(),
+      body: JSON.stringify({ withdrawalEnabled: true }),
+    });
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).error, /positive withdrawal fee/i);
+    assert.deepEqual(state.stored, {});
+    assert.equal(state.auditRecords.size, 0);
+  });
+});
+
+test("public settings fail closed for legacy enabled withdrawals with a zero fee", async () => {
+  await withApi({
+    initialSettings: { withdrawalEnabled: true, withdrawalFeeMinor: 0, withdrawalMinimumMinor: 100000 },
+  }, async (base) => {
+    const response = await fetch(base + "/api/platform/features");
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.withdrawalEnabled, false);
+    assert.equal(body.withdrawalFeeMinor, 0);
+  });
+});
+
+test("owner can safely disable a legacy zero-fee withdrawal configuration", async () => {
+  await withApi({
+    owner: true,
+    initialSettings: { withdrawalEnabled: true, withdrawalFeeMinor: 0 },
+  }, async (base, state) => {
+    const response = await fetch(base + "/api/admin/platform/features", {
+      method: "PUT",
+      headers: ownerHeaders(),
+      body: JSON.stringify({ withdrawalEnabled: false }),
+    });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).withdrawalEnabled, false);
+    assert.equal(state.stored.withdrawalEnabled, false);
+  });
+});
+
 test("the authorized owner can update fee and minimum settings atomically", async () => {
   await withApi({ owner: true }, async (base, state) => {
     const response = await fetch(base + "/api/admin/platform/features", {
