@@ -1,6 +1,9 @@
 import express from "express";
 import { createDataPlanCursorCodec } from "./dataPlanCursor.js";
-import { REFUND_HISTORY_ACCESS_RETENTION_MS } from "./refundHistoryAccessAudit.js";
+import {
+  REFUND_HISTORY_ACCESS_RETENTION_DAYS,
+  REFUND_HISTORY_ACCESS_RETENTION_MS,
+} from "./refundHistoryAccessAudit.js";
 
 const PAGE_SIZE = 50;
 const CURSOR_SCOPE = {
@@ -129,7 +132,7 @@ export function createRefundHistoryAccessAuditRouter({
         hasMore: page.hasMore === true,
         nextCursor,
         pageSize,
-        retentionDays: 90,
+        retentionDays: REFUND_HISTORY_ACCESS_RETENTION_DAYS,
       });
     } catch (error) {
       console.error("Refund-history access audit page read failed:", error?.code || "read_failed");

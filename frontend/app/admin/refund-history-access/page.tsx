@@ -30,16 +30,7 @@ function timeLabel(value: string) {
   return Number.isNaN(date.getTime()) ? "Time unavailable" : date.toLocaleString("en-NG");
 }
 function outcomeLabel(value: string) {
-  switch (value) {
-    case "authorized": return "Authorized read attempt";
-    case "unauthenticated": return "Not signed in";
-    case "forbidden": return "Access denied";
-    case "invalid_request": return "Invalid reference";
-    case "not_found": return "Payment not found";
-    case "rate_limited": return "Rate limited";
-    case "unavailable": return "Read unavailable";
-    default: return value.replaceAll("_", " ");
-  }
+  return value === "authorized" ? "Authorized read attempt" : "Unknown audit outcome";
 }
 
 export default function AdminRefundHistoryAccessPage() {

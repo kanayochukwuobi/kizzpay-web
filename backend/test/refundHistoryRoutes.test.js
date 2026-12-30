@@ -29,10 +29,11 @@ const safeRefund = {
 async function withApi(run, {
   authenticated = true, authorized = true,
   paymentDocument = { id: paymentId, data: safePayment },
-  readPage, cursorSecretValue = cursorSecret,
+  readPage, cursorSecretValue = cursorSecret, recordAttempt = async () => {},
 } = {}) {
   const documentCalls = [];
   const pageCalls = [];
+  const auditCalls = [];
   const app = express();
   app.use("/api", createRefundHistoryRouter({
     readDocument: async (...args) => { documentCalls.push(args); return paymentDocument; },
@@ -42,21 +43,25 @@ async function withApi(run, {
         documents: [{ id: refundDocumentId, data: safeRefund }], hasMore: false, nextCursor: null,
       };
     },
-    requireFirebaseAuth(_req, res, next) {
+    requireFirebaseAuth(req, res, next) {
       if (!authenticated) return res.status(401).json({ error: "Authentication required." });
+      req.firebaseUser = { uid: "verified-super-admin" };
       next();
     },
     requireSuperAdmin(_req, res, next) {
       if (!authorized) return res.status(403).json({ error: "Super administrator required." });
       next();
     },
-    async recordAccessAttempt() {},
+    async recordAccessAttempt(req) {
+      auditCalls.push(req.firebaseUser?.uid || null);
+      await recordAttempt(req);
+    },
     cursorSecret: cursorSecretValue,
   }));
   const server = createServer(app);
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
-    await run("http://127.0.0.1:" + server.address().port, { documentCalls, pageCalls });
+    await run("http://127.0.0.1:" + server.address().port, { documentCalls, pageCalls, auditCalls });
   } finally {
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }
@@ -66,6 +71,7 @@ test("refund history is super-admin only and returns an allowlisted per-refund p
   await withApi(async (base, calls) => {
     const response = await fetch(base + "/api/admin/refund-history/page?reference=" + reference);
     assert.equal(response.status, 200);
+    assert.deepEqual(calls.auditCalls, ["verified-super-admin"]);
     assert.equal(response.headers.get("cache-control"), "no-store");
     const body = await response.json();
     assert.deepEqual(body.payment, {
@@ -102,13 +108,30 @@ test("refund history rejects unauthenticated and non-super-admin callers before 
     assert.equal(response.status, 401);
     assert.equal(calls.documentCalls.length, 0);
     assert.equal(calls.pageCalls.length, 0);
+    assert.equal(calls.auditCalls.length, 0);
   }, { authenticated: false });
   await withApi(async (base, calls) => {
     const response = await fetch(base + "/api/admin/refund-history/page?reference=" + reference);
     assert.equal(response.status, 403);
     assert.equal(calls.documentCalls.length, 0);
     assert.equal(calls.pageCalls.length, 0);
+    assert.equal(calls.auditCalls.length, 0);
   }, { authorized: false });
+});
+
+test("refund history fails closed before reading payment data when the access audit cannot persist", async () => {
+  await withApi(async (base, calls) => {
+    const response = await fetch(base + "/api/admin/refund-history/page?reference=" + reference);
+    assert.equal(response.status, 503);
+    assert.equal(calls.auditCalls.length, 1);
+    assert.equal(calls.documentCalls.length, 0);
+    assert.equal(calls.pageCalls.length, 0);
+    assert.match((await response.json()).error, /access audit could not be recorded/);
+  }, {
+    recordAttempt: async () => {
+      throw Object.assign(new Error("private Firestore detail"), { code: "unavailable" });
+    },
+  });
 });
 
 test("refund history validates payment references and hides missing or mismatched payments", async () => {
