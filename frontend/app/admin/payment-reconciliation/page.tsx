@@ -15,6 +15,10 @@ type ReconciliationRecord = {
   amountMinor: number | null;
   currency: string;
   paymentStatus: string;
+  checkoutState: string | null;
+  refundStatus: string | null;
+  refundAmountMinor: number | null;
+  refundSettlementRequired: boolean;
   ledgerStatus: string;
   ledgerId: string | null;
   classification: string;
@@ -146,6 +150,15 @@ export default function AdminPaymentReconciliationPage() {
               <div className="kp-portal-promo-copy">
                 <b>{formatAmount(record.amountMinor, record.currency)} · {label(record.classification)}</b>
                 <span>Payment: {label(record.paymentStatus)} · Ledger: {label(record.ledgerStatus)}</span>
+                {record.checkoutState === "abandoned" && (
+                  <span>Checkout: abandoned · Payment outcome: {label(record.paymentStatus)}</span>
+                )}
+                {record.refundStatus && (
+                  <span>
+                    Refund: {label(record.refundStatus)} · Amount: {formatAmount(record.refundAmountMinor, record.currency)}
+                    {record.refundSettlementRequired ? " · Wallet reconciliation required" : ""}
+                  </span>
+                )}
                 <span>Reference: {record.reference} · Customer: {record.ownerUid}</span>
                 <span>{record.createdAt ? "Created " + new Date(record.createdAt).toLocaleString() : "Creation time unavailable"}</span>
                 {record.ledgerId && <span>Ledger ID: {record.ledgerId}</span>}
