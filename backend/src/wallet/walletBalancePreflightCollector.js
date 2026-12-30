@@ -95,6 +95,7 @@ export async function collectWalletBalancePreflightSnapshot({
     const documentIds = new Set();
     const cursors = new Set();
     let cursor = null;
+    let lastDocumentId = null;
     let pageCount = 0;
 
     while (true) {
@@ -129,7 +130,12 @@ export async function collectWalletBalancePreflightSnapshot({
         if (documentIds.has(document.id)) {
           throw fail("PREFLIGHT_DUPLICATE_DOCUMENT", collection, "A document appeared more than once during pagination.");
         }
+        if (lastDocumentId !== null
+          && Buffer.compare(Buffer.from(document.id, "utf8"), Buffer.from(lastDocumentId, "utf8")) <= 0) {
+          throw fail("PREFLIGHT_DOCUMENT_ORDER_INVALID", collection, "Documents were not returned in strict document-name order.");
+        }
         documentIds.add(document.id);
+        lastDocumentId = document.id;
 
         const bytes = serializedSize(document, collection);
         totalDocuments += 1;
@@ -144,6 +150,9 @@ export async function collectWalletBalancePreflightSnapshot({
       }
 
       if (!page.hasMore) break;
+      if (page.nextCursor !== lastDocumentId) {
+        throw fail("PREFLIGHT_PAGE_INVALID", collection, "The continuation cursor must identify the final document in the page.");
+      }
       if (cursors.has(page.nextCursor) || page.nextCursor === cursor) {
         throw fail("PREFLIGHT_CURSOR_LOOP", collection, "Pagination returned a repeated continuation cursor.");
       }
