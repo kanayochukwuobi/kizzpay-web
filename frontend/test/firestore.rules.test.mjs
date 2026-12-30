@@ -184,16 +184,6 @@ test("wallet and migration records deny all client access, including admins", as
     await assertFails(setDoc(doc(db, "withdrawalReversalSignals/forged"), { eventType: "transfer.reversed" }));
     await assertFails(getDoc(doc(db, "paystackWebhookEvents/event-1")));
     await assertFails(setDoc(doc(db, "paystackWebhookEvents/forged"), { status: "pending" }));
-    await assertFails(getDoc(doc(db, "paystackTransferAttempts/attempt-1")));
-    await assertFails(getDocs(collection(db, "paystackTransferAttempts")));
-    await assertFails(setDoc(doc(db, "paystackTransferAttempts/forged"), { operation: "otp_resend" }));
-    await assertFails(updateDoc(doc(db, "paystackTransferAttempts/attempt-1"), { status: "completed" }));
-    await assertFails(deleteDoc(doc(db, "paystackTransferAttempts/attempt-1")));
-    await assertFails(getDoc(doc(db, "paystackTransferAttemptResults/attempt-1")));
-    await assertFails(getDocs(collection(db, "paystackTransferAttemptResults")));
-    await assertFails(setDoc(doc(db, "paystackTransferAttemptResults/forged"), { outcome: "provider_acknowledged" }));
-    await assertFails(updateDoc(doc(db, "paystackTransferAttemptResults/attempt-1"), { outcome: "provider_error" }));
-    await assertFails(deleteDoc(doc(db, "paystackTransferAttemptResults/attempt-1")));
     await assertFails(getDoc(doc(db, "dataPlanCategories/mtn__daily")));
     await assertFails(getDoc(doc(db, "catalogueMigrationState/dataPlanCategories")));
   }

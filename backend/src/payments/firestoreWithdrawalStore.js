@@ -13,9 +13,6 @@ const hash = (value) => createHash("sha256").update(value).digest("hex");
 const validOwner = (value) => typeof value === "string" && value.trim().length > 0 && value.length <= 128;
 const validId = (value) => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 const validTransferCode = (value) => typeof value === "string" && /^TRF_[A-Za-z0-9_-]{4,100}$/.test(value);
-const validAttemptId = (value) => typeof value === "string"
-  && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
-const OTP_RESEND_OUTCOMES = new Set(["provider_acknowledged", "provider_outcome_unknown"]);
 const PROVIDER_VERIFICATION_REASONS = new Set([
   "wrong_provider_environment",
   "reference_mismatch",
@@ -821,73 +818,6 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
       const snapshot = await requestCollection.doc(requestId).get();
       if (!snapshot.exists) return null;
       return Object.freeze({ id: snapshot.id, ...snapshot.data() });
-    },
-
-    // Create-only intent record committed before the remote provider call.
-    // No transfer code, provider payload or financial/customer details are stored.
-    async beginOtpResendAttempt({ requestId, operatorUid }) {
-      if (!validId(requestId) || !validOwner(operatorUid)) {
-        throw new TypeError("A valid transfer OTP resend attempt is required.");
-      }
-      const attemptId = randomUUID();
-      const requestRef = requestCollection.doc(requestId);
-      const attemptRef = db.collection("paystackTransferAttempts").doc(attemptId);
-      const startedAt = new Date(now()).toISOString();
-      return db.runTransaction(async (transaction) => {
-        const snapshot = await transaction.get(requestRef);
-        if (!snapshot.exists) throw fail("Withdrawal request was not found.", "WITHDRAWAL_NOT_FOUND");
-        const current = snapshot.data();
-        if (current.status !== "pending" || current.providerStatus !== "otp"
-          || !validTransferCode(current.providerTransferCode)) {
-          throw fail("This transfer is not awaiting an OTP. Check its status first.", "WITHDRAWAL_OTP_NOT_PENDING");
-        }
-        transaction.create(attemptRef, {
-          schemaVersion: 1, attemptId, requestId,
-          actorUid: operatorUid.trim(), operation: "otp_resend",
-          status: "started", startedAt,
-        });
-        return Object.freeze({ attemptId });
-      });
-    },
-
-    // A separate create-only receipt makes each attempt's result immutable.
-    // No result receipt means the remote outcome must be treated as unknown.
-    async completeOtpResendAttempt({ requestId, operatorUid, attemptId, outcome }) {
-      if (!validId(requestId) || !validOwner(operatorUid) || !validAttemptId(attemptId)
-        || !OTP_RESEND_OUTCOMES.has(outcome)) {
-        throw new TypeError("A valid transfer OTP resend result is required.");
-      }
-      const normalizedOperator = operatorUid.trim();
-      const attemptRef = db.collection("paystackTransferAttempts").doc(attemptId);
-      const resultRef = db.collection("paystackTransferAttemptResults").doc(attemptId);
-      const completedAt = new Date(now()).toISOString();
-      return db.runTransaction(async (transaction) => {
-        const attemptSnapshot = await transaction.get(attemptRef);
-        if (!attemptSnapshot.exists) {
-          throw fail("The transfer OTP resend attempt was not found.", "TRANSFER_ATTEMPT_NOT_FOUND");
-        }
-        const attempt = attemptSnapshot.data();
-        if (attempt.schemaVersion !== 1 || attempt.attemptId !== attemptId
-          || attempt.requestId !== requestId || attempt.actorUid !== normalizedOperator
-          || attempt.operation !== "otp_resend" || attempt.status !== "started") {
-          throw fail("The transfer OTP resend attempt does not match this request.", "TRANSFER_ATTEMPT_MISMATCH");
-        }
-        const resultSnapshot = await transaction.get(resultRef);
-        if (resultSnapshot.exists) {
-          const previous = resultSnapshot.data();
-          if (previous.attemptId !== attemptId || previous.requestId !== requestId
-            || previous.actorUid !== normalizedOperator || previous.outcome !== outcome) {
-            throw fail("The transfer OTP resend result conflicts with its recorded outcome.", "TRANSFER_ATTEMPT_RESULT_CONFLICT");
-          }
-          return Object.freeze({ recorded: false, alreadyRecorded: true });
-        }
-        transaction.create(resultRef, {
-          schemaVersion: 1, attemptId, requestId,
-          actorUid: normalizedOperator, operation: "otp_resend",
-          outcome, completedAt,
-        });
-        return Object.freeze({ recorded: true, alreadyRecorded: false });
-      });
     },
 
     async claimOtpFinalization({ requestId, operatorUid }) {
