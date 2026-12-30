@@ -3,6 +3,7 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import { createIpRateLimiter } from "./apiRateLimiter.js";
+import { createProviderIngressRateLimiter } from "./providerIngressRateLimiter.js";
 import { requireAdmin, requireFirebaseAuth, requireSuperAdmin } from "./authMiddleware.js";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { getFirebaseAdminApp } from "./firebaseAdmin.js";
@@ -103,12 +104,23 @@ const apiRateLimiter = createIpRateLimiter({
   burstCapacity: 30,
   maxTrackedIps: 10_000,
 });
-app.use("/api", (req, res, next) => {
-  // The Paystack callback has its own high-entropy URL token and must be able
-  // to process provider bursts without sharing the customer IP throttle.
-  if (req.method === "POST" && /^\/paystack\/transfer-approval\/[^/]+$/.test(req.path)) return next();
-  return apiRateLimiter(req, res, next);
+const paystackWebhookIngressRateLimiter = createIpRateLimiter({
+  windowMs: 60_000,
+  maxRequests: 600,
+  burstCapacity: 200,
+  maxTrackedIps: 2_000,
 });
+const transferApprovalIngressRateLimiter = createIpRateLimiter({
+  windowMs: 60_000,
+  maxRequests: 1_200,
+  burstCapacity: 400,
+  maxTrackedIps: 2_000,
+});
+app.use("/api", createProviderIngressRateLimiter({
+  customerLimiter: apiRateLimiter,
+  webhookLimiter: paystackWebhookIngressRateLimiter,
+  transferCallbackLimiter: transferApprovalIngressRateLimiter,
+}));
 
 // Apply request throttling before parsing JSON bodies, so oversized or malformed
 // request traffic is counted before it consumes JSON parsing work.
