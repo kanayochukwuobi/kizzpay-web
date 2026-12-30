@@ -1,6 +1,30 @@
 const EVENT_CATEGORY = "admin_audit";
 const EVENT_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const EVENT_SEVERITIES = new Set(["info", "warning"]);
+const SYSTEM_ACTOR = "paystack_webhook_worker";
+const SYSTEM_REVERSAL_FIELDS = new Set([
+  "createdAt", "firstSignalAt", "lastSignalAt", "signalCount", "status", "updatedAt",
+]);
+const BASE_EVENT_KEYS = new Set([
+  "schemaVersion",
+  "eventId",
+  "category",
+  "action",
+  "outcome",
+  "severity",
+  "resourceType",
+  "resourceId",
+  "changedFields",
+  "occurredAt",
+  "expiresAt",
+]);
+const EVENT_KEYS = new Set([...BASE_EVENT_KEYS, "actorUid", "method"]);
+const SYSTEM_EVENT_KEYS = new Set([
+  ...BASE_EVENT_KEYS,
+  "actorType",
+  "actorSystem",
+  "sourceEventId",
+]);
 const ACTIONS_BY_RESOURCE = new Map([
   ["dataPlans", new Set([
     "data_plan_created", "data_plan_updated", "data_plan_status_changed", "data_plan_deleted",
@@ -26,25 +50,12 @@ const ACTIONS_BY_RESOURCE = new Map([
     "withdrawal_owner_approval_started", "withdrawal_owner_approval_recovered",
     "withdrawal_owner_approval_completed", "withdrawal_owner_approval_released",
   ])],
+  ["withdrawalReversalCases", new Set(["withdrawal_reversal_signal_received"])],
 ]);
 const SAFE_FIELD = /^[a-zA-Z][a-zA-Z0-9_]{0,49}$/;
 const SENSITIVE_FIELD = /password|token|secret|otp|email|phone|nin|bvn|identity|account|card|payment|pin|credential|authorization/i;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const EVENT_KEYS = new Set([
-  "schemaVersion",
-  "eventId",
-  "category",
-  "action",
-  "outcome",
-  "severity",
-  "actorUid",
-  "resourceType",
-  "resourceId",
-  "changedFields",
-  "method",
-  "occurredAt",
-  "expiresAt",
-]);
+const SOURCE_EVENT_ID = /^[a-f0-9]{64}$/;
 
 function invalidEvent(message) {
   throw new TypeError("Invalid admin audit outbox event: " + message);
@@ -83,30 +94,56 @@ function validateChangedFields(fields) {
   return new Set(normalized).size === normalized.length;
 }
 
+function validCommonEvent(event, documentId) {
+  return validString(event.eventId, 36, UUID)
+    && (documentId === undefined || event.eventId === documentId)
+    && event.category === EVENT_CATEGORY
+    && validString(event.action, 80, /^[a-z][a-z0-9_]{2,79}$/)
+    && ACTIONS_BY_RESOURCE.get(event.resourceType)?.has(event.action) === true
+    && event.outcome === "succeeded"
+    && EVENT_SEVERITIES.has(event.severity)
+    && validString(event.resourceType, 80, /^[A-Za-z][A-Za-z0-9_-]{0,79}$/)
+    && validString(event.resourceId, 1500)
+    && !event.resourceId.includes("/")
+    && validateChangedFields(event.changedFields)
+    && canonicalIsoTimestamp(event.occurredAt)
+    && (() => {
+      const expiresAt = timestampMillis(event.expiresAt);
+      return Number.isFinite(expiresAt)
+        && expiresAt === Date.parse(event.occurredAt) + 90 * 24 * 60 * 60 * 1000;
+    })();
+}
+
 export function isValidAdminAuditOutboxEvent(event, { documentId } = {}) {
   if (!event || typeof event !== "object" || Array.isArray(event)) return false;
   const keys = Object.keys(event);
-  if (keys.some((key) => !EVENT_KEYS.has(key))) return false;
-  if (event.schemaVersion !== undefined && event.schemaVersion !== 1) return false;
-  if (!validString(event.eventId, 36, UUID)
-    || (documentId !== undefined && event.eventId !== documentId)
-    || event.category !== EVENT_CATEGORY
-    || !validString(event.action, 80, /^[a-z][a-z0-9_]{2,79}$/)
-    || !ACTIONS_BY_RESOURCE.get(event.resourceType)?.has(event.action)
-    || event.outcome !== "succeeded"
-    || !EVENT_SEVERITIES.has(event.severity)
-    || !validString(event.actorUid, 128)
-    || !validString(event.resourceType, 80, /^[A-Za-z][A-Za-z0-9_-]{0,79}$/)
-    || !validString(event.resourceId, 1500)
-    || event.resourceId.includes("/")
-    || !validateChangedFields(event.changedFields)
-    || !EVENT_METHODS.has(event.method)
-    || !canonicalIsoTimestamp(event.occurredAt)) return false;
 
-  const expiresAt = timestampMillis(event.expiresAt);
-  const occurredAt = Date.parse(event.occurredAt);
-  return Number.isFinite(expiresAt)
-    && expiresAt === occurredAt + 90 * 24 * 60 * 60 * 1000;
+  // Version 1 remains administrator-only. Records without schemaVersion are
+  // accepted as legacy v1 records for backwards compatibility.
+  if (event.schemaVersion === undefined || event.schemaVersion === 1) {
+    return !keys.some((key) => !EVENT_KEYS.has(key))
+      && validCommonEvent(event, documentId)
+      && validString(event.actorUid, 128)
+      && EVENT_METHODS.has(event.method);
+  }
+
+  // Version 2 is deliberately narrow: only the webhook worker may emit the
+  // registered post-settlement reversal-signal event. There is no human actor
+  // UID and no HTTP method because neither applies to a worker event.
+  if (event.schemaVersion === 2) {
+    return !keys.some((key) => !SYSTEM_EVENT_KEYS.has(key))
+      && validCommonEvent(event, documentId)
+      && event.action === "withdrawal_reversal_signal_received"
+      && event.resourceType === "withdrawalReversalCases"
+      && event.actorType === "system"
+      && event.actorSystem === SYSTEM_ACTOR
+      && validString(event.sourceEventId, 64, SOURCE_EVENT_ID)
+      && Array.isArray(event.changedFields)
+      && event.changedFields.length >= 1
+      && event.changedFields.every((field) => SYSTEM_REVERSAL_FIELDS.has(field));
+  }
+
+  return false;
 }
 
 export function createAdminAuditOutboxEvent({
@@ -140,6 +177,41 @@ export function createAdminAuditOutboxEvent({
   };
   if (!isValidAdminAuditOutboxEvent(event, { documentId: eventId })) {
     invalidEvent("the event fields do not satisfy schema version 1");
+  }
+  return Object.freeze({
+    ...event,
+    changedFields: Object.freeze(fields),
+  });
+}
+
+export function createWithdrawalReversalAuditOutboxEvent({
+  eventId,
+  sourceEventId,
+  resourceId,
+  changedFields,
+  occurredAt,
+}) {
+  if (!Array.isArray(changedFields)) invalidEvent("system changedFields must be an array");
+  const fields = [...changedFields].sort((left, right) => left.localeCompare(right));
+  const occurredAtMs = Date.parse(occurredAt);
+  const event = {
+    schemaVersion: 2,
+    eventId,
+    category: EVENT_CATEGORY,
+    action: "withdrawal_reversal_signal_received",
+    outcome: "succeeded",
+    severity: "warning",
+    actorType: "system",
+    actorSystem: SYSTEM_ACTOR,
+    sourceEventId,
+    resourceType: "withdrawalReversalCases",
+    resourceId,
+    changedFields: fields,
+    occurredAt,
+    expiresAt: new Date(occurredAtMs + 90 * 24 * 60 * 60 * 1000),
+  };
+  if (!isValidAdminAuditOutboxEvent(event, { documentId: eventId })) {
+    invalidEvent("the event fields do not satisfy system schema version 2");
   }
   return Object.freeze({
     ...event,

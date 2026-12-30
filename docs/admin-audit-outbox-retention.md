@@ -9,7 +9,7 @@ The repository now declares a Firestore TTL field override for:
 - TTL enabled: `true`
 - Single-field index override: empty (`indexes: []`)
 
-New shared-builder events set `expiresAt` to exactly 90 days after `occurredAt`. The expiry field is stored as a Firestore timestamp (the builder supplies a JavaScript `Date`). The audit viewer orders by `occurredAt` and document ID; it does not query `expiresAt`, so the expiry field does not need a single-field index. Google recommends considering an index exemption for timestamp TTL fields to avoid index hotspots.
+The administrator event builder (schema v1) and the narrowly scoped system webhook event builder (schema v2) set `expiresAt` to exactly 90 days after `occurredAt`. Both store the expiry field as a Firestore timestamp (the builder supplies a JavaScript `Date`). The v2 schema currently permits only the Paystack webhook worker's reversal-signal action; it does not loosen the actor or action allowlists for administrator events. The audit viewer orders by `occurredAt` and document ID; it does not query `expiresAt`, so the expiry field does not need a single-field index. Google recommends considering an index exemption for timestamp TTL fields to avoid index hotspots.
 
 This is a repository configuration proposal until it is deployed and the Firestore policy is verified. A field in `firestore.indexes.json` does not prove that the policy is active in any Firebase project.
 

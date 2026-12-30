@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   createAdminAuditOutboxEvent,
+  createWithdrawalReversalAuditOutboxEvent,
   isValidAdminAuditOutboxEvent,
 } from "../src/adminAuditOutbox.js";
 
@@ -83,6 +84,38 @@ test("validator accepts legacy events without schemaVersion but rejects unexpect
     ...event,
     submittedValue: "must-not-be-stored",
   }, { documentId: EVENT_ID }), false);
+});
+
+test("system audit v2 identifies the webhook worker without fabricating an administrator actor", () => {
+  const event = createWithdrawalReversalAuditOutboxEvent({
+    eventId: EVENT_ID,
+    sourceEventId: "a".repeat(64),
+    resourceId: "b".repeat(64),
+    changedFields: ["signalCount", "status", "createdAt"],
+    occurredAt: OCCURRED_AT,
+  });
+  assert.equal(event.schemaVersion, 2);
+  assert.equal(event.actorType, "system");
+  assert.equal(event.actorSystem, "paystack_webhook_worker");
+  assert.equal(event.action, "withdrawal_reversal_signal_received");
+  assert.equal(event.resourceType, "withdrawalReversalCases");
+  assert.equal(Object.hasOwn(event, "actorUid"), false);
+  assert.equal(Object.hasOwn(event, "method"), false);
+  assert.deepEqual(event.changedFields, ["createdAt", "signalCount", "status"]);
+  assert.equal(isValidAdminAuditOutboxEvent(event, { documentId: EVENT_ID }), true);
+
+  for (const invalid of [
+    { ...event, actorType: "admin" },
+    { ...event, actorSystem: "unknown_worker" },
+    { ...event, sourceEventId: "not-a-hash" },
+    { ...event, action: "withdrawal_reversal_compensated" },
+    { ...event, resourceType: "withdrawalRequests" },
+    { ...event, actorUid: "pretend-human" },
+    { ...event, rawPayload: "must-not-be-stored" },
+    { ...event, changedFields: ["accountNumberLast4"] },
+  ]) {
+    assert.equal(isValidAdminAuditOutboxEvent(invalid, { documentId: EVENT_ID }), false);
+  }
 });
 
 test("validator rejects expired or malformed events and sensitive field names", () => {

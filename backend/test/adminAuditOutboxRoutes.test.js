@@ -38,12 +38,13 @@ test("audit outbox page is super-admin protected, bounded and returns only valid
           expiresAt: new Date("2027-03-30T10:00:00.000Z"),
         } },
         { id: "f40acb24-ed2d-43a9-bf40-f6fc36a1b7b2", data: {
-          schemaVersion: 1,
+          schemaVersion: 2,
           eventId: "f40acb24-ed2d-43a9-bf40-f6fc36a1b7b2",
-          category: "admin_audit", action: "data_plan_updated",
-          outcome: "succeeded", severity: "info", actorUid: "admin-1",
-          resourceType: "dataPlans", resourceId: "plan-1",
-          changedFields: ["email"], method: "PUT",
+          category: "admin_audit", action: "withdrawal_reversal_signal_received",
+          outcome: "succeeded", severity: "warning", actorType: "system",
+          actorSystem: "paystack_webhook_worker", sourceEventId: "a".repeat(64),
+          resourceType: "withdrawalReversalCases", resourceId: "b".repeat(64),
+          changedFields: ["createdAt", "signalCount", "status"],
           occurredAt: "2026-12-30T10:00:00.000Z",
           expiresAt: new Date("2027-03-30T10:00:00.000Z"),
         } },
@@ -69,9 +70,11 @@ test("audit outbox page is super-admin protected, bounded and returns only valid
     assert.equal(body.events[0].severity, "info");
     assert.equal(body.events[0].id, "b4a3341e-cc6c-4a83-9021-50c74ed44f42");
     assert.equal("expiresAt" in body.events[0], false);
-    assert.equal(body.events.some(event => event.changedFields.includes("email")), false);
-    assert.ok(body.events.some(event => event.id === "c25c4b19-4a70-4b1f-9729-7cd349a6b2d4"
-      && event.severity === "warning"));
+    assert.equal(body.events[1].actorType, "system");
+    assert.equal(body.events[1].actorSystem, "paystack_webhook_worker");
+    assert.equal("actorUid" in body.events[1], false);
+    assert.equal("sourceEventId" in body.events[1], false);
+    assert.equal(body.events[1].method, null);
     assert.equal(body.hasMore, true);
     assert.equal(typeof body.nextCursor, "string");
     assert.equal(query[0], "adminAuditOutbox");
@@ -85,9 +88,20 @@ test("audit outbox page rejects unauthorized and malformed records", async () =>
   });
   await withApi({ readCollectionPage: async () => ({ documents: [
     { id: "wrong-id", data: { eventId: "other", category: "admin_audit", outcome: "succeeded" } },
+    { id: "c25c4b19-4a70-4b1f-9729-7cd349a6b2d4", data: {
+      eventId: "c25c4b19-4a70-4b1f-9729-7cd349a6b2d4",
+      category: "admin_audit", action: "promotion_updated",
+      outcome: "succeeded", severity: "warning", actorUid: "admin-2",
+      resourceType: "promotions", resourceId: "promotion-2",
+      changedFields: ["title", "active"], method: "PUT",
+      occurredAt: "2026-12-30T09:00:00.000Z",
+      expiresAt: new Date("2027-03-30T09:00:00.000Z"),
+    } },
   ], hasMore: false }) }, async (base) => {
     const body = await (await fetch(base + "/api/admin/audit-outbox/page")).json();
-    assert.deepEqual(body.events, []);
+    assert.equal(body.events.length, 1);
+    assert.equal(body.events[0].id, "c25c4b19-4a70-4b1f-9729-7cd349a6b2d4");
+    assert.equal(body.events[0].actorUid, "admin-2");
   });
 });
 

@@ -1,5 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
-import { createAdminAuditOutboxEvent } from "../adminAuditOutbox.js";
+import {
+  createAdminAuditOutboxEvent,
+  createWithdrawalReversalAuditOutboxEvent,
+} from "../adminAuditOutbox.js";
 import { createLedgerTransaction } from "../wallet/ledgerModel.js";
 import { buildWalletBalanceDocumentId, buildWalletBalanceMigrationDocumentId } from "../wallet/walletBalanceIds.js";
 import { buildLedgerDocumentId } from "../wallet/firestoreLedgerStore.js";
@@ -467,6 +470,10 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
       const matchingRequests = requestCollection.where("reference", "==", reference).limit(2);
       const caseCollection = db.collection("withdrawalReversalCases");
       const signalCollection = db.collection("withdrawalReversalSignals");
+      const auditCollection = db.collection("adminAuditOutbox");
+      // Keep the event identity stable across Firestore transaction retries.
+      const auditEventId = randomUUID();
+      const auditEventRef = auditCollection.doc(auditEventId);
 
       return db.runTransaction(async (transaction) => {
         const requestMatches = await transaction.get(matchingRequests);
@@ -564,6 +571,20 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
             updatedAt: occurredAt,
           });
         }
+
+        const auditChangedFields = caseSnapshot.exists
+          ? ["lastSignalAt", "signalCount", "updatedAt"]
+          : ["createdAt", "firstSignalAt", "lastSignalAt", "signalCount", "status", "updatedAt"];
+        const auditEvent = createWithdrawalReversalAuditOutboxEvent({
+          eventId: auditEventId,
+          sourceEventId: eventId,
+          resourceId: requestId,
+          changedFields: auditChangedFields,
+          occurredAt,
+        });
+        // The durable case, deduplication receipt and unified audit record
+        // either all commit or all roll back together.
+        transaction.create(auditEventRef, auditEvent);
 
         return Object.freeze({
           found: true,

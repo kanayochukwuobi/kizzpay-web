@@ -7,16 +7,19 @@ const CURSOR_SCOPE = { networkId: "admin_audit_outbox", category: "admin_audit_o
 function safeEvent(document) {
   const data = document?.data && typeof document.data === "object" ? document.data : {};
   if (!isValidAdminAuditOutboxEvent(data, { documentId: document?.id })) return null;
+  const actor = data.schemaVersion === 2
+    ? { actorType: data.actorType, actorSystem: data.actorSystem }
+    : { actorUid: data.actorUid };
   return {
     id: document.id,
     action: data.action,
     outcome: data.outcome,
     severity: data.severity,
-    actorUid: data.actorUid,
+    ...actor,
     resourceType: data.resourceType,
     resourceId: data.resourceId,
     changedFields: data.changedFields,
-    method: data.method,
+    method: data.method ?? null,
     occurredAt: data.occurredAt,
   };
 }

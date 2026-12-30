@@ -13,6 +13,7 @@ function makeFakeFirestore({
   ownerUid = "customer-a", balanceMinor = 100000, reservedMinor = 0, includeReservedMinor = true,
   userRecord = null, failAuditOutbox = false, failReversalCaseCreate = false,
 } = {}) {
+  let auditOutboxWriteFails = failAuditOutbox;
   const documents = new Map();
   const walletId = buildWalletBalanceDocumentId(ownerUid, "spend", "NGN");
   const migrationId = buildWalletBalanceMigrationDocumentId(ownerUid);
@@ -139,7 +140,7 @@ function makeFakeFirestore({
           return snapshotFor(ref.path, documents.get(ref.path));
         },
         create(ref, value) {
-          if (failAuditOutbox && ref.path.startsWith("adminAuditOutbox/")) {
+          if (auditOutboxWriteFails && ref.path.startsWith("adminAuditOutbox/")) {
             throw new Error("synthetic audit outbox failure");
           }
           if (failReversalCaseCreate && ref.path.startsWith("withdrawalReversalCases/")) {
@@ -170,7 +171,12 @@ function makeFakeFirestore({
     },
   };
 
-  return { db, documents, walletPath: "walletAccounts/" + walletId };
+  return {
+    db,
+    documents,
+    walletPath: "walletAccounts/" + walletId,
+    setFailAuditOutbox(value) { auditOutboxWriteFails = value === true; },
+  };
 }
 
 async function setup(options = {}) {
@@ -469,6 +475,19 @@ test("post-settlement reversal signals create one review case without changing w
   assert.equal(caseRecord.originalSettlementLedgerPresent, true);
   assert.equal(documents.has("withdrawalReversalSignals/" + createHash("sha256")
     .update(request.id + "\0" + eventId).digest("hex")), true);
+  const reversalAuditEvents = [...documents.entries()]
+    .filter(([path, value]) => path.startsWith("adminAuditOutbox/")
+      && value.action === "withdrawal_reversal_signal_received");
+  assert.equal(reversalAuditEvents.length, 1);
+  const reversalAudit = reversalAuditEvents[0][1];
+  assert.equal(reversalAudit.schemaVersion, 2);
+  assert.equal(reversalAudit.actorType, "system");
+  assert.equal(reversalAudit.actorSystem, "paystack_webhook_worker");
+  assert.equal(reversalAudit.sourceEventId, eventId);
+  assert.equal(reversalAudit.resourceId, request.id);
+  assert.equal(Object.hasOwn(reversalAudit, "actorUid"), false);
+  assert.equal(Object.hasOwn(reversalAudit, "amountMinor"), false);
+  assert.equal(Object.hasOwn(reversalAudit, "reference"), false);
   assert.deepEqual(documents.get(walletPath), originalWallet);
   assert.deepEqual(documents.get(ledgerPath), originalLedger);
   assert.equal((await store.getRequest("customer-a", request.id)).status, "successful");
@@ -479,6 +498,8 @@ test("post-settlement reversal signals create one review case without changing w
   });
   assert.equal(duplicate.duplicate, true);
   assert.equal(documents.get("withdrawalReversalCases/" + request.id).signalCount, 1);
+  assert.equal([...documents.values()].filter(value =>
+    value?.action === "withdrawal_reversal_signal_received").length, 1);
 
   const second = await store.recordPostSettlementReversalSignal({
     reference: request.reference,
@@ -486,6 +507,8 @@ test("post-settlement reversal signals create one review case without changing w
   });
   assert.equal(second.status, "review_required");
   assert.equal(documents.get("withdrawalReversalCases/" + request.id).signalCount, 2);
+  assert.equal([...documents.values()].filter(value =>
+    value?.action === "withdrawal_reversal_signal_received").length, 2);
   assert.deepEqual(documents.get(walletPath), originalWallet);
   assert.deepEqual(documents.get(ledgerPath), originalLedger);
 });
@@ -504,6 +527,23 @@ test("post-settlement reversal signal does not open a case for an unsettled requ
   });
   assert.equal(documents.has("withdrawalReversalCases/" + reserved.request.id), false);
   assert.equal((await store.getRequest("customer-a", reserved.request.id)).status, "reserved");
+});
+
+test("post-settlement reversal case, signal and audit row roll back if the audit write fails", async () => {
+  const { store, documents, beneficiary, setFailAuditOutbox } = await setup();
+  const request = await settleSyntheticWithdrawal(store, beneficiary);
+  setFailAuditOutbox(true);
+  await assert.rejects(
+    store.recordPostSettlementReversalSignal({
+      reference: request.reference,
+      eventId: "e".repeat(64),
+    }),
+    /synthetic audit outbox failure/,
+  );
+  assert.equal(documents.has("withdrawalReversalCases/" + request.id), false);
+  assert.equal([...documents.keys()].some(path => path.startsWith("withdrawalReversalSignals/")), false);
+  assert.equal([...documents.values()].some(value =>
+    value?.action === "withdrawal_reversal_signal_received"), false);
 });
 
 test("post-settlement reversal case and signal write are atomic", async () => {

@@ -84,7 +84,7 @@ For `transfer.reversed` on a locally successful request, the first-stage impleme
 
 If case/signal persistence fails, the transaction fails and the worker reschedules the inbox item. If the worker crashes after case creation but before inbox completion, a retry finds the same signal and case and can safely complete the inbox. The review queue at `GET /api/admin/withdrawal-reversal-cases/page` is bounded, cursor-signed, super-admin-only and returns an allowlisted summary. Its response explicitly reports `compensationEnabled: false`.
 
-This first slice does not yet emit a shared `adminAuditOutbox` event: schema version 1 requires a human `actorUid`. System-actor event versioning and the unified audit event are separate follow-up work. The dedicated signal collection is the durable event-intake receipt for this stage, not a claim that the unified audit contract is complete.
+The reversal intake now also writes a schema-version-2 `adminAuditOutbox` event in the same Firestore transaction as the case and deduplicated signal receipt. The event identifies `actorType: "system"` and the bounded `actorSystem: "paystack_webhook_worker"`; it never fabricates a human `actorUid`. The source inbox event ID is retained as an internal SHA-256 identifier for audit correlation but omitted from the viewer projection. Duplicate delivery of the same signal creates neither a second receipt nor a second audit row. Schema v1 administrator events and legacy rows remain supported.
 
 For `transfer.reversed` when the local withdrawal is still `reserved` or `pending`, use the separate pre-settlement verification/release path. That may release the reservation exactly once and should receive its own transactional audit coverage. For already failed/reversed requests with no settlement ledger, duplicates can be acknowledged idempotently without compensation.
 
@@ -129,12 +129,12 @@ The original withdrawal record should remain historically successful with the re
 
 ## Audit event design
 
-The current shared audit schema requires a human `actorUid`, hardcodes `outcome: succeeded`, and only accepts registered resource/action pairs. A webhook-generated case has no human actor. Do not impersonate a Firebase user by putting a made-up service identifier in `actorUid`.
+The shared audit contract continues to treat schema v1 events as human administrator actions. Schema v2 is narrowly scoped to the webhook worker's post-settlement reversal-signal action, with explicit `actorType: "system"`, the fixed system identity `paystack_webhook_worker`, and a 64-character source inbox-event hash. It has no `actorUid` and no HTTP method. The audit viewer accepts v1, legacy v1 and this registered v2 event, but does not expose the source-event hash. A v2 `outcome: "succeeded"` means only that the local Firestore case, signal receipt and audit row committed together; it does not mean provider funds were returned or wallet compensation occurred.
 
-Before emitting system-created reversal-case events, evolve the audit contract with an explicit actor kind (for example, `actorType: admin | system`) and a bounded system identity/source field, using a versioned schema and viewer support for existing version-1 records. Keep the local audit outcome semantics explicit: a successful event means the local Firestore transition and audit row committed; it does not mean the provider operation or wallet compensation succeeded.
+Implemented reversal-case audit action:
+- `withdrawal_reversal_signal_received` — system actor; committed atomically with the case and deduplicated signal receipt.
 
-The current signal intake writes its deterministic case and deduplicated signal receipt transactionally but does not yet write a shared outbox row. Candidate actions for the reversal-case resource once the versioned system-actor schema is implemented:
-- `withdrawal_reversal_signal_recorded` — system actor; case created idempotently.
+Future actions still require separate implementation and authorization:
 - `withdrawal_reversal_evidence_verified` — authorized reviewer/system evidence transition.
 - `withdrawal_reversal_evidence_conflict` — review state records a mismatch.
 - `withdrawal_reversal_compensated` — human approver; same transaction as the compensating ledger and wallet update.
