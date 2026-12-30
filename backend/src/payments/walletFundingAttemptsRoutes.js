@@ -64,10 +64,15 @@ export function createWalletFundingAttemptsRouter({ requireFirebaseAuth, payment
     const parsedLimit = Number(req.query.limit || 50);
     const limit = Number.isInteger(parsedLimit) ? Math.min(100, Math.max(1, parsedLimit)) : 50;
     try {
-      const records = await paymentStore.listForOwner(req.firebaseUser.uid, limit);
+      const ownerUid = req.firebaseUser.uid;
+      const records = await paymentStore.listForOwner(ownerUid, limit);
+      // Keep an API-boundary ownership check even though the Firestore adapter
+      // already scopes its query. This prevents a misconfigured or substituted
+      // read store from returning another customer's financial history.
+      const ownedRecords = records.filter((record) => record?.ownerUid === ownerUid);
       return res.set("Cache-Control", "no-store").json({
         reconciliationEnabled: reconciliationEnabled === true,
-        attempts: records.map((record) => ({
+        attempts: ownedRecords.map((record) => ({
           reference: record.reference,
           amountMinor: record.amountMinor,
           currency: record.currency,
