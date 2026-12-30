@@ -480,6 +480,10 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
         const requestDocument = matches[0];
         const requestId = requestDocument.id;
         const request = requestDocument.data() || {};
+        if (!validId(requestId) || !validOwner(request.ownerUid)) {
+          throw fail("The settled withdrawal record is incomplete and requires manual investigation.",
+            "WITHDRAWAL_REVERSAL_CASE_CONFLICT");
+        }
         if (request.status !== "successful") {
           return Object.freeze({
             found: true,
@@ -497,12 +501,15 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
         ]);
 
         if (signalSnapshot.exists) {
+          if (!caseSnapshot.exists || caseSnapshot.data()?.requestId !== requestId) {
+            throw fail("The reversal signal exists without its review case.", "WITHDRAWAL_REVERSAL_CASE_CONFLICT");
+          }
           return Object.freeze({
             found: true,
             matched: true,
             duplicate: true,
             caseId: requestId,
-            status: caseSnapshot.exists ? caseSnapshot.data()?.status || "review_required" : "review_required",
+            status: caseSnapshot.data()?.status || "review_required",
           });
         }
 
