@@ -14,10 +14,12 @@ const DEFAULT_MAX_DOCUMENTS = 25_000;
 const DEFAULT_MAX_SERIALIZED_BYTES = 6 * 1024 * 1024;
 const DEFAULT_MAX_PAGES_PER_COLLECTION = 250;
 const DEFAULT_MAX_TOTAL_PAGES = 300;
+const DEFAULT_MAX_DURATION_MS = 210_000;
 const MAX_DOCUMENTS = 50_000;
 const MAX_SERIALIZED_BYTES = 8 * 1024 * 1024;
 const MAX_PAGES_PER_COLLECTION = 250;
 const MAX_TOTAL_PAGES = 300;
+const MAX_DURATION_MS = 240_000;
 
 function fail(code, collection, message) {
   const error = new Error(message);
@@ -68,6 +70,7 @@ export async function collectWalletBalancePreflightSnapshot({
   maxSerializedBytes = DEFAULT_MAX_SERIALIZED_BYTES,
   maxPagesPerCollection = DEFAULT_MAX_PAGES_PER_COLLECTION,
   maxTotalPages = DEFAULT_MAX_TOTAL_PAGES,
+  maxDurationMs = DEFAULT_MAX_DURATION_MS,
   now = () => new Date().toISOString(),
 } = {}) {
   if (typeof readPage !== "function") {
@@ -81,14 +84,26 @@ export async function collectWalletBalancePreflightSnapshot({
   validatePositiveInteger(maxSerializedBytes, "maxSerializedBytes", MAX_SERIALIZED_BYTES);
   validatePositiveInteger(maxPagesPerCollection, "maxPagesPerCollection", MAX_PAGES_PER_COLLECTION);
   validatePositiveInteger(maxTotalPages, "maxTotalPages", MAX_TOTAL_PAGES);
+  validatePositiveInteger(maxDurationMs, "maxDurationMs", MAX_DURATION_MS);
   if (typeof now !== "function") {
     throw fail("PREFLIGHT_CONFIGURATION_INVALID", null, "A clock function is required.");
   }
 
   const startedAt = now();
-  if (typeof startedAt !== "string" || !Number.isFinite(Date.parse(startedAt))) {
+  const startedAtMs = typeof startedAt === "string" ? Date.parse(startedAt) : NaN;
+  if (!Number.isFinite(startedAtMs)) {
     throw fail("PREFLIGHT_CONFIGURATION_INVALID", null, "The collector clock did not return a valid timestamp.");
   }
+  const assertWithinDuration = () => {
+    const current = now();
+    const currentMs = typeof current === "string" ? Date.parse(current) : NaN;
+    if (!Number.isFinite(currentMs)) {
+      throw fail("PREFLIGHT_CONFIGURATION_INVALID", null, "The collector clock did not return a valid timestamp.");
+    }
+    if (currentMs - startedAtMs > maxDurationMs) {
+      throw fail("PREFLIGHT_TIME_LIMIT_EXCEEDED", null, "The snapshot exceeded its configured collection time limit.");
+    }
+  };
   const collections = {};
   let totalDocuments = 0;
   let totalSerializedBytes = 0;
@@ -103,6 +118,7 @@ export async function collectWalletBalancePreflightSnapshot({
     let pageCount = 0;
 
     while (true) {
+      assertWithinDuration();
       pageCount += 1;
       totalPages += 1;
       if (totalPages > maxTotalPages) {
@@ -115,9 +131,11 @@ export async function collectWalletBalancePreflightSnapshot({
       let page;
       try {
         page = await readPage({ collection, pageSize, cursor, readTime });
-      } catch {
+      } catch (error) {
+        if (error?.code === "PREFLIGHT_TIME_LIMIT_EXCEEDED") throw error;
         throw fail("PREFLIGHT_READ_FAILED", collection, "A collection page could not be read at the requested snapshot time.");
       }
+      assertWithinDuration();
 
       if (!page || !Array.isArray(page.documents) || typeof page.hasMore !== "boolean"
         || page.readTime !== readTime
@@ -176,8 +194,12 @@ export async function collectWalletBalancePreflightSnapshot({
   }
 
   const completedAt = now();
-  if (typeof completedAt !== "string" || !Number.isFinite(Date.parse(completedAt))) {
+  const completedAtMs = typeof completedAt === "string" ? Date.parse(completedAt) : NaN;
+  if (!Number.isFinite(completedAtMs)) {
     throw fail("PREFLIGHT_CONFIGURATION_INVALID", null, "The collector clock did not return a valid timestamp.");
+  }
+  if (completedAtMs - startedAtMs > maxDurationMs) {
+    throw fail("PREFLIGHT_TIME_LIMIT_EXCEEDED", null, "The snapshot exceeded its configured collection time limit.");
   }
 
   return Object.freeze({
