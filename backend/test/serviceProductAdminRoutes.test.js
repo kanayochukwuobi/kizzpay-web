@@ -328,6 +328,11 @@ test("service-product API rejects unsafe artwork URLs, invalid service types and
       method: "DELETE",
     });
     assert.ok([400, 404].includes(invalidId.status));
+
+    const reservedId = await fetch(base + "/api/admin/service-products/__reserved__", {
+      method: "DELETE",
+    });
+    assert.equal(reservedId.status, 400);
   });
 });
 
