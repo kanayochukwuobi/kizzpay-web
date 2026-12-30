@@ -309,3 +309,8 @@ The collector defaults and hard ceilings are enforced in code. A limit breach, a
 A normal sequence of independent live queries can observe different database states as records are added or updated. Pinning each runQuery request to the same Firestore readTime avoids treating page-time drift as one reconciliation snapshot. The Firestore REST API documents readTime on runQuery, and the timestamp must fall within Firestore supported historical-read window. With PITR enabled, whole-minute timestamps are available within the supported recovery window and not earlier than earliestVersionTime.
 
 For a dataset that exceeds the collector memory caps, do not raise the in-memory limits or split the scan across different snapshot times. Use a separately reviewed offline/streaming workflow based on a consistent PITR export or another explicitly versioned snapshot. Firestore managed export supports export from PITR data at a specified snapshot time; export incurs a read operation per document.
+
+
+### Collector fixture tests
+
+The new collector test file at backend/test/walletBalancePreflightCollector.test.js contains 10 fixture cases: complete multi-page reads across all seven collections, one fixed read time, read-time mismatch, read failure, cursor mismatch, duplicate IDs across pages, empty continuation pages, oversized pages, document-count exhaustion, serialized-size exhaustion, and missing/invalid configuration. The backend test runner discovers it automatically. These cases have not been executed in this session. They validate the injected adapter contract only; they do not contact Firestore or validate a production REST adapter.
