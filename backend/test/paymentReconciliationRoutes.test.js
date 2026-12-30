@@ -27,15 +27,16 @@ function makeLedger(ownerUid, amountMinor) {
   };
 }
 
-async function withApi({ documents = [], fundingRequestDocuments = [], ledgerById = new Map(), fundingRequests = new Map(), paymentById = new Map(), duplicateReferenceCounts = new Map(), ledgerReadFailure = false, cursorSecret = SECRET, requireSuperAdmin = (_req, _res, next) => next() } = {}, run) {
+async function withApi({ documents = [], fundingRequestDocuments = [], webhookEventDocuments = [], ledgerById = new Map(), fundingRequests = new Map(), paymentById = new Map(), withdrawalRequests = new Map(), duplicateReferenceCounts = new Map(), ledgerReadFailure = false, cursorSecret = SECRET, now = () => 1000, requireSuperAdmin = (_req, _res, next) => next() } = {}, run) {
   let readArgs;
   const app = express();
   app.use("/api", createPaymentReconciliationRouter({
     getDb: () => ({
       collection(name) {
-        assert.ok(["walletLedger", "walletFundingRequests", "walletPayments"].includes(name));
+        assert.ok(["walletLedger", "walletFundingRequests", "walletPayments", "withdrawalRequests"].includes(name));
         const records = name === "walletLedger" ? ledgerById
-          : name === "walletFundingRequests" ? fundingRequests : paymentById;
+          : name === "walletFundingRequests" ? fundingRequests
+            : name === "withdrawalRequests" ? withdrawalRequests : paymentById;
         const collection = {
           doc(id) {
             return { async get() {
@@ -68,13 +69,15 @@ async function withApi({ documents = [], fundingRequestDocuments = [], ledgerByI
     }),
     readCollectionPage: async (collectionName, ...args) => {
       if (!readArgs) readArgs = [collectionName, ...args];
-      const rows = collectionName === "walletFundingRequests" ? fundingRequestDocuments : documents;
+      const rows = collectionName === "walletFundingRequests" ? fundingRequestDocuments
+        : collectionName === "paystackWebhookEvents" ? webhookEventDocuments : documents;
       return { documents: rows, hasMore: false, nextCursor: null };
     },
     requireFirebaseAuth: (_req, _res, next) => next(),
     requireSuperAdmin,
     cursorSecret,
     pageSize: 10,
+    now,
   }));
   const server = createServer(app);
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -428,6 +431,128 @@ test("reverse funding-request reconciliation detects multiple reservations for o
     const body = await (await fetch(base + "/api/admin/payment-reconciliation/funding-requests/page")).json();
     assert.equal(body.records[0].integrity, "orphaned_request");
     assert.equal(body.records[0].duplicateReferenceStatus, "duplicate");
+  });
+});
+
+test("lists dead-letter webhook events and verifies their payment parent", async () => {
+  const eventId = "a".repeat(64);
+  const paymentId = createHash("sha256").update(REFERENCE).digest("hex");
+  const event = {
+    eventId,
+    eventType: "charge.success",
+    reference: REFERENCE,
+    status: "failed",
+    attemptCount: 12,
+    nextAttemptAt: null,
+    leaseToken: null,
+    lastErrorCode: "PAYMENT_SETTLEMENT_NOT_CONFIRMED",
+    receivedAt: "2026-12-23T00:00:00.000Z",
+    failedAt: "2026-12-23T00:12:00.000Z",
+  };
+  await withApi({
+    webhookEventDocuments: [{ id: eventId, data: event }],
+    paymentById: new Map([[paymentId, { reference: REFERENCE, ownerUid: "customer-owner-123456" }]]),
+  }, async (base, getReadArgs) => {
+    const response = await fetch(base + "/api/admin/payment-reconciliation/webhook-events/page");
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.readOnly, true);
+    assert.equal(body.records[0].queueState, "dead_letter");
+    assert.equal(body.records[0].parentIntegrity, "matching");
+    assert.equal(body.records[0].needsReview, true);
+    assert.equal(body.records[0].lastErrorCode, "PAYMENT_SETTLEMENT_NOT_CONFIRMED");
+    assert.equal(getReadArgs()[0], "paystackWebhookEvents");
+    assert.equal(body.records[0].id.includes(eventId), false);
+    assert.equal(body.records[0].reference.includes(REFERENCE), false);
+  });
+});
+
+test("surfaces completed webhook events that were ignored because the payment parent was missing", async () => {
+  const eventId = "b".repeat(64);
+  await withApi({
+    webhookEventDocuments: [{
+      id: eventId,
+      data: {
+        eventId,
+        eventType: "charge.success",
+        reference: REFERENCE,
+        status: "completed",
+        outcome: "ignored_missing_payment",
+        attemptCount: 1,
+        nextAttemptAt: null,
+        receivedAt: "2026-12-23T00:00:00.000Z",
+        completedAt: "2026-12-23T00:00:01.000Z",
+      },
+    }],
+  }, async (base) => {
+    const body = await (await fetch(base + "/api/admin/payment-reconciliation/webhook-events/page")).json();
+    assert.equal(body.records[0].queueState, "completed_missing_parent");
+    assert.equal(body.records[0].parentIntegrity, "missing");
+    assert.equal(body.records[0].needsReview, true);
+  });
+});
+
+test("checks transfer webhook events against the withdrawal parent", async () => {
+  const eventId = "c".repeat(64);
+  const reference = "kizzpay_wd_" + "d".repeat(32);
+  await withApi({
+    webhookEventDocuments: [{
+      id: eventId,
+      data: {
+        eventId, eventType: "transfer.reversed", reference,
+        status: "completed", outcome: "withdrawal_reversed",
+        attemptCount: 1, nextAttemptAt: null,
+      },
+    }],
+    withdrawalRequests: new Map([["request-id", {
+      reference, ownerUid: "customer-owner-123456", status: "reversed",
+    }]]),
+  }, async (base) => {
+    const body = await (await fetch(base + "/api/admin/payment-reconciliation/webhook-events/page")).json();
+    assert.equal(body.records[0].parentKind, "withdrawal");
+    assert.equal(body.records[0].parentIntegrity, "matching");
+    assert.equal(body.records[0].queueState, "completed");
+    assert.equal(body.records[0].needsReview, false);
+  });
+});
+
+test("identifies pending webhook worker leases that have expired", async () => {
+  const eventId = "d".repeat(64);
+  await withApi({
+    webhookEventDocuments: [{
+      id: eventId,
+      data: {
+        eventId, eventType: "charge.success", reference: REFERENCE,
+        status: "pending", attemptCount: 1,
+        leaseToken: "private-worker-lease-token-not-exposed",
+        nextAttemptAt: 900,
+      },
+    }],
+    now: () => 1000,
+  }, async (base) => {
+    const body = await (await fetch(base + "/api/admin/payment-reconciliation/webhook-events/page")).json();
+    assert.equal(body.records[0].queueState, "lease_expired");
+    assert.equal("leaseToken" in body.records[0], false);
+  });
+});
+
+test("detects duplicate payment parents for a webhook reference", async () => {
+  const eventId = "e".repeat(64);
+  const paymentId = createHash("sha256").update(REFERENCE).digest("hex");
+  await withApi({
+    webhookEventDocuments: [{
+      id: eventId,
+      data: {
+        eventId, eventType: "refund.processed", reference: REFERENCE,
+        status: "completed", outcome: "refund_status_recorded", attemptCount: 1,
+      },
+    }],
+    paymentById: new Map([[paymentId, { reference: REFERENCE, ownerUid: "customer-owner-123456" }]]),
+    duplicateReferenceCounts: new Map([[REFERENCE, 2]]),
+  }, async (base) => {
+    const body = await (await fetch(base + "/api/admin/payment-reconciliation/webhook-events/page")).json();
+    assert.equal(body.records[0].parentIntegrity, "duplicate");
+    assert.equal(body.records[0].needsReview, true);
   });
 });
 
