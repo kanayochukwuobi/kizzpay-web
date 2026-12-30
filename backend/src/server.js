@@ -51,6 +51,7 @@ import { createWithdrawalRouter } from "./payments/withdrawalRoutes.js";
 import { createPaystackTransferApprovalRouter } from "./payments/paystackTransferApprovalRoutes.js";
 import { createAdminWithdrawalRouter } from "./payments/adminWithdrawalRoutes.js";
 import { createWithdrawalReversalCaseRouter } from "./withdrawalReversalCaseRoutes.js";
+import { createRefundHistoryRouter } from "./refundHistoryRoutes.js";
 import { createPaystackTransferAttemptRouter } from "./paystackTransferAttemptRoutes.js";
 import { createTransactionPinService } from "./security/transactionPinService.js";
 import { createTransactionPinRouter } from "./security/transactionPinRoutes.js";
@@ -374,6 +375,17 @@ const withdrawalStore = createFirestoreWithdrawalStore({
 });
 app.use("/api", createWithdrawalReversalCaseRouter({
   readCollectionPage: readCatalogueCollectionPageUncached,
+  requireFirebaseAuth,
+  requireSuperAdmin,
+  cursorSecret: process.env.SECURITY_LOG_CURSOR_SECRET,
+}));
+
+app.use("/api", createRefundHistoryRouter({
+  readCollectionPage: readCatalogueCollectionPageUncached,
+  readDocument: async (collectionName, documentId) => {
+    const db = getFirestore(getFirebaseAdminApp());
+    return readFirestoreDocument(db, collectionName + "/" + documentId);
+  },
   requireFirebaseAuth,
   requireSuperAdmin,
   cursorSecret: process.env.SECURITY_LOG_CURSOR_SECRET,

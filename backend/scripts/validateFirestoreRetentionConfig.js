@@ -53,4 +53,17 @@ if (reversalCaseIndexes.length !== 1) {
   throw new Error("Exactly one bounded status/createdAt index is required for the withdrawal reversal review queue.");
 }
 
-process.stdout.write("Firestore retention and reversal review index configuration is valid.\\n");
+const refundHistoryIndexes = config.indexes.filter((item) =>
+  item?.collectionGroup === "walletPaymentRefunds"
+  && item?.queryScope === "COLLECTION"
+  && JSON.stringify(item.fields) === JSON.stringify([
+    { fieldPath: "paymentId", order: "ASCENDING" },
+    { fieldPath: "providerUpdatedAt", order: "DESCENDING" },
+    { fieldPath: "__name__", order: "DESCENDING" },
+  ])
+);
+if (refundHistoryIndexes.length !== 1) {
+  throw new Error("Exactly one bounded paymentId/providerUpdatedAt index is required for the read-only refund history page.");
+}
+
+process.stdout.write("Firestore retention, reversal review and refund history index configuration is valid.\\n");
