@@ -369,7 +369,7 @@ export function createPaystackTestProvider({ secretKey, callbackUrl, fetchImpl =
       }
 
       const parsePageNumber = (value) => {
-        const parsed = typeof value === "string" && /^\\d+$/.test(value) ? Number(value) : value;
+        const parsed = typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value;
         return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
       };
       const readPage = async (pageNumber) => {

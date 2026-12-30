@@ -227,6 +227,7 @@ test("funding attempts endpoint returns only records from the authenticated owne
     async listForOwner(uid, limit) {
       owner = { uid, limit };
       return [{
+        ownerUid: "customer-a",
         reference: "kizzpay_0123456789abcdef0123456789abcdef",
         amountMinor: 250000,
         currency: "NGN",

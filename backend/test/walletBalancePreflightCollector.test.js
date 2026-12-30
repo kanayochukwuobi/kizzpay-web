@@ -36,8 +36,8 @@ test("collects every required collection across bounded pages at one fixed read 
   const rows = sourceRows({
     walletLedger: [
       { id: "ledger-one", data: { ownerUid: "owner-a", value: 1 } },
-      { id: "ledger-two", data: { ownerUid: "owner-a", value: 2 } },
       { id: "ledger-three", data: { ownerUid: "owner-a", value: 3 } },
+      { id: "ledger-two", data: { ownerUid: "owner-a", value: 2 } },
     ],
   });
   const calls = [];
@@ -110,7 +110,7 @@ test("rejects duplicate document IDs returned across pages", async () => {
         return {
           documents: [{ id: "duplicate-id", data: { ownerUid: "owner-a" } }],
           hasMore: pageNumber === 1,
-          nextCursor: pageNumber === 1 ? "next" : null,
+          nextCursor: pageNumber === 1 ? "duplicate-id" : null,
           readTime,
         };
       },

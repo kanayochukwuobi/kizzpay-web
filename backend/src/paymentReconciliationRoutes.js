@@ -314,6 +314,7 @@ export function createPaymentReconciliationRouter({
           amountMinor: Number.isSafeInteger(data.amountMinor) && data.amountMinor > 0 ? data.amountMinor : null,
           currency: data.currency === "NGN" ? "NGN" : "unknown",
           status: typeof data.status === "string" ? data.status : "unknown",
+          createdAt: typeof data.createdAt === "string" ? data.createdAt : null,
           customerCheckoutState: typeof data.customerCheckoutState === "string" ? data.customerCheckoutState : null,
           refundStatus: typeof data.refundStatus === "string" ? data.refundStatus : null,
           refundAmountMinor: Number.isSafeInteger(data.refundAmountMinor) && data.refundAmountMinor >= 0

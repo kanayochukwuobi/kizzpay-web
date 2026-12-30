@@ -961,6 +961,10 @@ test("a stale owner approval claim can recover without losing its request refere
 test("customer beneficiary and withdrawal lists select the newest records before limiting", async () => {
   const { store, documents, beneficiary } = await setup();
   const beneficiaryBase = documents.get("withdrawalBeneficiaries/" + beneficiary.id);
+  documents.set("withdrawalBeneficiaries/" + beneficiary.id, {
+    ...beneficiaryBase,
+    createdAt: "2026-12-20T10:00:00.000Z",
+  });
   const beneficiaryFixtures = [
     ["1".repeat(64), "2026-12-24T10:00:00.000Z"],
     ["2".repeat(64), "2026-12-25T10:00:00.000Z"],
@@ -980,6 +984,10 @@ test("customer beneficiary and withdrawal lists select the newest records before
 
   const reserved = await store.reserve(reservation({ beneficiaryId: beneficiary.id }));
   const requestBase = documents.get("withdrawalRequests/" + reserved.request.id);
+  documents.set("withdrawalRequests/" + reserved.request.id, {
+    ...requestBase,
+    createdAt: "2026-12-20T10:00:00.000Z",
+  });
   const requestFixtures = [
     ["5".repeat(64), "2026-12-24T10:00:00.000Z"],
     ["6".repeat(64), "2026-12-25T10:00:00.000Z"],

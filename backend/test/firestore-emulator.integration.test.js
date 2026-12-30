@@ -60,6 +60,7 @@ test("real Firestore transactions serialize duplicate funding reservations and c
     walletType: "spend",
     currency: "NGN",
     balanceMinor: 7000,
+    reservedMinor: 0,
     updatedAt: FieldValue.serverTimestamp(),
   });
 

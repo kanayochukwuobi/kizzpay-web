@@ -315,7 +315,7 @@ test("does not initialize a zero balance when an unmarked account has ledger his
   const store = createFirestoreWalletReadStore({
     db: fakeSummaryDb("legacy-customer", {
       migrationStatus: null,
-      ledgerRecords: [{ id: "old-ledger-record" }],
+      ledgerRecords: [{ id: "old-ledger-record", ownerUid: "legacy-customer" }],
     }),
   });
   await assert.rejects(

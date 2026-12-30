@@ -127,7 +127,7 @@ test("rejects unknown modes and invalid operator clocks", () => {
 test("normalizes an operator-supplied timezone offset to UTC", () => {
   const result = validateWalletPreflightReadTime({
     readTime: "2026-12-30T10:00:00.123456+02:00",
-    nowMs: NOW,
+    nowMs: Date.parse("2026-12-30T08:30:00.000Z"),
   });
   assert.equal(result.canonicalReadTime, "2026-12-30T08:00:00.123456000Z");
 });

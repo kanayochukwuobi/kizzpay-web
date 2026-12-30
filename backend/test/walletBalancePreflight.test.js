@@ -490,6 +490,9 @@ test("does not classify users with legacy wallet fields as empty owners", () => 
 
 test("blocks an unversioned historical ledger journal instead of normalizing it", () => {
   const fixture = baseFixture();
+  fixture.collections.walletLedger.documents[0].data.transaction = {
+    ...fixture.collections.walletLedger.documents[0].data.transaction,
+  };
   delete fixture.collections.walletLedger.documents[0].data.transaction.schemaVersion;
 
   const report = analyze(fixture);
@@ -538,6 +541,9 @@ test("blocks unsupported migration marker versions without changing the marker",
 test("flags unknown payment and withdrawal statuses for manual review", () => {
   const paymentFixture = baseFixture();
   paymentFixture.collections.walletPayments.documents[0].data.status = "provider_review_pending";
+  paymentFixture.collections.walletPayments.documents[0].data.ledgerId = null;
+  paymentFixture.collections.walletLedger.documents = [];
+  paymentFixture.collections.walletAccounts.documents[0].data.balanceMinor = 0;
   const paymentReport = analyze(paymentFixture);
   assert.equal(paymentReport.outcome, "MANUAL_REVIEW_REQUIRED");
   assert.ok(paymentReport.owners[0].findings.some((item) =>
