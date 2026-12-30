@@ -27,8 +27,10 @@ function makeLedger(ownerUid, amountMinor) {
   };
 }
 
-async function withApi({ documents = [], fundingRequestDocuments = [], webhookEventDocuments = [], ledgerById = new Map(), fundingRequests = new Map(), paymentById = new Map(), withdrawalRequests = new Map(), duplicateReferenceCounts = new Map(), ledgerReadFailure = false, parentReadFailure = false, cursorSecret = SECRET, now = () => 1000, requireSuperAdmin = (_req, _res, next) => next() } = {}, run) {
+async function withApi({ documents = [], fundingRequestDocuments = [], webhookEventDocuments = [], webhookEventPageResponses = [], ledgerById = new Map(), fundingRequests = new Map(), paymentById = new Map(), withdrawalRequests = new Map(), duplicateReferenceCounts = new Map(), ledgerReadFailure = false, parentReadFailure = false, cursorSecret = SECRET, now = () => 1000, requireSuperAdmin = (_req, _res, next) => next() } = {}, run) {
   let readArgs;
+  const readCalls = [];
+  let webhookPageIndex = 0;
   const app = express();
   app.use("/api", createPaymentReconciliationRouter({
     getDb: () => ({
@@ -80,7 +82,13 @@ async function withApi({ documents = [], fundingRequestDocuments = [], webhookEv
       },
     }),
     readCollectionPage: async (collectionName, ...args) => {
-      if (!readArgs) readArgs = [collectionName, ...args];
+      const call = [collectionName, ...args];
+      readCalls.push(call);
+      if (!readArgs) readArgs = call;
+      if (collectionName === "paystackWebhookEvents" && webhookEventPageResponses.length) {
+        const configured = webhookEventPageResponses[webhookPageIndex++];
+        if (configured) return configured;
+      }
       const rows = collectionName === "walletFundingRequests" ? fundingRequestDocuments
         : collectionName === "paystackWebhookEvents" ? webhookEventDocuments : documents;
       return { documents: rows, hasMore: false, nextCursor: null };
@@ -94,7 +102,7 @@ async function withApi({ documents = [], fundingRequestDocuments = [], webhookEv
   const server = createServer(app);
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
-    await run("http://127.0.0.1:" + server.address().port, () => readArgs);
+    await run("http://127.0.0.1:" + server.address().port, () => readArgs, () => readCalls);
   } finally {
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }
@@ -503,6 +511,42 @@ test("surfaces completed webhook events that were ignored because the payment pa
     assert.equal(body.records[0].queueState, "completed_missing_parent");
     assert.equal(body.records[0].parentIntegrity, "missing");
     assert.equal(body.records[0].needsReview, true);
+  });
+});
+
+test("paginates webhook events using an ISO cursor converted back to a Firestore date", async () => {
+  const eventId = "7".repeat(64);
+  const firstPageTimestamp = new Date("2026-12-23T00:00:00.000Z");
+  await withApi({
+    webhookEventPageResponses: [
+      {
+        documents: [{
+          id: eventId,
+          data: {
+            eventId, eventType: "charge.success", reference: REFERENCE,
+            status: "completed", outcome: "credited", attemptCount: 1,
+            receivedAt: firstPageTimestamp,
+          },
+        }],
+        hasMore: true,
+        nextCursor: [firstPageTimestamp, eventId],
+      },
+      { documents: [], hasMore: false, nextCursor: null },
+    ],
+  }, async (base, _getReadArgs, getReadCalls) => {
+    const firstResponse = await fetch(base + "/api/admin/payment-reconciliation/webhook-events/page");
+    assert.equal(firstResponse.status, 200);
+    const firstBody = await firstResponse.json();
+    assert.equal(typeof firstBody.nextCursor, "string");
+
+    const secondResponse = await fetch(
+      base + "/api/admin/payment-reconciliation/webhook-events/page?cursor=" + encodeURIComponent(firstBody.nextCursor),
+    );
+    assert.equal(secondResponse.status, 200);
+    const calls = getReadCalls();
+    assert.ok(calls[1][1].startAfter[0] instanceof Date);
+    assert.equal(calls[1][1].startAfter[0].toISOString(), firstPageTimestamp.toISOString());
+    assert.equal(calls[1][1].startAfter[1], eventId);
   });
 });
 
