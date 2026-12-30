@@ -579,3 +579,19 @@ test("blocks wallet-withdrawal journals that cannot be reverse-linked to a withd
   assert.ok(report.owners[0].findings.some((item) =>
     item.code === "WALLET_WITHDRAWAL_LEDGER_KEY_INVALID"));
 });
+
+test("blocks a credited payment whose journal timestamp differs from initialization", () => {
+  const fixture = baseFixture();
+  const ledger = fixture.collections.walletLedger.documents[0];
+  const transaction = createLedgerTransaction({
+    ...ledger.data.transaction,
+    createdAt: "2026-12-28T10:00:00.000Z",
+  });
+  ledger.data.transaction = transaction;
+  ledger.data.fingerprint = hash(JSON.stringify(transaction));
+
+  const report = analyze(fixture);
+  assert.equal(report.outcome, "BLOCKED");
+  assert.ok(report.owners[0].findings.some((item) =>
+    item.code === "CREDITED_PAYMENT_LEDGER_MISSING_OR_MISMATCHED"));
+});
