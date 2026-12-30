@@ -51,6 +51,14 @@ type AdminWithdrawal = {
   };
   createdAt: string;
   settledAt?: string | null;
+  ledgerIntegrity:
+    | "verified"
+    | "not_applicable"
+    | "missing_ledger"
+    | "request_link_mismatch"
+    | "ledger_mismatch"
+    | "ledger_without_successful_status"
+    | "invalid_request_record";
 };
 
 type WithdrawalPage = {
@@ -108,6 +116,19 @@ function riskLabel(tier: string) {
     case "high": return "High value";
     case "elevated": return "Monitor";
     default: return "Standard";
+  }
+}
+
+function ledgerIntegrityLabel(status: AdminWithdrawal["ledgerIntegrity"]) {
+  switch (status) {
+    case "verified": return "Verified";
+    case "not_applicable": return "Not expected for this status";
+    case "missing_ledger": return "Missing ledger record";
+    case "request_link_mismatch": return "Withdrawal link mismatch";
+    case "ledger_mismatch": return "Ledger contents mismatch";
+    case "ledger_without_successful_status": return "Ledger exists without successful status";
+    case "invalid_request_record": return "Invalid withdrawal record";
+    default: return "Unavailable";
   }
 }
 
@@ -420,8 +441,18 @@ export default function AdminWithdrawalsPage() {
                       </div>
                     ) : null}
 
+                    {item.ledgerIntegrity !== "verified" && item.ledgerIntegrity !== "not_applicable" ? (
+                      <div style={{ padding: 13, borderRadius: 11, background: "#fff8e8", border: "1px solid #f0d9a8", color: "#79520b", fontSize: 12 }}>
+                        <b>Withdrawal ledger integrity requires review.</b>
+                        <div style={{ marginTop: 5 }}>
+                          {ledgerIntegrityLabel(item.ledgerIntegrity)}. This is a read-only warning; no wallet balance or transaction record was changed.
+                        </div>
+                      </div>
+                    ) : null}
+
                     <div style={{ display: "flex", flexWrap: "wrap", gap: 16, borderTop: "1px solid var(--line,#e8ebf3)", paddingTop: 10, color: "var(--muted,#69718a)", fontSize: 11 }}>
                       <span>Paystack status: {item.providerStatus || "Not initiated"}</span>
+                      <span>Ledger journal: {ledgerIntegrityLabel(item.ledgerIntegrity)}</span>
                       {item.providerVerificationReason ? <span>Verification: {verificationReasonLabel(item.providerVerificationReason)}</span> : null}
                       {item.providerReportedAmountMinor !== null && item.providerReportedAmountMinor !== undefined
                         ? <span>Paystack amount: {formatNaira(item.providerReportedAmountMinor)} · Expected payout: {formatNaira(item.transferAmountMinor)}</span>
