@@ -822,6 +822,7 @@ export function createWithdrawalService({
         requestId,
         operatorUid: operatorUid.trim(),
       });
+      let restoreOtp = true;
       try {
         await provider.finalizeTransfer({
           transferCode: request.providerTransferCode,
@@ -829,11 +830,13 @@ export function createWithdrawalService({
           expectedReference: request.reference,
           expectedAmountMinor: request.transferAmountMinor,
         });
-        return await verifyAndSettle(request.ownerUid, request);
+        const result = await verifyAndSettle(request.ownerUid, request);
+        if (result.status === "pending") restoreOtp = false;
+        return result;
       } catch {
-        // The finalize request may have reached Paystack even if the HTTP
-        // response was interrupted. Verify the same reference before allowing
-        // another approval attempt; never initiate a second transfer here.
+        // A timeout or provider error does not prove the OTP command was rejected.
+        // Keep the request non-retryable until a separate status read reconciles it.
+        restoreOtp = false;
         try {
           const checked = await verifyAndSettle(request.ownerUid, request);
           if (checked.status !== "pending") return checked;
@@ -852,7 +855,7 @@ export function createWithdrawalService({
           ownerUid: request.ownerUid,
           requestId,
           claimId: request.otpFinalizationClaimId,
-          restoreOtp: true,
+          restoreOtp,
         }).catch(() => {});
       }
     },

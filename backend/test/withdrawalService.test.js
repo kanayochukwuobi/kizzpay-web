@@ -12,6 +12,7 @@ function makeHarness({
   initiatedStatus = "success",
   verificationStatus = "successful",
   verifyError = null,
+  finalizeError = null,
   resendError = null,
   resendResponse = { requested: true },
   reserveCreated = true,
@@ -90,6 +91,7 @@ function makeHarness({
     },
     async finalizeTransfer(input) {
       calls.push({ method: "finalizeTransfer", input });
+      if (finalizeError) throw finalizeError;
       if (input.otp === "000000" && verifyError === "invalid_otp") {
         throw Object.assign(new Error("provider rejected OTP"), { code: "PAYMENT_PROVIDER_UNAVAILABLE" });
       }
@@ -588,6 +590,37 @@ test("finalizes an OTP transfer server-side and settles only after exact Test Mo
   assert.equal(calls.some((call) => call.method === "releaseOtpFinalization"
     && call.input.restoreOtp === true
     && call.input.claimId === "33333333-3333-4333-8333-333333333333"), true);
+});
+
+test("an unconfirmed OTP finalization becomes unknown and requires a separate status check before retry", async () => {
+  const { service, calls, request } = makeHarness({
+    initiatedStatus: "otp",
+    verificationStatus: "otp",
+    finalizeError: new Error("provider response interrupted"),
+  });
+  await service.createRequest({
+    ownerUid: "customer-a", amount: "2000.00", beneficiaryId, idempotencyKey,
+  });
+  const result = await service.finalizePaystackTransferOtp({
+    requestId, otp: "123456", operatorUid: "configured-super-admin",
+  });
+  assert.equal(result.status, "pending");
+  assert.equal(request.providerStatus, "unknown");
+  const release = calls.find((call) => call.method === "releaseOtpFinalization");
+  assert.equal(release.input.restoreOtp, false);
+  assert.equal(calls.filter((call) => call.method === "finalizeTransfer").length, 1);
+
+  await assert.rejects(
+    () => service.finalizePaystackTransferOtp({
+      requestId, otp: "123456", operatorUid: "configured-super-admin",
+    }),
+    (error) => error.code === "WITHDRAWAL_OTP_NOT_PENDING",
+  );
+  assert.equal(calls.filter((call) => call.method === "finalizeTransfer").length, 1);
+
+  const checked = await service.verifyPaystackTransferApproval({ requestId });
+  assert.equal(checked.status, "pending");
+  assert.equal(request.providerStatus, "otp");
 });
 
 test("rejects malformed Paystack OTP before claiming the transfer", async () => {
