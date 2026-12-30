@@ -359,3 +359,151 @@ test("blocks an absent wallet summary instead of treating it as zero", () => {
   assert.equal(report.outcome, "BLOCKED");
   assert.ok(report.owners[0].findings.some((item) => item.code === "WALLET_SUMMARY_MISSING"));
 });
+
+function appendLedger(fixture, transaction) {
+  const id = buildLedgerDocumentId(OWNER, transaction.idempotencyKey);
+  fixture.collections.walletLedger.documents.push({
+    id,
+    data: {
+      ownerUid: OWNER,
+      idempotencyKey: transaction.idempotencyKey,
+      fingerprint: hash(JSON.stringify(transaction)),
+      transaction,
+      postedAt: CREATED_AT,
+    },
+  });
+  return id;
+}
+
+function walletAdjustment({ idempotencyKey, direction, amountMinor }) {
+  return createLedgerTransaction({
+    ownerUid: OWNER,
+    transactionType: "wallet_adjustment",
+    idempotencyKey,
+    currency: "NGN",
+    createdAt: CREATED_AT,
+    entries: [
+      {
+        accountKind: "wallet",
+        accountId: "spend_NGN",
+        ownerUid: OWNER,
+        walletType: "spend",
+        currency: "NGN",
+        direction,
+        amountMinor,
+      },
+      {
+        accountKind: "system",
+        systemAccount: "wallet_adjustment_clearing",
+        currency: "NGN",
+        direction: direction === "debit" ? "credit" : "debit",
+        amountMinor,
+      },
+    ],
+  });
+}
+
+test("blocks a negative ledger-derived balance", () => {
+  const fixture = baseFixture();
+  appendLedger(fixture, walletAdjustment({
+    idempotencyKey: "manual-adjustment-negative",
+    direction: "debit",
+    amountMinor: 11000,
+  }));
+  const report = analyze(fixture);
+  assert.equal(report.outcome, "BLOCKED");
+  assert.ok(report.owners[0].findings.some((item) =>
+    item.code === "LEDGER_DERIVED_BALANCE_NEGATIVE_OR_INVALID"));
+});
+
+test("blocks a ledger-derived balance that overflows safe integer bounds", () => {
+  const fixture = baseFixture();
+  appendLedger(fixture, walletAdjustment({
+    idempotencyKey: "manual-adjustment-overflow",
+    direction: "credit",
+    amountMinor: Number.MAX_SAFE_INTEGER,
+  }));
+  const report = analyze(fixture);
+  assert.equal(report.outcome, "BLOCKED");
+  assert.ok(report.owners[0].findings.some((item) =>
+    item.code === "LEDGER_BALANCE_EXCEEDS_SAFE_INTEGER"));
+});
+
+test("blocks unsupported migration marker versions without changing the marker", () => {
+  const fixture = baseFixture();
+  const marker = fixture.collections.walletBalanceMigrations.documents[0].data;
+  marker.version = 2;
+  const report = analyze(fixture);
+  assert.equal(report.outcome, "BLOCKED");
+  assert.ok(report.owners[0].findings.some((item) =>
+    item.code === "MIGRATION_MARKER_UNSUPPORTED_VERSION"));
+  assert.equal(marker.version, 2);
+});
+
+test("flags unknown payment and withdrawal statuses for manual review", () => {
+  const paymentFixture = baseFixture();
+  paymentFixture.collections.walletPayments.documents[0].data.status = "provider_review_pending";
+  const paymentReport = analyze(paymentFixture);
+  assert.equal(paymentReport.outcome, "MANUAL_REVIEW_REQUIRED");
+  assert.ok(paymentReport.owners[0].findings.some((item) =>
+    item.code === "PAYMENT_STATUS_UNKNOWN"));
+
+  const withdrawalFixture = baseFixture();
+  withdrawalFixture.collections.withdrawalRequests.documents = [
+    withdrawalRecord("1".repeat(64), "provider_review_pending"),
+  ];
+  const withdrawalReport = analyze(withdrawalFixture);
+  assert.equal(withdrawalReport.outcome, "MANUAL_REVIEW_REQUIRED");
+  assert.ok(withdrawalReport.owners[0].findings.some((item) =>
+    item.code === "WITHDRAWAL_STATUS_UNKNOWN"));
+});
+
+for (const status of ["failed", "reversed"]) {
+  test("blocks a " + status + " withdrawal when its deterministic ledger journal exists", () => {
+    const fixture = baseFixture();
+    const requestId = status === "failed" ? "2".repeat(64) : "3".repeat(64);
+    const idempotencyKey = "withdrawal:" + requestId;
+    const transaction = createLedgerTransaction({
+      ownerUid: OWNER,
+      transactionType: "wallet_withdrawal",
+      idempotencyKey,
+      currency: "NGN",
+      createdAt: CREATED_AT,
+      entries: [
+        {
+          accountKind: "wallet",
+          accountId: "spend_NGN",
+          ownerUid: OWNER,
+          walletType: "spend",
+          currency: "NGN",
+          direction: "debit",
+          amountMinor: 3000,
+        },
+        {
+          accountKind: "system",
+          systemAccount: "withdrawal_clearing",
+          currency: "NGN",
+          direction: "credit",
+          amountMinor: 2900,
+        },
+        {
+          accountKind: "system",
+          systemAccount: "withdrawal_fee_revenue",
+          currency: "NGN",
+          direction: "credit",
+          amountMinor: 100,
+        },
+      ],
+    });
+    appendLedger(fixture, transaction);
+    fixture.collections.withdrawalRequests.documents = [
+      withdrawalRecord(requestId, status),
+    ];
+    fixture.collections.walletAccounts.documents[0].data.balanceMinor = 7000;
+
+    const report = analyze(fixture);
+    assert.equal(report.outcome, "BLOCKED");
+    assert.ok(report.owners[0].findings.some((item) =>
+      item.code === "WITHDRAWAL_LEDGER_WITHOUT_SUCCESSFUL_STATUS"));
+  });
+}
