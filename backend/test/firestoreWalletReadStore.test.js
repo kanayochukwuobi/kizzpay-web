@@ -69,6 +69,7 @@ function fakeSummaryDb(ownerUid, {
   migrationStatus = "complete",
   ledgerRecords = [],
   historicalRecords = {},
+  historicalReadFailureCollection = null,
   reservedMinor = 0,
 } = {}) {
   const docs = new Map();
@@ -126,6 +127,9 @@ function fakeSummaryDb(ownerUid, {
       const transaction = {
         async get(ref) {
           if (ref.__ownerQuery) {
+            if (ref.collectionName === historicalReadFailureCollection) {
+              throw new Error("temporary historical collection read failure");
+            }
             const records = (ref.collectionName === "walletLedger"
               ? ledgerRecords : (historicalRecords[ref.collectionName] || []))
               .filter((record) => record.ownerUid === ownerUid);
@@ -228,6 +232,24 @@ test("does not block a new owner because another owner has historical financial 
   const balances = await store.getOwnerWalletBalances(ownerUid);
   assert.deepEqual(balances.map((item) => item.balanceMinor), [0, 0, 0, 0]);
   assert.equal(db.writeCount, 5);
+});
+
+test("fails closed without writing summaries when a historical collection cannot be checked", async () => {
+  const ownerUid = "legacy-read-unavailable";
+  const db = fakeSummaryDb(ownerUid, {
+    migrationStatus: null,
+    historicalReadFailureCollection: "walletFundingRequests",
+  });
+  const store = createFirestoreWalletReadStore({ db });
+  await assert.rejects(
+    () => store.getOwnerWalletBalances(ownerUid),
+    (error) => error.code === "WALLET_BALANCE_MIGRATION_REQUIRED",
+  );
+  assert.equal(db.writeCount, 0);
+  assert.equal(
+    db.getDocument(`walletBalanceMigrations/${buildWalletBalanceMigrationDocumentId(ownerUid)}`),
+    undefined,
+  );
 });
 
 test("does not initialize a zero balance when an unmarked account has ledger history", async () => {
