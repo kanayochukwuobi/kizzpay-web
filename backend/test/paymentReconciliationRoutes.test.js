@@ -27,41 +27,46 @@ function makeLedger(ownerUid, amountMinor) {
   };
 }
 
-async function withApi({ documents = [], ledgerById = new Map(), fundingRequests = new Map(), duplicateReferenceCounts = new Map(), cursorSecret = SECRET, requireSuperAdmin = (_req, _res, next) => next() } = {}, run) {
+async function withApi({ documents = [], fundingRequestDocuments = [], ledgerById = new Map(), fundingRequests = new Map(), paymentById = new Map(), duplicateReferenceCounts = new Map(), cursorSecret = SECRET, requireSuperAdmin = (_req, _res, next) => next() } = {}, run) {
   let readArgs;
   const app = express();
   app.use("/api", createPaymentReconciliationRouter({
     getDb: () => ({
       collection(name) {
         assert.ok(["walletLedger", "walletFundingRequests", "walletPayments"].includes(name));
-        if (name === "walletPayments") {
-          return {
-            where(field, operator, value) {
-              assert.equal(field, "reference");
-              assert.equal(operator, "==");
-              return {
-                limit(maximum) {
-                  return {
-                    async get() {
-                      const count = Math.min(maximum, duplicateReferenceCounts.get(value) ?? 1);
-                      return { docs: Array.from({ length: count }, (_, index) => ({ id: "payment-" + index })) };
-                    },
-                  };
-                },
-              };
-            },
-          };
-        }
-        const records = name === "walletLedger" ? ledgerById : fundingRequests;
-        return { doc(id) { return { async get() {
-          const value = records.get(id);
-          return { exists: Boolean(value), data: () => value };
-        } }; } };
+        const records = name === "walletLedger" ? ledgerById
+          : name === "walletFundingRequests" ? fundingRequests : paymentById;
+        const collection = {
+          doc(id) {
+            return { async get() {
+              const value = records.get(id);
+              return { exists: Boolean(value), data: () => value };
+            } };
+          },
+          where(field, operator, value) {
+            assert.equal(field, "reference");
+            assert.equal(operator, "==");
+            return {
+              limit(maximum) {
+                return {
+                  async get() {
+                    const matching = name === "walletPayments"
+                      ? Math.min(maximum, duplicateReferenceCounts.get(value) ?? 1)
+                      : [...records.values()].filter((item) => item.reference === value).length;
+                    return { docs: Array.from({ length: Math.min(maximum, matching) }, (_, index) => ({ id: "match-" + index })) };
+                  },
+                };
+              },
+            };
+          },
+        };
+        return collection;
       },
     }),
-    readCollectionPage: async (...args) => {
-      readArgs = args;
-      return { documents, hasMore: false, nextCursor: null };
+    readCollectionPage: async (collectionName, ...args) => {
+      if (!readArgs) readArgs = [collectionName, ...args];
+      const rows = collectionName === "walletFundingRequests" ? fundingRequestDocuments : documents;
+      return { documents: rows, hasMore: false, nextCursor: null };
     },
     requireFirebaseAuth: (_req, _res, next) => next(),
     requireSuperAdmin,
@@ -297,6 +302,106 @@ test("marks a payment reference unique when only one payment document contains i
   }, async (base) => {
     const body = await (await fetch(base + "/api/admin/payment-reconciliation/page")).json();
     assert.equal(body.records[0].paymentReferenceUniquenessStatus, "unique");
+  });
+});
+
+test("reverse funding-request reconciliation finds a reservation without its payment parent", async () => {
+  const requestId = "d".repeat(64);
+  const request = {
+    ownerUid: "customer-owner-123456",
+    reference: REFERENCE,
+    amountMinor: 25000,
+    currency: "NGN",
+    status: "initializing",
+    createdAt: "2026-12-23T00:00:00.000Z",
+  };
+  await withApi({
+    fundingRequestDocuments: [{ id: requestId, data: request }],
+    fundingRequests: new Map([[requestId, request]]),
+  }, async (base, getReadArgs) => {
+    const response = await fetch(base + "/api/admin/payment-reconciliation/funding-requests/page");
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.readOnly, true);
+    assert.equal(body.records[0].integrity, "orphaned_request");
+    assert.equal(body.records[0].duplicateReferenceStatus, "unique");
+    assert.equal(getReadArgs()[0], "walletFundingRequests");
+  });
+});
+
+test("reverse funding-request reconciliation verifies its payment parent identity", async () => {
+  const requestId = "e".repeat(64);
+  const paymentId = createHash("sha256").update(REFERENCE).digest("hex");
+  const request = {
+    ownerUid: "customer-owner-123456",
+    reference: REFERENCE,
+    amountMinor: 25000,
+    currency: "NGN",
+    status: "ready",
+    createdAt: "2026-12-23T00:00:00.000Z",
+  };
+  await withApi({
+    fundingRequestDocuments: [{ id: requestId, data: request }],
+    fundingRequests: new Map([[requestId, request]]),
+    paymentById: new Map([[paymentId, {
+      ...request,
+      status: "pending",
+      initializationStatus: "ready",
+      idempotencyRequestId: requestId,
+    }]]),
+  }, async (base) => {
+    const body = await (await fetch(base + "/api/admin/payment-reconciliation/funding-requests/page")).json();
+    assert.equal(body.records[0].integrity, "matching");
+  });
+});
+
+test("reverse funding-request reconciliation flags parent-owner and reservation mismatches", async () => {
+  const requestId = "f".repeat(64);
+  const paymentId = createHash("sha256").update(REFERENCE).digest("hex");
+  const request = {
+    ownerUid: "customer-owner-123456",
+    reference: REFERENCE,
+    amountMinor: 25000,
+    currency: "NGN",
+    status: "ready",
+    createdAt: "2026-12-23T00:00:00.000Z",
+  };
+  await withApi({
+    fundingRequestDocuments: [{ id: requestId, data: request }],
+    fundingRequests: new Map([[requestId, request]]),
+    paymentById: new Map([[paymentId, {
+      ...request,
+      ownerUid: "different-customer",
+      amountMinor: 50000,
+      status: "pending",
+      initializationStatus: "ready",
+      idempotencyRequestId: "a".repeat(64),
+    }]]),
+  }, async (base) => {
+    const body = await (await fetch(base + "/api/admin/payment-reconciliation/funding-requests/page")).json();
+    assert.equal(body.records[0].integrity, "payment_request_mismatch");
+  });
+});
+
+test("reverse funding-request reconciliation detects multiple reservations for one payment reference", async () => {
+  const requestId = "9".repeat(64);
+  const request = {
+    ownerUid: "customer-owner-123456",
+    reference: REFERENCE,
+    amountMinor: 25000,
+    currency: "NGN",
+    status: "initializing",
+  };
+  await withApi({
+    fundingRequestDocuments: [{ id: requestId, data: request }],
+    fundingRequests: new Map([
+      [requestId, request],
+      ["8".repeat(64), { ...request, ownerUid: "customer-two" }],
+    ]),
+  }, async (base) => {
+    const body = await (await fetch(base + "/api/admin/payment-reconciliation/funding-requests/page")).json();
+    assert.equal(body.records[0].integrity, "orphaned_request");
+    assert.equal(body.records[0].duplicateReferenceStatus, "duplicate");
   });
 });
 
