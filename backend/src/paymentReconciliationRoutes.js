@@ -43,11 +43,28 @@ function isMatchingFundingLedger(payment, ledger) {
   return walletCredits.length === 1 && clearingDebits.length === 1;
 }
 
-function classifyPayment(payment, ledger) {
+function paymentLedgerLinkStatus(payment, ledger, expectedLedgerId) {
+  const savedLedgerId = typeof payment.ledgerId === "string" && payment.ledgerId
+    ? payment.ledgerId : null;
+  if (ledger) {
+    if (!savedLedgerId) return "missing";
+    return savedLedgerId === expectedLedgerId ? "matching" : "mismatch";
+  }
+  if (savedLedgerId) {
+    return savedLedgerId === expectedLedgerId ? "orphaned" : "mismatch";
+  }
+  return payment.status === "credited" ? "missing" : "not_applicable";
+}
+
+function classifyPayment(payment, ledger, expectedLedgerId) {
   const hasLedger = Boolean(ledger);
   const ledgerMatches = hasLedger && isMatchingFundingLedger(payment, ledger);
+  const linkStatus = paymentLedgerLinkStatus(payment, ledger, expectedLedgerId);
 
   if (hasLedger && !ledgerMatches) return "ledger_mismatch";
+  if (linkStatus === "mismatch") return "payment_ledger_link_mismatch";
+  if (linkStatus === "orphaned") return "payment_ledger_orphaned";
+  if (linkStatus === "missing" && hasLedger) return "payment_ledger_link_missing";
   if (payment.refundSettlementRequired === true) return "refund_wallet_reconciliation_required";
   if (payment.refundStatus === "needs_attention") return "refund_needs_attention";
   if (["pending", "processing"].includes(payment.refundStatus)) return "refund_pending";
@@ -121,6 +138,7 @@ export function createPaymentReconciliationRouter({
           refundAmountMinor: Number.isSafeInteger(data.refundAmountMinor) && data.refundAmountMinor >= 0
             ? data.refundAmountMinor : null,
           refundSettlementRequired: data.refundSettlementRequired === true,
+          ledgerId: typeof data.ledgerId === "string" ? data.ledgerId : null,
         };
         let ledger = null;
         let ledgerId = null;
@@ -129,9 +147,10 @@ export function createPaymentReconciliationRouter({
           const snapshot = await db.collection("walletLedger").doc(ledgerId).get();
           if (snapshot.exists) ledger = snapshot.data();
         }
+        const ledgerLinkStatus = paymentLedgerLinkStatus(payment, ledger, ledgerId);
         const classification = payment.amountMinor === null || payment.currency !== "NGN"
           ? "payment_record_invalid"
-          : classifyPayment(payment, ledger);
+          : classifyPayment(payment, ledger, ledgerId);
         return {
           id,
           reference: maskReference(payment.reference),
@@ -144,6 +163,7 @@ export function createPaymentReconciliationRouter({
           refundAmountMinor: payment.refundAmountMinor,
           refundSettlementRequired: payment.refundSettlementRequired,
           ledgerStatus: ledger ? (isMatchingFundingLedger(payment, ledger) ? "matching" : "mismatch") : "not_found",
+          paymentLedgerLinkStatus: ledgerLinkStatus,
           ledgerId: ledger ? ledgerId : null,
           classification,
           createdAt: typeof data.createdAt === "string" ? data.createdAt : null,
