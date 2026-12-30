@@ -1,36 +1,18 @@
 import express from "express";
 import { createAdminReadAccessMiddleware } from "../adminReadAccessAudit.js";
+import { createBoundedUserRateLimiter } from "../security/boundedUserRateLimiter.js";
 
 const REQUEST_ID_PATTERN = /^[a-f0-9]{64}$/;
 const OTP_PATTERN = /^\d{6}$/;
 
 function createUserRateLimit({ windowMs, maxRequests, operation }) {
-  const buckets = new Map();
-  return (req, res, next) => {
-    const uid = typeof req.firebaseUser?.uid === "string" ? req.firebaseUser.uid : "";
-    const requestId = typeof req.params?.requestId === "string" ? req.params.requestId : "";
-    const key = uid + ":" + operation + ":" + requestId;
-    const now = Date.now();
-    let bucket = buckets.get(key);
-    if (!bucket || now - bucket.startedAt >= windowMs) {
-      bucket = { startedAt: now, count: 0 };
-      buckets.set(key, bucket);
-    }
-    bucket.count += 1;
-    if (bucket.count > maxRequests) {
-      return res.status(429).set("Cache-Control", "no-store").json({
-        error: "Too many transfer approval attempts. Please wait before trying again.",
-        code: "TRANSFER_APPROVAL_RATE_LIMITED",
-      });
-    }
-    if (buckets.size > 5000) {
-      for (const [entryKey, entry] of buckets) {
-        if (now - entry.startedAt >= windowMs) buckets.delete(entryKey);
-        if (buckets.size <= 4000) break;
-      }
-    }
-    return next();
-  };
+  return createBoundedUserRateLimiter({
+    windowMs, maxRequests,
+    keyFor: (req) => (req.firebaseUser?.uid || "") + ":" + operation + ":" + (req.params?.requestId || ""),
+    message: "Too many transfer approval attempts. Please wait before trying again.",
+    code: "TRANSFER_APPROVAL_RATE_LIMITED",
+    noStore: true,
+  });
 }
 
 function sendApprovalError(res, error, fallback) {

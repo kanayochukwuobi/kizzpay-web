@@ -1,49 +1,12 @@
 import { Router } from "express";
+import { createBoundedUserRateLimiter } from "../security/boundedUserRateLimiter.js";
 
 function createUserRateLimiter({ windowMs, maxRequests, operation }) {
-  const buckets = new Map();
-  let requestsSinceCleanup = 0;
-
-  return (req, res, next) => {
-    const uid = req.firebaseUser?.uid;
-    if (!uid) return res.status(401).json({ error: "Authentication is required." });
-
-    const now = Date.now();
-    const key = `${operation}:${uid}`;
-    let bucket = buckets.get(key);
-
-    if (!bucket || now - bucket.startedAt >= windowMs) {
-      bucket = { startedAt: now, count: 0 };
-      buckets.set(key, bucket);
-    }
-
-    bucket.count += 1;
-    requestsSinceCleanup += 1;
-
-    // Periodically remove expired entries and keep this process-local fallback bounded.
-    if (requestsSinceCleanup >= 256) {
-      requestsSinceCleanup = 0;
-      for (const [bucketKey, entry] of buckets) {
-        if (now - entry.startedAt >= windowMs) buckets.delete(bucketKey);
-      }
-    }
-    while (buckets.size > 10_000) {
-      const oldestKey = buckets.keys().next().value;
-      if (oldestKey === undefined) break;
-      buckets.delete(oldestKey);
-    }
-
-    const remaining = Math.max(0, maxRequests - bucket.count);
-    res.set("RateLimit-Limit", String(maxRequests));
-    res.set("RateLimit-Remaining", String(remaining));
-    res.set("RateLimit-Reset", String(Math.ceil((bucket.startedAt + windowMs) / 1000)));
-
-    if (bucket.count > maxRequests) {
-      res.set("Retry-After", String(Math.max(1, Math.ceil((bucket.startedAt + windowMs - now) / 1000))));
-      return res.status(429).json({ error: "Too many payment requests. Please wait before trying again." });
-    }
-    next();
-  };
+  return createBoundedUserRateLimiter({
+    windowMs, maxRequests, keyFor: (req) => operation + ":" + (req.firebaseUser?.uid || ""),
+    message: "Too many payment requests. Please wait before trying again.",
+    includeRateLimitHeaders: true,
+  });
 }
 
 function statusForFundingError(error) {

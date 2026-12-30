@@ -1,34 +1,16 @@
 import express from "express";
 import { createAdminReadAccessMiddleware } from "../adminReadAccessAudit.js";
+import { createBoundedUserRateLimiter } from "../security/boundedUserRateLimiter.js";
 
 const REQUEST_ID_PATTERN = /^[a-f0-9]{64}$/;
 
 function createUserRateLimit({ windowMs, maxRequests, operation }) {
-  const buckets = new Map();
-  return (req, res, next) => {
-    const uid = typeof req.firebaseUser?.uid === "string" ? req.firebaseUser.uid : "";
-    const key = uid + ":" + operation;
-    const now = Date.now();
-    let bucket = buckets.get(key);
-    if (!bucket || now - bucket.startedAt >= windowMs) {
-      bucket = { startedAt: now, count: 0 };
-      buckets.set(key, bucket);
-    }
-    bucket.count += 1;
-    if (bucket.count > maxRequests) {
-      return res.status(429).set("Cache-Control", "no-store").json({
-        error: "Too many withdrawal-register requests. Please wait before trying again.",
-        code: "WITHDRAWAL_ADMIN_RATE_LIMITED",
-      });
-    }
-    if (buckets.size > 5_000) {
-      for (const [entryKey, entry] of buckets) {
-        if (now - entry.startedAt >= windowMs) buckets.delete(entryKey);
-        if (buckets.size <= 4_000) break;
-      }
-    }
-    return next();
-  };
+  return createBoundedUserRateLimiter({
+    windowMs, maxRequests, keyFor: (req) => (req.firebaseUser?.uid || "") + ":" + operation,
+    message: "Too many withdrawal-register requests. Please wait before trying again.",
+    code: "WITHDRAWAL_ADMIN_RATE_LIMITED",
+    noStore: true,
+  });
 }
 
 function recentAuthentication(req) {
