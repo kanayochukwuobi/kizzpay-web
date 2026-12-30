@@ -11,6 +11,7 @@ import {
 
 function makeFakeFirestore({
   ownerUid = "customer-a", balanceMinor = 100000, reservedMinor = 0, includeReservedMinor = true,
+  userRecord = null,
 } = {}) {
   const documents = new Map();
   const walletId = buildWalletBalanceDocumentId(ownerUid, "spend", "NGN");
@@ -21,6 +22,7 @@ function makeFakeFirestore({
   const walletSummary = { ownerUid, walletType: "spend", currency: "NGN", balanceMinor };
   if (includeReservedMinor) walletSummary.reservedMinor = reservedMinor;
   documents.set("walletAccounts/" + walletId, walletSummary);
+  if (userRecord) documents.set("users/" + ownerUid, structuredClone(userRecord));
 
   const snapshotFor = (path, value) => ({
     id: path.split("/").at(-1),
@@ -218,6 +220,21 @@ test("beneficiaries and withdrawal requests cannot be read by another owner", as
   assert.deepEqual(await store.listRequests("customer-b"), []);
 });
 
+
+
+test("blocks new withdrawal reservations when the owner document contains legacy wallet data", async () => {
+  const ownerUid = "customer-a";
+  const { store, documents, walletPath, beneficiary } = await setup({
+    ownerUid,
+    userRecord: { uid: ownerUid, legacyWallet: { balanceMinor: 0 } },
+  });
+  await assert.rejects(
+    () => store.reserve(reservation({ ownerUid, beneficiaryId: beneficiary.id })),
+    (error) => error.code === "WALLET_BALANCE_MIGRATION_REQUIRED",
+  );
+  assert.equal([...documents.keys()].some((path) => path.startsWith("withdrawalRequests/")), false);
+  assert.equal(documents.get(walletPath).reservedMinor, 0);
+});
 
 test("rejects withdrawal reservation when the stored reservation total is absent", async () => {
   const { store, documents, walletPath, beneficiary } = await setup({ includeReservedMinor: false });
