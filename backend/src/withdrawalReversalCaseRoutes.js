@@ -1,4 +1,5 @@
 import express from "express";
+import { createAdminReadAccessMiddleware } from "./adminReadAccessAudit.js";
 import { createDataPlanCursorCodec } from "./dataPlanCursor.js";
 
 const PAGE_SIZE = 50;
@@ -59,12 +60,13 @@ export function createWithdrawalReversalCaseRouter({
   readCollectionPage,
   requireFirebaseAuth,
   requireSuperAdmin,
+  recordReadAccess,
   cursorSecret,
   pageSize = PAGE_SIZE,
 }) {
   if (typeof readCollectionPage !== "function"
     || typeof requireFirebaseAuth !== "function"
-    || typeof requireSuperAdmin !== "function") {
+    || typeof requireSuperAdmin !== "function" || typeof recordReadAccess !== "function") {
     throw new TypeError("Withdrawal reversal case reader and super-administrator middleware are required.");
   }
   if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) {
@@ -74,7 +76,7 @@ export function createWithdrawalReversalCaseRouter({
     ? createDataPlanCursorCodec({ secret: cursorSecret }) : null;
   const router = express.Router();
 
-  router.get("/admin/withdrawal-reversal-cases/page", requireFirebaseAuth, requireSuperAdmin, async (req, res) => {
+  router.get("/admin/withdrawal-reversal-cases/page", requireFirebaseAuth, requireSuperAdmin, createAdminReadAccessMiddleware({ recordReadAccess, action: "withdrawal_reversal_cases_page" }), async (req, res) => {
     if (!codec) {
       return res.status(503).set("Cache-Control", "no-store").json({
         error: "Withdrawal reversal case pagination is not configured.",

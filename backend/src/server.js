@@ -320,6 +320,7 @@ const adminReadAccessRecorder = createAdminReadAccessRecorder({
 });
 
 app.use("/api", createPaymentReconciliationRouter({
+  recordReadAccess: adminReadAccessRecorder,
   getDb: () => getFirestore(getFirebaseAdminApp()),
   readCollectionPage: readCatalogueCollectionPageUncached,
   requireFirebaseAuth,
@@ -328,6 +329,7 @@ app.use("/api", createPaymentReconciliationRouter({
 }));
 
 app.use("/api", createSecurityEventRouter({
+  recordReadAccess: adminReadAccessRecorder,
   // Security logs should not inherit the short public-catalogue cache.
   readCollectionPage: readCatalogueCollectionPageUncached,
   requireFirebaseAuth,
@@ -336,6 +338,7 @@ app.use("/api", createSecurityEventRouter({
 }));
 
 app.use("/api", createAdminAuditOutboxRouter({
+  recordReadAccess: adminReadAccessRecorder,
   // Audit records are private and must not inherit the public catalogue cache.
   readCollectionPage: readCatalogueCollectionPageUncached,
   requireFirebaseAuth,
@@ -390,6 +393,7 @@ const withdrawalStore = createFirestoreWithdrawalStore({
   serverTimestamp: () => FieldValue.serverTimestamp(),
 });
 app.use("/api", createWithdrawalReversalCaseRouter({
+  recordReadAccess: adminReadAccessRecorder,
   readCollectionPage: readCatalogueCollectionPageUncached,
   requireFirebaseAuth,
   requireSuperAdmin,
@@ -438,6 +442,7 @@ app.use("/api", createAdminReadAccessAuditRouter({
 }));
 
 app.use("/api", createPaystackTransferAttemptRouter({
+  recordReadAccess: adminReadAccessRecorder,
   readCollectionPage: readCatalogueCollectionPageUncached,
   readDocument: async (collectionName, documentId) => {
     const db = getFirestore(getFirebaseAdminApp());
@@ -496,11 +501,13 @@ if (paymentProvider) {
     console.warn("Paystack Test Mode automated transfer approval is disabled until PAYSTACK_TRANSFER_APPROVAL_TOKEN is configured.");
   }
   app.use("/api", createPaystackTransferApprovalRouter({
+  recordReadAccess: adminReadAccessRecorder,
     requireFirebaseAuth,
     requireSuperAdmin,
     withdrawalService,
   }));
   app.use("/api", createAdminWithdrawalRouter({
+  recordReadAccess: adminReadAccessRecorder,
     requireFirebaseAuth,
     requireAdmin,
     requireSuperAdmin,

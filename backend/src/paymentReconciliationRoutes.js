@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import express from "express";
+import { createAdminReadAccessMiddleware } from "./adminReadAccessAudit.js";
 import { buildLedgerDocumentId } from "./wallet/firestoreLedgerStore.js";
 import { createDataPlanCursorCodec } from "./dataPlanCursor.js";
 
@@ -268,12 +269,14 @@ export function createPaymentReconciliationRouter({
   readCollectionPage,
   requireFirebaseAuth,
   requireSuperAdmin,
+  recordReadAccess,
   cursorSecret,
   pageSize = PAGE_SIZE,
   now = () => Date.now(),
 }) {
   if (typeof getDb !== "function" || typeof readCollectionPage !== "function"
-    || typeof requireFirebaseAuth !== "function" || typeof requireSuperAdmin !== "function") {
+    || typeof requireFirebaseAuth !== "function" || typeof requireSuperAdmin !== "function"
+    || typeof recordReadAccess !== "function") {
     throw new TypeError("Payment reconciliation requires Firestore, pagination and owner authorization.");
   }
   if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) {
@@ -287,7 +290,7 @@ export function createPaymentReconciliationRouter({
     ? createDataPlanCursorCodec({ secret: cursorSecret }) : null;
   const router = express.Router();
 
-  router.get("/admin/payment-reconciliation/page", requireFirebaseAuth, requireSuperAdmin, async (req, res) => {
+  router.get("/admin/payment-reconciliation/page", requireFirebaseAuth, requireSuperAdmin, createAdminReadAccessMiddleware({ recordReadAccess, action: "payment_reconciliation_page" }), async (req, res) => {
     if (!codec) return res.status(503).json({ error: "Payment reconciliation pagination is not configured." });
     const token = req.query.cursor === undefined ? "" : String(req.query.cursor);
     let startAfter = [];
@@ -409,7 +412,7 @@ export function createPaymentReconciliationRouter({
   });
 
 
-  router.get("/admin/payment-reconciliation/funding-requests/page", requireFirebaseAuth, requireSuperAdmin, async (req, res) => {
+  router.get("/admin/payment-reconciliation/funding-requests/page", requireFirebaseAuth, requireSuperAdmin, createAdminReadAccessMiddleware({ recordReadAccess, action: "funding_requests_reconciliation_page" }), async (req, res) => {
     if (!codec) return res.status(503).json({ error: "Funding-request reconciliation pagination is not configured." });
     const token = req.query.cursor === undefined ? "" : String(req.query.cursor);
     let startAfter = [];
@@ -506,7 +509,7 @@ export function createPaymentReconciliationRouter({
   });
 
 
-  router.get("/admin/payment-reconciliation/webhook-events/page", requireFirebaseAuth, requireSuperAdmin, async (req, res) => {
+  router.get("/admin/payment-reconciliation/webhook-events/page", requireFirebaseAuth, requireSuperAdmin, createAdminReadAccessMiddleware({ recordReadAccess, action: "webhook_events_reconciliation_page" }), async (req, res) => {
     if (!codec) return res.status(503).json({ error: "Webhook event reconciliation pagination is not configured." });
     const token = req.query.cursor === undefined ? "" : String(req.query.cursor);
     let startAfter = [];

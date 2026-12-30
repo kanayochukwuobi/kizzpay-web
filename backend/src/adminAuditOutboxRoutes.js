@@ -1,4 +1,5 @@
 import express from "express";
+import { createAdminReadAccessMiddleware } from "./adminReadAccessAudit.js";
 import { createDataPlanCursorCodec } from "./dataPlanCursor.js";
 import { isValidAdminAuditOutboxEvent } from "./adminAuditOutbox.js";
 
@@ -28,12 +29,13 @@ export function createAdminAuditOutboxRouter({
   readCollectionPage,
   requireFirebaseAuth,
   requireSuperAdmin,
+  recordReadAccess,
   cursorSecret,
   pageSize = PAGE_SIZE,
 }) {
   if (typeof readCollectionPage !== "function"
     || typeof requireFirebaseAuth !== "function"
-    || typeof requireSuperAdmin !== "function") {
+    || typeof requireSuperAdmin !== "function" || typeof recordReadAccess !== "function") {
     throw new TypeError("Audit outbox reader and super-administrator middleware are required.");
   }
   if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) {
@@ -43,7 +45,7 @@ export function createAdminAuditOutboxRouter({
     ? createDataPlanCursorCodec({ secret: cursorSecret }) : null;
   const router = express.Router();
 
-  router.get("/admin/audit-outbox/page", requireFirebaseAuth, requireSuperAdmin, async (req, res) => {
+  router.get("/admin/audit-outbox/page", requireFirebaseAuth, requireSuperAdmin, createAdminReadAccessMiddleware({ recordReadAccess, action: "admin_audit_outbox_page" }), async (req, res) => {
     if (!codec) return res.status(503).json({ error: "Audit outbox pagination is not configured." });
     const token = req.query.cursor === undefined ? "" : String(req.query.cursor);
     let startAfter = [];

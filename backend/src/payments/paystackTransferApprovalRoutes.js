@@ -1,4 +1,5 @@
 import express from "express";
+import { createAdminReadAccessMiddleware } from "../adminReadAccessAudit.js";
 
 const REQUEST_ID_PATTERN = /^[a-f0-9]{64}$/;
 const OTP_PATTERN = /^\d{6}$/;
@@ -67,9 +68,10 @@ function sendApprovalError(res, error, fallback) {
 export function createPaystackTransferApprovalRouter({
   requireFirebaseAuth,
   requireSuperAdmin,
+  recordReadAccess,
   withdrawalService,
 }) {
-  if (typeof requireFirebaseAuth !== "function" || typeof requireSuperAdmin !== "function") {
+  if (typeof requireFirebaseAuth !== "function" || typeof requireSuperAdmin !== "function" || typeof recordReadAccess !== "function") {
     throw new TypeError("Super administrator authentication middleware is required.");
   }
   if (!withdrawalService
@@ -85,7 +87,7 @@ export function createPaystackTransferApprovalRouter({
 
   router.get("/admin/paystack-transfer-approvals", createUserRateLimit({
     windowMs: 60_000, maxRequests: 30, operation: "list",
-  }), async (_req, res) => {
+  }), createAdminReadAccessMiddleware({ recordReadAccess, action: "paystack_transfer_approvals_page" }), async (_req, res) => {
     try {
       const approvals = await withdrawalService.listPaystackTransferApprovals();
       return res.set("Cache-Control", "no-store").json({ approvals });

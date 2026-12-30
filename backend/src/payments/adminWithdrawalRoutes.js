@@ -1,4 +1,5 @@
 import express from "express";
+import { createAdminReadAccessMiddleware } from "../adminReadAccessAudit.js";
 
 const REQUEST_ID_PATTERN = /^[a-f0-9]{64}$/;
 
@@ -59,12 +60,13 @@ export function createAdminWithdrawalRouter({
   requireFirebaseAuth,
   requireAdmin,
   requireSuperAdmin,
+  recordReadAccess,
   withdrawalService,
   superAdminUid = process.env.SUPER_ADMIN_UID || "",
   superAdminEmail = process.env.SUPER_ADMIN_EMAIL || "",
 }) {
   if (typeof requireFirebaseAuth !== "function" || typeof requireAdmin !== "function"
-    || typeof requireSuperAdmin !== "function" || !withdrawalService
+    || typeof requireSuperAdmin !== "function" || typeof recordReadAccess !== "function" || !withdrawalService
     || typeof withdrawalService.listAdminWithdrawals !== "function"
     || typeof withdrawalService.approveHighValueWithdrawal !== "function") {
     throw new TypeError("Owner-only withdrawal register dependencies are required.");
@@ -77,7 +79,7 @@ export function createAdminWithdrawalRouter({
 
   router.get("/admin/withdrawals", requireAdmin, createUserRateLimit({
     windowMs: 60_000, maxRequests: 30, operation: "withdrawal-register-list",
-  }), async (req, res) => {
+  }), createAdminReadAccessMiddleware({ recordReadAccess, action: "admin_withdrawals_page" }), async (req, res) => {
     const requestedLimit = Number(req.query.limit);
     const limit = Number.isInteger(requestedLimit) && requestedLimit >= 1 && requestedLimit <= 100
       ? requestedLimit : 50;

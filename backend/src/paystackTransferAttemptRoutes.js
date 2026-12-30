@@ -1,4 +1,5 @@
 import express from "express";
+import { createAdminReadAccessMiddleware } from "./adminReadAccessAudit.js";
 import { createDataPlanCursorCodec } from "./dataPlanCursor.js";
 
 const PAGE_SIZE = 50;
@@ -88,13 +89,14 @@ export function createPaystackTransferAttemptRouter({
   readDocument,
   requireFirebaseAuth,
   requireSuperAdmin,
+  recordReadAccess,
   cursorSecret,
   pageSize = PAGE_SIZE,
 }) {
   if (typeof readCollectionPage !== "function"
     || typeof readDocument !== "function"
     || typeof requireFirebaseAuth !== "function"
-    || typeof requireSuperAdmin !== "function") {
+    || typeof requireSuperAdmin !== "function" || typeof recordReadAccess !== "function") {
     throw new TypeError("Transfer attempt reader and super-administrator middleware are required.");
   }
   if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) {
@@ -104,7 +106,7 @@ export function createPaystackTransferAttemptRouter({
     ? createDataPlanCursorCodec({ secret: cursorSecret }) : null;
   const router = express.Router();
 
-  router.get("/admin/paystack-transfer-attempts/page", requireFirebaseAuth, requireSuperAdmin, async (req, res) => {
+  router.get("/admin/paystack-transfer-attempts/page", requireFirebaseAuth, requireSuperAdmin, createAdminReadAccessMiddleware({ recordReadAccess, action: "paystack_transfer_attempts_page" }), async (req, res) => {
     if (!codec) {
       return res.status(503).set("Cache-Control", "no-store").json({
         error: "Transfer attempt pagination is not configured.",
