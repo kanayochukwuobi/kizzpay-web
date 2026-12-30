@@ -62,9 +62,9 @@ app.use(helmet());
 app.use(cors({ origin: process.env.FRONTEND_URL || "http://localhost:3000" }));
 app.disable("x-powered-by");
 
-// Persist one security event per source/category/window for authentication,
-// authorization, rate-limit and server-error responses. Raw IPs and credentials
-// are never stored. Configure SECURITY_LOG_HMAC_SECRET to enable pseudonymous
+// Persist bounded security events per source/category/method/route/window for
+// authentication, authorization, rate-limit and server-error responses. Raw IPs
+// are never stored. Configure SECURITY_LOG_HMAC_SECRET for pseudonymous
 // network correlation in the protected super-admin log.
 const recordSecurityEvent = createSecurityEventRecorder({
   hashSecret: process.env.SECURITY_LOG_HMAC_SECRET || "",
