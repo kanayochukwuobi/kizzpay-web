@@ -417,6 +417,7 @@ const { user, loading } = useAuth();
           provider_metadata_invalid: "Paystack returned unreadable metadata. The payment cannot be credited until its details are reconciled.",
           wrong_provider_environment: "The transaction was not returned from Paystack Test Mode.",
           refund_lookup_unavailable: "KizzPay could not confirm whether Paystack has an active refund for this transaction.",
+          refund_history_coverage_unavailable: "The payment's date is outside the refund history KizzPay can verify online, or its original date could not be validated. Contact support for manual review before this payment can be credited.",
           refund_status_storage_unavailable: "Paystack returned refund details, but KizzPay could not safely record that refund status.",
           transaction_reversed: "Paystack reports a reversal. The transaction needs review before wallet credit.",
           provider_verification_incomplete: "The payment service has not returned all the details needed to confirm this payment.",
