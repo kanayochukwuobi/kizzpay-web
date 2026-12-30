@@ -248,7 +248,6 @@ function inspectRefundState(payment, issues) {
     return;
   }
 
-  const expectedUncreditedStatus = refundStatus === "processed" ? "refunded" : "partially_refunded";
   if (payment.status === "credited") {
     if (settlementRequired !== true) {
       addIssue(issues, "CREDITED_REFUND_SETTLEMENT_FLAG_MISSING", "BLOCKED", "walletPayments");
@@ -258,12 +257,12 @@ function inspectRefundState(payment, issues) {
     return;
   }
 
-  if (payment.status !== expectedUncreditedStatus || settlementRequired !== false) {
+  if (!["refunded", "partially_refunded"].includes(payment.status) || settlementRequired !== false) {
     addIssue(issues, "REFUND_PAYMENT_STATE_MISMATCH", "BLOCKED", "walletPayments");
     return;
   }
 
-  if (refundStatus === "partially_refunded") {
+  if (refundStatus === "partially_refunded" || payment.status === "partially_refunded") {
     addIssue(issues, "PARTIAL_REFUND_REMAINDER_REQUIRES_MANUAL_REVIEW", "MANUAL_REVIEW_REQUIRED", "walletPayments");
   } else {
     addIssue(issues, "PROVIDER_REFUNDED_UNCREDITED_PAYMENT", "INFO", "walletPayments");
