@@ -141,6 +141,7 @@ test("accepts a complete, internally consistent fixture for manual review only",
 test("discovers owners found only in each historical financial collection", () => {
   const fixture = baseFixture();
   const onlySources = [
+    ["walletLedger", "owner-ledger-only"],
     ["walletPayments", "owner-payment-only"],
     ["walletFundingRequests", "owner-funding-only"],
     ["withdrawalRequests", "owner-withdrawal-only"],
@@ -156,7 +157,7 @@ test("discovers owners found only in each historical financial collection", () =
   const report = analyze(fixture);
   const ownerKeys = new Set(report.owners.map((item) => item.ownerKey));
   for (const [, ownerUid] of onlySources) assert.ok(ownerKeys.has(hash(ownerUid).slice(0, 12)));
-  assert.equal(report.totals.owners, 6);
+  assert.equal(report.totals.owners, 7);
 });
 
 test("marks a snapshot incomplete when any collection has not been fully scanned", () => {
@@ -164,6 +165,7 @@ test("marks a snapshot incomplete when any collection has not been fully scanned
   fixture.collections.walletFundingRequests = collection([], false);
   const report = analyze(fixture);
   assert.equal(report.outcome, "VERIFICATION_UNAVAILABLE");
+  assert.equal(report.owners[0].outcome, "VERIFICATION_UNAVAILABLE");
   assert.ok(report.owners[0].findings.some((item) =>
     item.code === "COLLECTION_SCAN_INCOMPLETE" && item.collection === "walletFundingRequests"));
 });
@@ -325,4 +327,35 @@ test("reports orphan documents without exposing their raw document IDs", () => {
   assert.equal(report.outcome, "BLOCKED");
   assert.ok(report.orphanDocuments.some((item) => item.collection === "withdrawalRequests"));
   assert.equal(JSON.stringify(report).includes("orphan-secret-document-id"), false);
+});
+
+test("blocks a payment and funding request with inconsistent initialization timestamps", () => {
+  const fixture = baseFixture();
+  fixture.collections.walletFundingRequests.documents[0].data.createdAt = "2026-12-28T10:00:00.000Z";
+  const report = analyze(fixture);
+  assert.equal(report.outcome, "BLOCKED");
+  assert.ok(report.owners[0].findings.some((item) =>
+    item.code === "PAYMENT_FUNDING_INITIALIZATION_TIMESTAMP_MISMATCH"));
+});
+
+test("blocks duplicate withdrawal references even when request document IDs differ", () => {
+  const fixture = baseFixture();
+  const first = withdrawalRecord("e".repeat(64), "reserved");
+  const second = withdrawalRecord("f".repeat(64), "pending", {
+    reference: first.data.reference,
+  });
+  fixture.collections.withdrawalRequests.documents = [first, second];
+  fixture.collections.walletAccounts.documents[0].data.reservedMinor = 6000;
+  const report = analyze(fixture);
+  assert.equal(report.outcome, "BLOCKED");
+  assert.ok(report.owners[0].findings.some((item) =>
+    item.code === "DUPLICATE_WITHDRAWAL_REFERENCE"));
+});
+
+test("blocks an absent wallet summary instead of treating it as zero", () => {
+  const fixture = baseFixture();
+  fixture.collections.walletAccounts.documents = fixture.collections.walletAccounts.documents.slice(1);
+  const report = analyze(fixture);
+  assert.equal(report.outcome, "BLOCKED");
+  assert.ok(report.owners[0].findings.some((item) => item.code === "WALLET_SUMMARY_MISSING"));
 });
