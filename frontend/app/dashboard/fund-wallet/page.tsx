@@ -657,7 +657,11 @@ const { user, loading } = useAuth();
         setMessage("The provider response was interrupted. Your funding request is saved and KizzPay will check its status. Your wallet has not been credited.");
         return;
       }
-      if (!isAllowedPaystackCheckoutUrl(result.authorizationUrl)) {
+      if (!isAllowedPaystackCheckoutUrl(result.authorizationUrl, {
+        allowLocalMock: process.env.NODE_ENV === "development"
+          && process.env.NEXT_PUBLIC_ALLOW_LOCAL_MOCK_CHECKOUT === "true"
+          && process.env.NEXT_PUBLIC_USE_FIREBASE_EMULATORS === "true",
+      })) {
         throw new Error("Paystack returned an invalid secure checkout destination.");
       }
       try {
