@@ -8,13 +8,14 @@ const backendRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const scriptPath = resolve(backendRoot, "scripts", "walletBalancePreflight.js");
 
 function runCli(args) {
+  const env = { NODE_ENV: "test" };
+  for (const key of ["PATH", "PATHEXT", "SystemRoot", "WINDIR", "TEMP", "TMP"]) {
+    if (process.env[key]) env[key] = process.env[key];
+  }
   return spawnSync(process.execPath, [scriptPath, ...args], {
     cwd: backendRoot,
     encoding: "utf8",
-    env: {
-      PATH: process.env.PATH || "",
-      NODE_ENV: "test",
-    },
+    env,
   });
 }
 
