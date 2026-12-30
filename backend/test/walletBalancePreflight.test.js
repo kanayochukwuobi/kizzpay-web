@@ -785,10 +785,11 @@ test("blocks a non-credited payment that still has a posted funding journal", ()
     item.code === "PAYMENT_HAS_LEDGER_WITHOUT_CREDITED_STATUS" && item.severity === "BLOCKED"));
 });
 
-test("blocks a completed migration marker with invalid count or missing completion timestamps", () => {
+test("blocks a completed migration marker with invalid completion metadata or start timestamp", () => {
   const fixture = baseFixture();
   const marker = fixture.collections.walletBalanceMigrations.documents[0].data;
   marker.ledgerRecords = -1;
+  marker.startedAt = "not-a-timestamp";
   delete marker.completedAt;
   delete marker.updatedAt;
 
@@ -796,4 +797,67 @@ test("blocks a completed migration marker with invalid count or missing completi
   assert.equal(report.outcome, "BLOCKED");
   assert.ok(report.owners[0].findings.some((item) =>
     item.code === "MIGRATION_MARKER_COMPLETION_METADATA_INVALID"));
+});
+
+test("requires manual review for a wallet-refund journal without a validated refund posting contract", () => {
+  const fixture = baseFixture();
+  const payment = fixture.collections.walletPayments.documents[0].data;
+  Object.assign(payment, {
+    refundStatus: "processed",
+    refundAmountMinor: 10000,
+    refundReference: "refund_ref_123",
+    refundCurrency: "NGN",
+    refundDomain: "test",
+    refundUpdatedAt: CREATED_AT,
+    refundProcessedAt: CREATED_AT,
+    refundSettlementRequired: true,
+  });
+  const refundTransaction = createLedgerTransaction({
+    ownerUid: OWNER,
+    transactionType: "wallet_refund",
+    idempotencyKey: "refund:" + PAYMENT_REFERENCE,
+    currency: "NGN",
+    createdAt: CREATED_AT,
+    entries: [
+      {
+        accountKind: "wallet",
+        accountId: "spend_NGN",
+        ownerUid: OWNER,
+        walletType: "spend",
+        currency: "NGN",
+        direction: "debit",
+        amountMinor: 10000,
+      },
+      {
+        accountKind: "system",
+        systemAccount: "refund_clearing",
+        currency: "NGN",
+        direction: "credit",
+        amountMinor: 10000,
+      },
+    ],
+  });
+  appendLedger(fixture, refundTransaction);
+  fixture.collections.walletAccounts.documents[0].data.balanceMinor = 0;
+
+  const report = analyze(fixture);
+  assert.equal(report.outcome, "MANUAL_REVIEW_REQUIRED");
+  assert.ok(report.owners[0].findings.some((item) =>
+    item.code === "WALLET_REFUND_JOURNAL_UNVERIFIED"));
+});
+
+test("blocks a refunded payment that claims there is no refund state", () => {
+  const fixture = baseFixture();
+  const payment = fixture.collections.walletPayments.documents[0].data;
+  payment.status = "refunded";
+  payment.refundStatus = "none";
+  payment.refundSettlementRequired = false;
+  payment.ledgerId = null;
+  fixture.collections.walletLedger.documents = [];
+  fixture.collections.walletAccounts.documents[0].data.balanceMinor = 0;
+
+  const report = analyze(fixture);
+  assert.equal(report.outcome, "BLOCKED");
+  assert.ok(report.owners[0].findings.some((item) =>
+    item.code === "REFUND_SETTLEMENT_FLAG_WITHOUT_REFUND"));
 });
