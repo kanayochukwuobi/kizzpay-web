@@ -14,6 +14,31 @@ function httpError(status, message) {
   return error;
 }
 
+function mapAdminPlan({ id, data = {} }) {
+  const legacyCode = typeof data.code === "string" ? data.code : "";
+  const categoryOrder = Number(data.categoryOrder);
+  const sortOrder = Number(data.sortOrder);
+  const price = Number(data.price);
+  return {
+    id,
+    name: typeof data.name === "string" ? data.name : "",
+    networkId: typeof data.networkId === "string" ? data.networkId : "",
+    networkCode: typeof data.networkCode === "string" ? data.networkCode : legacyCode,
+    networkName: typeof data.networkName === "string" ? data.networkName : "",
+    ...(legacyCode ? { code: legacyCode } : {}),
+    dataAmount: String(data.dataAmount || data.volume || ""),
+    validity: typeof data.validity === "string" ? data.validity : "",
+    price: Number.isFinite(price) && price >= 0 ? price : 0,
+    category: typeof data.category === "string" ? data.category : "",
+    categoryLabel: typeof data.categoryLabel === "string" ? data.categoryLabel : "",
+    categoryOrder: Number.isFinite(categoryOrder) && categoryOrder >= 0 ? categoryOrder : 0,
+    description: typeof data.description === "string" ? data.description : "",
+    featured: data.featured === true,
+    sortOrder: Number.isFinite(sortOrder) && sortOrder >= 0 ? sortOrder : 0,
+    status: data.status === "active" ? "active" : "disabled",
+  };
+}
+
 function validatePlan(input) {
   const name = String(input?.name || "").trim();
   const networkId = String(input?.networkId || "").trim();
@@ -117,12 +142,7 @@ export function createDataPlanAdminRouter({
         limit: ADMIN_PAGE_SIZE,
         startAfter,
       });
-      const plans = page.documents.map(({ id, data = {} }) => ({
-        id,
-        ...data,
-        dataAmount: String(data.dataAmount || data.volume || ""),
-        status: data.status === "active" ? "active" : "disabled",
-      }));
+      const plans = page.documents.map(mapAdminPlan);
       const nextCursor = page.hasMore && page.nextCursor
         ? cursorCodec.encode({ ...ADMIN_CURSOR_SCOPE, values: page.nextCursor })
         : null;

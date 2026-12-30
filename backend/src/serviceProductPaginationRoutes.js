@@ -1,6 +1,7 @@
 import express from "express";
 import { createDataPlanCursorCodec } from "./dataPlanCursor.js";
 import { safePublicUrl } from "./safePublicUrl.js";
+import { createAdminReadAccessMiddleware } from "./adminReadAccessAudit.js";
 
 const PAGE_SIZE = 24;
 const ADMIN_PAGE_SIZE = 50;
@@ -34,12 +35,13 @@ export function createServiceProductPaginationRouter({
   getDb,
   requireFirebaseAuth,
   requireSuperAdmin,
+  recordReadAccess,
   cursorSecret,
   pageSize = PAGE_SIZE,
   adminPageSize = ADMIN_PAGE_SIZE,
 }) {
   if (typeof readCollectionPage !== "function" || typeof getDb !== "function"
-    || !requireFirebaseAuth || !requireSuperAdmin) {
+    || !requireFirebaseAuth || !requireSuperAdmin || typeof recordReadAccess !== "function") {
     throw new TypeError("Paginated service-product readers and super-administrator middleware are required.");
   }
   if (![pageSize, adminPageSize].every((value) => Number.isInteger(value) && value >= 1 && value <= 100)) {
@@ -112,6 +114,7 @@ export function createServiceProductPaginationRouter({
 
   router.get("/service-products/page", (req, res) => readPage(req, res, { admin: false }));
   router.get("/admin/service-products", requireFirebaseAuth, requireSuperAdmin,
+    createAdminReadAccessMiddleware({ recordReadAccess, action: "admin_service_products_page" }),
     (req, res) => readPage(req, res, { admin: true }));
   return router;
 }

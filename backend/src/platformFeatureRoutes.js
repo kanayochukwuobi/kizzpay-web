@@ -1,6 +1,7 @@
 import express from "express";
 import { randomUUID } from "node:crypto";
 import { createAdminAuditOutboxEvent } from "./adminAuditOutbox.js";
+import { createAdminReadAccessMiddleware } from "./adminReadAccessAudit.js";
 
 function httpError(status, message) {
   const error = new Error(message);
@@ -97,9 +98,9 @@ function validateEffectiveSettings(settings) {
   }
 }
 
-export function createPlatformFeatureRouter({ getDb, requireFirebaseAuth, requireSuperAdmin }) {
+export function createPlatformFeatureRouter({ getDb, requireFirebaseAuth, requireSuperAdmin, recordReadAccess }) {
   if (typeof getDb !== "function" || typeof requireFirebaseAuth !== "function"
-    || typeof requireSuperAdmin !== "function") {
+    || typeof requireSuperAdmin !== "function" || typeof recordReadAccess !== "function") {
     throw new TypeError("Platform feature routes require Firestore and owner authorization.");
   }
 
@@ -126,7 +127,7 @@ export function createPlatformFeatureRouter({ getDb, requireFirebaseAuth, requir
     }
   });
 
-  router.get("/admin/platform/features", requireFirebaseAuth, requireSuperAdmin, async (_req, res) => {
+  router.get("/admin/platform/features", requireFirebaseAuth, requireSuperAdmin, createAdminReadAccessMiddleware({ recordReadAccess, action: "admin_platform_feature_settings_page" }), async (_req, res) => {
     try {
       const snapshot = await getDb().collection("platformSettings").doc("features").get();
       return res.set("Cache-Control", "no-store").json(getFeatureSettings(snapshot));
