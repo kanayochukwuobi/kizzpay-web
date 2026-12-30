@@ -362,8 +362,11 @@ export function createPaystackTestProvider({ secretKey, callbackUrl, fetchImpl =
       });
     },
 
-    async listRefundsForTransaction({ transactionId, expectedAmountMinor, expectedCurrency = "NGN" }) {
+    async listRefundsForTransaction({
+      transactionId, transactionReference, expectedAmountMinor, expectedCurrency = "NGN",
+    }) {
       if (!Number.isSafeInteger(transactionId) || transactionId <= 0
+        || typeof transactionReference !== "string" || !/^kizzpay_[a-f0-9]{32}$/.test(transactionReference)
         || !Number.isSafeInteger(expectedAmountMinor) || expectedAmountMinor <= 0 || expectedCurrency !== "NGN") {
         throw new TypeError("Valid Test Mode transaction details are required for refund lookup.");
       }
@@ -374,7 +377,7 @@ export function createPaystackTestProvider({ secretKey, callbackUrl, fetchImpl =
       };
       const readPage = async (pageNumber) => {
         const response = await request(
-          `/refund?transaction=${encodeURIComponent(String(transactionId))}&perPage=${REFUND_PAGE_SIZE}&page=${pageNumber}`,
+          `/refund?reference=${encodeURIComponent(transactionReference)}&perPage=${REFUND_PAGE_SIZE}&page=${pageNumber}`,
           {},
           { includeMeta: true },
         );

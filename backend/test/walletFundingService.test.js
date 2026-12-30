@@ -359,6 +359,7 @@ test("wallet funding records amount mismatch diagnostics but never credits", asy
 
 test("wallet funding compares full refunds with Paystack's gross transaction amount", async () => {
   let checkedAmountMinor = null;
+  let checkedTransactionReference = null;
   const provider = {
     async initialize() { return { status: "pending" }; },
     async verify({ reference, expectedAmountMinor, expectedCurrency }) {
@@ -367,8 +368,9 @@ test("wallet funding compares full refunds with Paystack's gross transaction amo
         requestedAmountMinor: expectedAmountMinor, feeMinor: 2000, amountMatches: true,
         amountMatchMode: "customer_paid_fee", currency: expectedCurrency, domain: "test" };
     },
-    async listRefundsForTransaction({ expectedAmountMinor }) {
+    async listRefundsForTransaction({ expectedAmountMinor, transactionReference }) {
       checkedAmountMinor = expectedAmountMinor;
+      checkedTransactionReference = transactionReference;
       return { status: "partially_refunded", refundAmountMinor: 500000, refundReference: "refund_ref_123",
         refundProviderUpdatedAt: "2026-12-30T10:00:00.000Z", domain: "test", currency: "NGN" };
     },
@@ -377,6 +379,7 @@ test("wallet funding compares full refunds with Paystack's gross transaction amo
   const initialized = await service.initialize({ ownerUid: "customer-a", amount: "5000" });
   const result = await service.verify({ ownerUid: "customer-a", reference: initialized.reference });
   assert.equal(checkedAmountMinor, 502000);
+  assert.equal(checkedTransactionReference, initialized.reference);
   assert.equal(result.status, "partially_refunded");
   assert.equal(payments.get(initialized.reference).status, "partially_refunded");
   assert.equal(ledgerCalls.length, 0);
