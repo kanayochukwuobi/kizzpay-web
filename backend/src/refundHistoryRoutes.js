@@ -38,14 +38,23 @@ function safePayment(document, reference, paymentId) {
 
   const createdAt = canonicalIso(data.createdAt);
   if (!createdAt) return null;
+  const hasJournalMetadata = Object.hasOwn(data, "refundRecordCount")
+    || Object.hasOwn(data, "refundProviderIds");
   const hasJournalCount = Number.isSafeInteger(data.refundRecordCount)
     && data.refundRecordCount >= 0 && data.refundRecordCount <= 200;
-  const refundAmountMinor = Number.isSafeInteger(data.refundAmountMinor)
-    && data.refundAmountMinor >= 0 ? data.refundAmountMinor : null;
-  const processedAmountMinor = Number.isSafeInteger(data.refundProcessedAmountMinor)
-    && data.refundProcessedAmountMinor >= 0 ? data.refundProcessedAmountMinor : 0;
-  const transactionAmountMinor = Number.isSafeInteger(data.refundTransactionAmountMinor)
-    && data.refundTransactionAmountMinor > 0 ? data.refundTransactionAmountMinor : data.amountMinor;
+  if (hasJournalMetadata && !hasJournalCount) return null;
+
+  const hasRefundAmount = Object.hasOwn(data, "refundAmountMinor");
+  const hasProcessedAmount = Object.hasOwn(data, "refundProcessedAmountMinor");
+  const hasTransactionAmount = Object.hasOwn(data, "refundTransactionAmountMinor");
+  if ((hasRefundAmount && (!Number.isSafeInteger(data.refundAmountMinor) || data.refundAmountMinor < 0))
+    || (hasProcessedAmount && (!Number.isSafeInteger(data.refundProcessedAmountMinor) || data.refundProcessedAmountMinor < 0))
+    || (hasTransactionAmount && (!Number.isSafeInteger(data.refundTransactionAmountMinor) || data.refundTransactionAmountMinor <= 0))) {
+    return null;
+  }
+  const refundAmountMinor = hasRefundAmount ? data.refundAmountMinor : null;
+  const processedAmountMinor = hasProcessedAmount ? data.refundProcessedAmountMinor : 0;
+  const transactionAmountMinor = hasTransactionAmount ? data.refundTransactionAmountMinor : data.amountMinor;
   if ((refundAmountMinor !== null && refundAmountMinor > transactionAmountMinor)
     || processedAmountMinor > transactionAmountMinor
     || processedAmountMinor > (refundAmountMinor ?? transactionAmountMinor)

@@ -197,6 +197,30 @@ test("refund history cursor is bound to the searched payment reference", async (
   });
 });
 
+test("refund history fails closed when journal metadata is malformed instead of treating it as legacy", async () => {
+  await withApi(async (base, calls) => {
+    const response = await fetch(base + "/api/admin/refund-history/page?reference=" + reference);
+    assert.equal(response.status, 404);
+    assert.equal(calls.pageCalls.length, 0);
+  }, {
+    paymentDocument: {
+      id: paymentId,
+      data: { ...safePayment, refundRecordCount: -1 },
+    },
+  });
+
+  await withApi(async (base, calls) => {
+    const response = await fetch(base + "/api/admin/refund-history/page?reference=" + reference);
+    assert.equal(response.status, 404);
+    assert.equal(calls.pageCalls.length, 0);
+  }, {
+    paymentDocument: {
+      id: paymentId,
+      data: { ...safePayment, refundAmountMinor: "250000" },
+    },
+  });
+});
+
 test("refund history reports legacy aggregate-only payments without inventing child records", async () => {
   await withApi(async (base, calls) => {
     const response = await fetch(base + "/api/admin/refund-history/page?reference=" + reference);
