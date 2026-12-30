@@ -210,7 +210,7 @@ It must not clear, delete, reset, or complete a marker, and must not retry the o
 
 ## 11. Fixture-based test coverage
 
-The fixture suite in `backend/test/walletBalancePreflight.test.js` currently exercises 27 test cases covering:
+The fixture suite in `backend/test/walletBalancePreflight.test.js` currently exercises 28 test cases covering:
 
 1. A consistent snapshot is reported as `READY_FOR_MANUAL_REVIEW`, with a masked owner key and `migrationAuthorized: false`.
 2. Owner discovery includes users and owners found only in ledger, payment, funding-request, withdrawal-request, wallet-summary, and migration-marker collections.
@@ -239,6 +239,7 @@ The fixture suite in `backend/test/walletBalancePreflight.test.js` currently exe
 25. A `wallet_withdrawal` ledger journal without the deterministic withdrawal-request key is blocked.
 26. A credited payment journal whose normalized creation timestamp differs from the payment record is blocked.
 27. A non-credited payment whose saved ledger pointer has no corresponding journal is blocked.
+28. A funding-request document ID that is not a 64-character lowercase hexadecimal digest is blocked.
 
 The suite is automatically included by `backend/scripts/runUnitTests.js`, which discovers `*.test.js` files. It has not been executed in this work session. Pagination and Firestore read failures are covered separately by the collector and adapter fixture suites.
 
@@ -273,7 +274,7 @@ The analyzer checks:
 - owner discovery across users, ledger, summaries, payments, funding requests, withdrawal requests, and migration markers;
 - ledger normalization, canonical stored shape, deterministic identity, fingerprint, posted timestamp, safe balance totals, and cross-owner consistency;
 - all four summary identities, gross balance equality, reservation field validity, and savings reservation restrictions;
-- payment/ledger and payment/funding-request links, including missing-ledger-pointer detection, journal creation-time agreement, and reverse reservation-parent checks;
+- payment/ledger and payment/funding-request links, including missing-ledger-pointer detection, journal creation-time agreement, funding-request ID-shape validation, and reverse reservation-parent checks;
 - refund-accounting ambiguity without changing the ledger-derived posted balance;
 - active withdrawal reservation totals and exact successful-withdrawal journals; and
 - migration-marker identity and state without clearing or changing it.
@@ -326,7 +327,7 @@ The new collector test file at backend/test/walletBalancePreflightCollector.test
 The adapter fixture suite at backend/test/firestoreWalletBalancePreflightSource.test.js contains seven cases: one read-only transaction covers all seven collections and multiple pages; a collection read failure aborts the result; a mismatched QuerySnapshot.readTime is rejected; a database without transaction support is rejected; and a timestamp finer than microsecond precision is rejected. These tests use a mocked database and do not contact Firestore or load credentials. They have not been executed.
 
 
-The core fixture set now consists of 27 pure-analyzer cases, 12 generic collector cases and seven mocked Firestore Admin adapter cases (46 total core cases). Timestamp-policy and fixture-only CLI coverage is listed in the later operations sections. None have been executed in this work session.
+The core fixture set now consists of 28 pure-analyzer cases, 12 generic collector cases and seven mocked Firestore Admin adapter cases (47 total core cases). Timestamp-policy and fixture-only CLI coverage is listed in the later operations sections. None have been executed in this work session.
 
 
 ## 14. Operator-selected snapshot time
@@ -364,12 +365,15 @@ This command is a local integration fixture only. It does not prove that the Fir
 
 ## 16. Updated fixture coverage
 
-The added tests increase the documented fixture-only coverage to 63 cases across five files:
+The added tests increase the documented fixture-only coverage to 64 cases across five files:
 
-- Analyzer: 27 fixture cases in `backend/test/walletBalancePreflight.test.js`.
+- Analyzer: 28 fixture cases in `backend/test/walletBalancePreflight.test.js`.
 - Collector: 12 cases in `backend/test/walletBalancePreflightCollector.test.js`, including the time-budget abort.
 - Firestore adapter: 7 mocked cases in `backend/test/firestoreWalletBalancePreflightSource.test.js`, including recent-read age and PITR confirmation.
 - Timestamp policy: 13 cases in `backend/test/walletPreflightReadTime.test.js`.
 - CLI integration: 4 cases in `backend/test/walletBalancePreflightCli.test.js`.
 
 These are authored test cases, not verified passing tests. They have not been executed in this work session.
+
+
+Funding-reservation document IDs are generated as SHA-256 digests of the owner UID and the original idempotency key. The original idempotency key is not stored in the reservation document, so the preflight can validate only the digest's 64-character lowercase hexadecimal shape and the bidirectional payment/reference links; it cannot independently recompute the digest from the reservation record.
