@@ -60,6 +60,13 @@ type AdminWithdrawal = {
     | "ledger_without_successful_status"
     | "invalid_request_record"
     | "verification_unavailable";
+  reservationIntegrity:
+    | "verified"
+    | "reservation_mismatch"
+    | "wallet_summary_missing"
+    | "wallet_summary_invalid"
+    | "invalid_active_request"
+    | "verification_unavailable";
 };
 
 type WithdrawalPage = {
@@ -131,6 +138,18 @@ function ledgerIntegrityLabel(status: AdminWithdrawal["ledgerIntegrity"]) {
     case "invalid_request_record": return "Invalid withdrawal record";
     case "verification_unavailable": return "Ledger verification unavailable";
     default: return "Unavailable";
+  }
+}
+
+function reservationIntegrityLabel(status: AdminWithdrawal["reservationIntegrity"]) {
+  switch (status) {
+    case "verified": return "Owner reservation total verified";
+    case "reservation_mismatch": return "Active requests differ from wallet reservation";
+    case "wallet_summary_missing": return "Wallet summary missing";
+    case "wallet_summary_invalid": return "Wallet summary invalid";
+    case "invalid_active_request": return "Active withdrawal amount invalid";
+    case "verification_unavailable": return "Reservation verification unavailable";
+    default: return "Not checked";
   }
 }
 
@@ -452,9 +471,19 @@ export default function AdminWithdrawalsPage() {
                       </div>
                     ) : null}
 
+                    {item.reservationIntegrity !== "verified" ? (
+                      <div style={{ padding: 13, borderRadius: 11, background: "#fff8e8", border: "1px solid #f0d9a8", color: "#79520b", fontSize: 12 }}>
+                        <b>Customer reservation consistency requires review.</b>
+                        <div style={{ marginTop: 5 }}>
+                          {reservationIntegrityLabel(item.reservationIntegrity)}. This compares the customer's aggregate active withdrawal requests with the Spend Wallet reserved balance. It does not change either record.
+                        </div>
+                      </div>
+                    ) : null}
+
                     <div style={{ display: "flex", flexWrap: "wrap", gap: 16, borderTop: "1px solid var(--line,#e8ebf3)", paddingTop: 10, color: "var(--muted,#69718a)", fontSize: 11 }}>
                       <span>Paystack status: {item.providerStatus || "Not initiated"}</span>
                       <span>Ledger journal: {ledgerIntegrityLabel(item.ledgerIntegrity)}</span>
+                      <span>Reservation: {reservationIntegrityLabel(item.reservationIntegrity)}</span>
                       {item.providerVerificationReason ? <span>Verification: {verificationReasonLabel(item.providerVerificationReason)}</span> : null}
                       {item.providerReportedAmountMinor !== null && item.providerReportedAmountMinor !== undefined
                         ? <span>Paystack amount: {formatNaira(item.providerReportedAmountMinor)} · Expected payout: {formatNaira(item.transferAmountMinor)}</span>
