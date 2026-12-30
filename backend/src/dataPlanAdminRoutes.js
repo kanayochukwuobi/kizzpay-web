@@ -1,5 +1,6 @@
 import express from "express";
 import { randomUUID } from "node:crypto";
+import { createAdminAuditOutboxEvent } from "./adminAuditOutbox.js";
 import { dataPlanCategoryDocumentId, normalizeDataPlanCategoryKey } from "./dataPlanCategoryModel.js";
 import { createDataPlanCursorCodec } from "./dataPlanCursor.js";
 
@@ -269,14 +270,11 @@ export function createDataPlanAdminRouter({
             && !/password|token|secret|otp|email|phone|nin|bvn|identity|account|card|payment|pin|credential|authorization/i.test(field))
           .slice(0, 30)
           .sort();
-        transaction.create(auditRef, {
+        transaction.create(auditRef, createAdminAuditOutboxEvent({
           eventId: auditEventId,
-          category: "admin_audit",
           action: operation === "create" ? "data_plan_created"
             : operation === "delete" ? "data_plan_deleted"
               : operation === "status" ? "data_plan_status_changed" : "data_plan_updated",
-          outcome: "succeeded",
-          severity: "info",
           actorUid,
           resourceType: "dataPlans",
           resourceId: planRef.id,
@@ -285,8 +283,7 @@ export function createDataPlanAdminRouter({
             : operation === "delete" ? "DELETE"
               : operation === "status" ? "PATCH" : "PUT",
           occurredAt: timestamp,
-          expiresAt: new Date(Date.parse(timestamp) + 90 * 24 * 60 * 60 * 1000),
-        });
+        }));
         return mutationResult;
       });
 
