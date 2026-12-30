@@ -11,6 +11,7 @@ const REFERENCE = "kizzpay_0123456789abcdef0123456789abcdef";
 function makeLedger(ownerUid, amountMinor) {
   return {
     ownerUid,
+    idempotencyKey: `payment:${REFERENCE}`,
     transaction: {
       ownerUid,
       transactionType: "wallet_funding",
@@ -18,8 +19,8 @@ function makeLedger(ownerUid, amountMinor) {
       currency: "NGN",
       totalMinor: amountMinor,
       entries: [
-        { accountKind: "wallet", ownerUid, walletType: "spend", currency: "NGN", direction: "credit", amountMinor },
-        { accountKind: "system", systemAccount: "payment_clearing", currency: "NGN", direction: "debit", amountMinor },
+        { accountKind: "wallet", accountId: "spend_NGN", ownerUid, walletType: "spend", currency: "NGN", direction: "credit", amountMinor },
+        { accountKind: "system", accountId: "system:payment_clearing:NGN", systemAccount: "payment_clearing", currency: "NGN", direction: "debit", amountMinor },
       ],
     },
   };
@@ -202,5 +203,23 @@ test("does not call a funding ledger matched when it contains an extra posting",
     const body = await (await fetch(base + "/api/admin/payment-reconciliation/page")).json();
     assert.equal(body.records[0].ledgerStatus, "mismatch");
     assert.equal(body.records[0].classification, "ledger_mismatch");
+  });
+});
+
+
+test("does not reconcile a ledger entry posted to a different wallet account", async () => {
+  const ownerUid = "customer-owner-123456";
+  const ledgerId = buildLedgerDocumentId(ownerUid, `payment:${REFERENCE}`);
+  const ledger = makeLedger(ownerUid, 25000);
+  ledger.transaction.entries[0].accountId = "savings_NGN";
+  await withApi({
+    documents: [{ id: "payment-doc", data: {
+      reference: REFERENCE, ownerUid, amountMinor: 25000, currency: "NGN", status: "credited",
+    } }],
+    ledgerById: new Map([[ledgerId, ledger]]),
+  }, async (base) => {
+    const body = await (await fetch(base + "/api/admin/payment-reconciliation/page")).json();
+    assert.equal(body.records[0].classification, "ledger_mismatch");
+    assert.equal(body.records[0].ledgerStatus, "mismatch");
   });
 });
