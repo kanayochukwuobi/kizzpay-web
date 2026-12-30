@@ -368,3 +368,79 @@ test("real Firestore OTP resend leases serialize concurrent resend and finalizat
   const afterRecovery = await withdrawalStore.getRequestForAdmin(reserved.request.id);
   assert.equal(afterRecovery.otpResendAttemptId, null);
 });
+
+
+test("real Firestore fences release to the exact OTP finalization claim", {
+  skip: !process.env.FIRESTORE_EMULATOR_HOST,
+}, async () => {
+  const ownerUid = "emulator-otp-fence-owner-" + randomUUID();
+  const migrationRef = db.collection("walletBalanceMigrations")
+    .doc(buildWalletBalanceMigrationDocumentId(ownerUid));
+  const balanceRef = db.collection("walletAccounts")
+    .doc(buildWalletBalanceDocumentId(ownerUid, "spend", "NGN"));
+  await migrationRef.create({ ownerUid, status: "complete", version: 1 });
+  await balanceRef.create({
+    ownerUid, walletType: "spend", currency: "NGN",
+    balanceMinor: 50000, reservedMinor: 0,
+  });
+  const beneficiary = await withdrawalStore.saveBeneficiary({
+    ownerUid,
+    recipientCode: "RCP_" + randomUUID().replaceAll("-", ""),
+    recipientId: 12345678,
+    bankCode: "057",
+    bankName: "Synthetic OTP Fence Test Bank",
+    accountName: "Synthetic OTP Fence Test",
+    accountNumberLast4: "0001",
+  });
+  const reserved = await withdrawalStore.reserve({
+    ownerUid,
+    beneficiaryId: beneficiary.id,
+    idempotencyKey: "otp-finalize-fence-" + randomUUID(),
+    amountMinor: 20000,
+    feeMinor: 2000,
+    transferAmountMinor: 18000,
+    minimumMinor: 10000,
+  });
+  await withdrawalStore.markPending({
+    ownerUid,
+    requestId: reserved.request.id,
+    providerStatus: "otp",
+    transferCode: "TRF_" + randomUUID().replaceAll("-", ""),
+  });
+
+  const firstClaim = await withdrawalStore.claimOtpFinalization({
+    requestId: reserved.request.id,
+    operatorUid: "emulator-first-super-admin",
+  });
+  await db.collection("withdrawalRequests").doc(reserved.request.id).update({
+    otpFinalizationClaimedAt: new Date(Date.now() - 121_000),
+  });
+  const recoveredClaim = await withdrawalStore.claimOtpFinalization({
+    requestId: reserved.request.id,
+    operatorUid: "emulator-second-super-admin",
+  });
+  assert.notEqual(firstClaim.otpFinalizationClaimId, recoveredClaim.otpFinalizationClaimId);
+
+  const staleRelease = await withdrawalStore.releaseOtpFinalization({
+    ownerUid,
+    requestId: reserved.request.id,
+    claimId: firstClaim.otpFinalizationClaimId,
+    restoreOtp: true,
+  });
+  assert.equal(staleRelease.released, false);
+  const stillClaimed = await withdrawalStore.getRequestForAdmin(reserved.request.id);
+  assert.equal(stillClaimed.providerStatus, "otp_processing");
+  assert.equal(stillClaimed.otpFinalizationOperatorUid, "emulator-second-super-admin");
+  assert.equal(stillClaimed.otpFinalizationClaimId, recoveredClaim.otpFinalizationClaimId);
+
+  const currentRelease = await withdrawalStore.releaseOtpFinalization({
+    ownerUid,
+    requestId: reserved.request.id,
+    claimId: recoveredClaim.otpFinalizationClaimId,
+    restoreOtp: true,
+  });
+  assert.equal(currentRelease.released, true);
+  const released = await withdrawalStore.getRequestForAdmin(reserved.request.id);
+  assert.equal(released.providerStatus, "otp");
+  assert.equal(released.otpFinalizationClaimId, null);
+});
