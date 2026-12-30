@@ -101,13 +101,6 @@ async function withApi({
     req.firebaseUser = actorUid ? { uid: actorUid } : undefined;
     next();
   });
-  app.use("/api", (req, res, next) => {
-    // The route under test marks successful transactional writes as durable.
-    res.once("finish", () => {
-      if (req.adminAuditDurable === true) return;
-    });
-    next();
-  });
   app.use("/api", createPlatformFeatureRouter({
     getDb: () => db,
     requireFirebaseAuth: (req, res, next) => {
