@@ -37,6 +37,10 @@ async function withApi({ writeEvent, clock = () => 1_800_000_000_000, maxEventsP
     req.firebaseUser = { uid: "trusted-admin-uid" };
     res.status(400).json({ error: "invalid" });
   });
+  app.post("/api/admin/fail-server", (req, res) => {
+    req.firebaseUser = { uid: "trusted-admin-uid" };
+    res.status(500).json({ error: "internal" });
+  });
   const server = createServer(app);
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   try { await run("http://127.0.0.1:" + server.address().port); }
@@ -167,5 +171,20 @@ test("retries transient audit persistence failures with the same event identity"
     assert.match(events[0].eventId, /^[0-9a-f-]{36}$/i);
     assert.equal(new Set(attemptedIds).size, 1);
     assert.equal(attemptedIds[0], events[0].eventId);
+  });
+});
+
+
+test("classifies authenticated server-side admin mutation failures as errors", async () => {
+  const events = [];
+  await withApi({ writeEvent: async (event) => events.push(event) }, async (base) => {
+    const response = await fetch(base + "/api/admin/fail-server", { method: "POST" });
+    assert.equal(response.status, 500);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(events.length, 1);
+    assert.equal(events[0].action, "admin_resource_mutation_failed");
+    assert.equal(events[0].outcome, "error");
+    assert.equal(events[0].severity, "error");
+    assert.equal(events[0].statusCode, 500);
   });
 });
