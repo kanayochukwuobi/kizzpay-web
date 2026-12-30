@@ -106,6 +106,7 @@ function exactPaymentJournal(ledger, payment, ownerUid) {
   if (!transaction || transaction.transactionType !== "wallet_funding"
     || transaction.ownerUid !== ownerUid || transaction.currency !== "NGN"
     || transaction.idempotencyKey !== "payment:" + payment.reference
+    || transaction.createdAt !== payment.createdAt
     || !Array.isArray(transaction.entries) || transaction.entries.length !== 2) return false;
 
   const walletCredits = transaction.entries.filter((entry) =>
@@ -547,13 +548,33 @@ export function analyzeWalletBalancePreflight(input) {
 
     for (const ledger of validatedLedgers) {
       const key = ledger.idempotencyKey || "";
-      if (key.startsWith("withdrawal:")) {
+      const transactionType = ledger.transaction.transactionType;
+      const isPaymentKey = key.startsWith("payment:");
+      const isWithdrawalKey = key.startsWith("withdrawal:");
+
+      // These transaction types have dedicated source records and reserved
+      // idempotency namespaces. Checking only the key prefix is insufficient:
+      // a wallet_funding / wallet_withdrawal journal with an arbitrary key
+      // could otherwise contribute to a balance without a reverse-linked row.
+      if ((transactionType === "wallet_funding") !== isPaymentKey
+        || (transactionType === "wallet_withdrawal") !== isWithdrawalKey) {
+        addIssue(issues, "FINANCIAL_LEDGER_TYPE_KEY_MISMATCH", "BLOCKED", "walletLedger");
+      }
+
+      if (transactionType === "wallet_funding" && !/^payment:kizzpay_[a-f0-9]{32}$/.test(key)) {
+        addIssue(issues, "WALLET_FUNDING_LEDGER_KEY_INVALID", "BLOCKED", "walletLedger");
+      }
+      if (transactionType === "wallet_withdrawal" && !/^withdrawal:[a-f0-9]{64}$/.test(key)) {
+        addIssue(issues, "WALLET_WITHDRAWAL_LEDGER_KEY_INVALID", "BLOCKED", "walletLedger");
+      }
+
+      if (isWithdrawalKey) {
         const requestId = key.slice("withdrawal:".length);
         if (!withdrawalById.has(requestId)) {
           addIssue(issues, "ORPHAN_WITHDRAWAL_LEDGER", "MANUAL_REVIEW_REQUIRED", "walletLedger");
         }
       }
-      if (key.startsWith("payment:")) {
+      if (isPaymentKey) {
         const reference = key.slice("payment:".length);
         if (!paymentsByReference.has(reference)) {
           addIssue(issues, "ORPHAN_PAYMENT_LEDGER", "MANUAL_REVIEW_REQUIRED", "walletLedger");
