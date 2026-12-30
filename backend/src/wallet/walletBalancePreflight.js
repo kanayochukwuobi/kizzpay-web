@@ -77,8 +77,8 @@ function addIssue(issues, code, severity, collection) {
 }
 
 function outcomeFor(issues) {
-  if (issues.some((item) => item.severity === "BLOCKED")) return "BLOCKED";
   if (issues.some((item) => item.severity === "VERIFICATION_UNAVAILABLE")) return "VERIFICATION_UNAVAILABLE";
+  if (issues.some((item) => item.severity === "BLOCKED")) return "BLOCKED";
   if (issues.some((item) => item.severity === "MANUAL_REVIEW_REQUIRED")) return "MANUAL_REVIEW_REQUIRED";
   return "READY_FOR_MANUAL_REVIEW";
 }
@@ -435,6 +435,9 @@ export function analyzeWalletBalancePreflight(input) {
             || request.amountMinor !== payment.amountMinor || request.currency !== payment.currency) {
             addIssue(issues, "PAYMENT_FUNDING_REQUEST_MISMATCH", "BLOCKED", "walletFundingRequests");
           }
+          if (!timestampIsValid(request.createdAt) || request.createdAt !== payment.createdAt) {
+            addIssue(issues, "PAYMENT_FUNDING_INITIALIZATION_TIMESTAMP_MISMATCH", "BLOCKED", "walletFundingRequests");
+          }
           if (!KNOWN_FUNDING_REQUEST_STATUSES.has(request.status)) {
             addIssue(issues, "FUNDING_REQUEST_STATUS_UNKNOWN", "MANUAL_REVIEW_REQUIRED", "walletFundingRequests");
           }
@@ -481,6 +484,7 @@ export function analyzeWalletBalancePreflight(input) {
 
     let expectedReservedMinor = 0;
     const withdrawalById = new Map(withdrawalRows.map((row) => [row.id, row]));
+    const withdrawalReferences = new Set();
     for (const row of withdrawalRows) {
       const request = row.data;
       if (!/^[a-f0-9]{64}$/.test(row.id)
@@ -496,6 +500,10 @@ export function analyzeWalletBalancePreflight(input) {
         addIssue(issues, "WITHDRAWAL_REQUEST_INVALID", "BLOCKED", "withdrawalRequests");
         continue;
       }
+      if (withdrawalReferences.has(request.reference)) {
+        addIssue(issues, "DUPLICATE_WITHDRAWAL_REFERENCE", "BLOCKED", "withdrawalRequests");
+      }
+      withdrawalReferences.add(request.reference);
       if (!KNOWN_WITHDRAWAL_STATUSES.has(request.status)) {
         addIssue(issues, "WITHDRAWAL_STATUS_UNKNOWN", "MANUAL_REVIEW_REQUIRED", "withdrawalRequests");
       }
