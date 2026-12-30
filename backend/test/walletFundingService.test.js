@@ -587,6 +587,7 @@ test("a later verified success recovers an earlier abandoned payment exactly onc
         transactionId: 123456,
         amountMinor: expectedAmountMinor,
         currency: expectedCurrency,
+        domain: "test",
       };
     },
     async listRefundsForTransaction({ expectedCurrency }) {
@@ -645,7 +646,7 @@ test("wallet funding records a provider-confirmed failed payment as failed", asy
     async initialize() { return { status: "pending" }; },
     async verify({ reference }) {
       return { verified: false, status: "failed", providerStatus: "failed", reference,
-        amountMinor: 100000, currency: "NGN", reason: "transaction_not_successful" };
+        amountMinor: 100000, currency: "NGN", domain: "test", reason: "transaction_not_successful" };
     },
   };
   const { service, payments, ledgerCalls } = makeHarness({ provider });
@@ -662,7 +663,7 @@ test("wallet funding keeps an abandoned provider session distinct from cancellat
     async initialize() { return { status: "pending" }; },
     async verify({ reference }) {
       return { verified: false, status: "abandoned", providerStatus: "abandoned", reference,
-        amountMinor: 100000, currency: "NGN", reason: "transaction_not_successful" };
+        amountMinor: 100000, currency: "NGN", domain: "test", reason: "transaction_not_successful" };
     },
   };
   const { service, payments } = makeHarness({ provider });
