@@ -264,6 +264,7 @@ app.use("/api/admin/service-products", createServiceProductAdminRouter({
 app.use("/api", createGamePaginationRouter({
   recordReadAccess: adminReadAccessRecorder,
   readCollectionPage: readCatalogueCollectionPage,
+  readDocument: readCatalogueDocument,
   requireFirebaseAuth,
   requireAdmin,
   cursorSecret: process.env.CATALOGUE_CURSOR_SECRET,

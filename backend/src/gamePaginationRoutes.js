@@ -12,6 +12,12 @@ const GAME_SCOPES = {
   adminPacks: { networkId: "admin_all", category: "admin_game_packs" },
 };
 
+function validDocumentId(value) {
+  return typeof value === "string" && value.length > 0
+    && value !== "." && value !== ".." && !value.includes("/")
+    && !/^__.*__$/.test(value) && Buffer.byteLength(value, "utf8") <= 1500;
+}
+
 function mapGame({ id, data = {} }) {
   return {
     id, name: String(data.name || ""), description: String(data.description || ""),
@@ -30,10 +36,11 @@ function mapPack({ id, data = {} }) {
 }
 
 export function createGamePaginationRouter({
-  readCollectionPage, requireFirebaseAuth, requireAdmin, recordReadAccess, cursorSecret,
+  readCollectionPage, readDocument, requireFirebaseAuth, requireAdmin, recordReadAccess, cursorSecret,
   gamePageSize = GAME_PAGE_SIZE, packPageSize = PACK_PAGE_SIZE, adminPageSize = ADMIN_PAGE_SIZE,
 }) {
-  if (typeof readCollectionPage !== "function" || !requireFirebaseAuth || !requireAdmin || typeof recordReadAccess !== "function") {
+  if (typeof readCollectionPage !== "function" || typeof readDocument !== "function"
+    || !requireFirebaseAuth || !requireAdmin || typeof recordReadAccess !== "function") {
     throw new TypeError("Paginated game catalogue readers and administrator middleware are required.");
   }
   if (![gamePageSize, packPageSize, adminPageSize].every((n) => Number.isInteger(n) && n >= 1 && n <= 100)) {
@@ -80,18 +87,32 @@ export function createGamePaginationRouter({
     limit: gamePageSize, mapper: mapGame,
   }));
 
-  router.get("/game-packs/page", (req, res) => {
+  router.get("/game-packs/page", async (req, res) => {
     const gameId = String(req.query.gameId || "").trim();
-    if (!gameId || gameId.length > 128) return res.status(400).json({ error: "A valid gameId is required." });
-    return page(req, res, {
-      collection: "gamePacks", scope: { networkId: gameId, category: "game_packs" },
-      filters: [["gameId", "==", gameId], ["active", "==", true]],
-      orderBy: [
-        { field: "sortOrder", direction: "asc" }, { field: "price", direction: "asc" },
-        { field: "name", direction: "asc" }, { field: "__name__", direction: "asc" },
-      ],
-      limit: packPageSize, mapper: mapPack,
-    });
+    if (!gameId || gameId.length > 128 || !validDocumentId(gameId)) {
+      return res.status(400).json({ error: "A valid gameId is required." });
+    }
+    try {
+      // A pack is customer-visible only while its parent game is active.
+      // The admin catalogue may retain active packs while a game is paused,
+      // so enforce parent availability at the public read boundary.
+      const game = await readDocument("games/" + gameId);
+      if (!game || game.data?.active !== true) {
+        return res.status(404).json({ error: "The selected game is unavailable." });
+      }
+      return page(req, res, {
+        collection: "gamePacks", scope: { networkId: gameId, category: "game_packs" },
+        filters: [["gameId", "==", gameId], ["active", "==", true]],
+        orderBy: [
+          { field: "sortOrder", direction: "asc" }, { field: "price", direction: "asc" },
+          { field: "name", direction: "asc" }, { field: "__name__", direction: "asc" },
+        ],
+        limit: packPageSize, mapper: mapPack,
+      });
+    } catch (error) {
+      console.error("Game parent availability read failed:", error?.message || error);
+      return res.status(503).json({ error: "Game packs are temporarily unavailable." });
+    }
   });
 
   router.get("/admin/games/page", requireFirebaseAuth, requireAdmin, auditGamesRead, (req, res) => page(req, res, {

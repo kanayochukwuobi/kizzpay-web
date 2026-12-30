@@ -71,6 +71,21 @@ test("customer game packs are bounded and cursor-bound to selected game", async 
   });
 });
 
+test("customer game-pack listing fails closed when parent availability cannot be verified", async () => {
+  let packReads = 0;
+  await withApi({
+    readDocument: async () => { throw new Error("catalogue read unavailable"); },
+    readCollectionPage: async () => {
+      packReads += 1;
+      return { documents: [], hasMore: false, nextCursor: null };
+    },
+  }, async (base) => {
+    const response = await fetch(base + "/api/game-packs/page?gameId=g1");
+    assert.equal(response.status, 503);
+    assert.equal(packReads, 0);
+  });
+});
+
 test("admin game and pack endpoints return bounded inactive-inclusive pages", async () => {
   const calls = [];
   await withApi({ readCollectionPage: async (...args) => {
