@@ -1,0 +1,43 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+const configPath = resolve(process.cwd(), "firestore.indexes.json");
+const config = JSON.parse(readFileSync(configPath, "utf8"));
+const overrides = config.fieldOverrides;
+
+if (!Array.isArray(overrides)) {
+  throw new Error("firestore.indexes.json must define a fieldOverrides array.");
+}
+
+const outboxPolicies = overrides.filter((item) =>
+  item?.collectionGroup === "adminAuditOutbox" && item?.fieldPath === "expiresAt"
+);
+if (outboxPolicies.length !== 1) {
+  throw new Error("Exactly one adminAuditOutbox.expiresAt field override is required.");
+}
+
+const [outboxPolicy] = outboxPolicies;
+if (outboxPolicy.ttl !== true) {
+  throw new Error("adminAuditOutbox.expiresAt must have TTL enabled in the deployable index configuration.");
+}
+if (!Array.isArray(outboxPolicy.indexes) || outboxPolicy.indexes.length !== 0) {
+  throw new Error("adminAuditOutbox.expiresAt must remain exempt from single-field indexing.");
+}
+
+const securityEventExpiry = overrides.find((item) =>
+  item?.collectionGroup === "securityEvents" && item?.fieldPath === "expiresAt"
+);
+if (securityEventExpiry?.ttl === true) {
+  throw new Error("This change must not enable TTL for securityEvents.");
+}
+
+const duplicateOverrides = new Set();
+for (const item of overrides) {
+  const key = String(item?.collectionGroup || "") + "/" + String(item?.fieldPath || "");
+  if (duplicateOverrides.has(key)) {
+    throw new Error("Duplicate Firestore field override: " + key);
+  }
+  duplicateOverrides.add(key);
+}
+
+process.stdout.write("Firestore retention configuration is valid: adminAuditOutbox.expiresAt TTL is declared; securityEvents TTL is unchanged.\n");
