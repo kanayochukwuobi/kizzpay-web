@@ -66,6 +66,7 @@ async function withApi(run, {
       if (!authorized) return res.status(403).json({ error: "Super administrator required." });
       next();
     },
+    recordReadAccess: async () => {},
     cursorSecret,
     pageSize: 2,
   }));

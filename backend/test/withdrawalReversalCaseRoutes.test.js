@@ -45,6 +45,7 @@ async function withApi(run, { authenticated = true, authorized = true, readPage 
       if (!authorized) return res.status(403).json({ error: "Super administrator required." });
       next();
     },
+    recordReadAccess: async () => {},
     cursorSecret,
   }));
   const server = createServer(app);

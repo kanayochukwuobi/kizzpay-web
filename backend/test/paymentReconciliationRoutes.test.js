@@ -114,6 +114,7 @@ async function withApi({ documents = [], fundingRequestDocuments = [], webhookEv
     },
     requireFirebaseAuth: (_req, _res, next) => next(),
     requireSuperAdmin,
+    recordReadAccess: async () => {},
     cursorSecret,
     pageSize: 10,
     now,

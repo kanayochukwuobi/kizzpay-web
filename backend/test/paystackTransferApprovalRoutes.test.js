@@ -20,6 +20,7 @@ async function withApi({ authenticated = true, superAdmin = true, service } = {}
       if (!superAdmin) return res.status(403).json({ error: "Super administrator access is required." });
       return next();
     },
+    recordReadAccess: async () => {},
     withdrawalService: service || {
       async listPaystackTransferApprovals() {
         calls.push({ method: "list" });

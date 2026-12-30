@@ -12,6 +12,7 @@ async function withApi({ readCollectionPage, cursorSecret = SECRET, requireSuper
     readCollectionPage: readCollectionPage || (async () => ({ documents: [], hasMore: false, nextCursor: null })),
     requireFirebaseAuth: (_req, _res, next) => next(),
     requireSuperAdmin,
+    recordReadAccess: async () => {},
     cursorSecret,
     pageSize: 2,
   }));

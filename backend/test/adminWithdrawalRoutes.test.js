@@ -35,6 +35,7 @@ async function withApi({ authenticated = true, admin = true, owner = true, authA
       if (!owner) return res.status(403).json({ error: "Super administrator access is required." });
       return next();
     },
+    recordReadAccess: async () => {},
     superAdminUid: "owner-uid",
     superAdminEmail: "owner@example.com",
     withdrawalService: service || {

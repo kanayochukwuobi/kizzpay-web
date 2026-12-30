@@ -12,6 +12,7 @@ async function withApi(options = {}, run) {
     readCollectionPage: options.readCollectionPage || (async () => ({ documents: [], hasMore: false })),
     requireFirebaseAuth: (_req, _res, next) => next(),
     requireSuperAdmin: options.requireSuperAdmin || ((_req, _res, next) => next()),
+    recordReadAccess: options.recordReadAccess || (async () => {}),
     cursorSecret: options.cursorSecret === undefined ? SECRET : options.cursorSecret,
     pageSize: 2,
   }));
