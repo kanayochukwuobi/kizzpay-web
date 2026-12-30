@@ -3,8 +3,7 @@
 import { useEffect } from "react";
 import Link from "next/link";
 
-export default function LocalMockCheckoutPage({ params }: { params: { reference: string } }) {
-  const reference = params.reference;
+export default function LocalMockCheckoutClient({ reference }: { reference: string }) {
   useEffect(() => {
     const timeout = window.setTimeout(() => {
       window.location.replace("/dashboard/fund-wallet?cancelled=1");
