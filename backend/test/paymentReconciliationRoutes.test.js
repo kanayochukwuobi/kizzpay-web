@@ -793,3 +793,67 @@ test("does not reconcile a ledger entry posted to a different wallet account", a
     assert.equal(body.records[0].ledgerStatus, "mismatch");
   });
 });
+
+test("flags missing or malformed refund reconciliation metadata instead of marking credits reconciled", async () => {
+  const ownerUid = "customer-owner-123456";
+  const base = {
+    ownerUid,
+    amountMinor: 25000,
+    currency: "NGN",
+    status: "credited",
+  };
+  const documents = [
+    { id: "refund-flag-missing", data: {
+      ...base,
+      reference: "kizzpay_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      refundStatus: "processed",
+      refundAmountMinor: 25000,
+    } },
+    { id: "refund-flag-false", data: {
+      ...base,
+      reference: "kizzpay_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      refundStatus: "partially_refunded",
+      refundAmountMinor: 5000,
+      refundSettlementRequired: false,
+    } },
+    { id: "refund-flag-malformed", data: {
+      ...base,
+      reference: "kizzpay_cccccccccccccccccccccccccccccccc",
+      refundStatus: "processed",
+      refundAmountMinor: 25000,
+      refundSettlementRequired: "true",
+    } },
+    { id: "refund-state-invalid", data: {
+      ...base,
+      reference: "kizzpay_dddddddddddddddddddddddddddddddd",
+      refundStatus: "successful",
+      refundAmountMinor: 25000,
+      refundSettlementRequired: true,
+    } },
+    { id: "refund-total-exceeds-payment", data: {
+      ...base,
+      reference: "kizzpay_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      refundStatus: "processed",
+      refundAmountMinor: 25001,
+      refundSettlementRequired: true,
+    } },
+    { id: "refund-amount-missing", data: {
+      ...base,
+      reference: "kizzpay_ffffffffffffffffffffffffffffffff",
+      refundStatus: "processing",
+      refundSettlementRequired: true,
+    } },
+  ];
+
+  await withApi({ documents }, async (baseUrl) => {
+    const body = await (await fetch(baseUrl + "/api/admin/payment-reconciliation/page")).json();
+    const byId = new Map(body.records.map((record) => [record.id, record.classification]));
+    assert.equal(byId.get("refund-flag-missing"), "refund_wallet_reconciliation_flag_missing");
+    assert.equal(byId.get("refund-flag-false"), "refund_wallet_reconciliation_flag_missing");
+    assert.equal(byId.get("refund-flag-malformed"), "refund_wallet_reconciliation_flag_missing");
+    assert.equal(byId.get("refund-state-invalid"), "refund_state_invalid");
+    assert.equal(byId.get("refund-total-exceeds-payment"), "refund_amount_exceeds_payment");
+    assert.equal(byId.get("refund-amount-missing"), "refund_amount_invalid");
+  });
+});
+
