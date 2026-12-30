@@ -11,7 +11,7 @@ import { analyzeWalletBalancePreflight } from "../src/wallet/walletBalancePrefli
 const OWNER = "preflight-customer-a";
 const CREATED_AT = "2026-12-29T10:00:00.000Z";
 const PAYMENT_REFERENCE = "kizzpay_" + "a".repeat(32);
-const FUNDING_REQUEST_ID = "funding-request-a";
+const FUNDING_REQUEST_ID = "a".repeat(64);
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const buildLedgerDocumentId = (ownerUid, idempotencyKey) => hash(ownerUid.trim() + "\0" + idempotencyKey.trim());
 
@@ -608,4 +608,14 @@ test("blocks a non-credited payment whose saved ledger pointer has no journal", 
   assert.equal(report.outcome, "BLOCKED");
   assert.ok(report.owners[0].findings.some((item) =>
     item.code === "PAYMENT_LEDGER_LINK_POINTS_TO_MISSING_JOURNAL"));
+});
+
+test("blocks funding-request documents whose IDs are not SHA-256-shaped", () => {
+  const fixture = baseFixture();
+  fixture.collections.walletFundingRequests.documents[0].id = "funding-request-not-hashed";
+
+  const report = analyze(fixture);
+  assert.equal(report.outcome, "BLOCKED");
+  assert.ok(report.owners[0].findings.some((item) =>
+    item.code === "FUNDING_REQUEST_INVALID"));
 });
