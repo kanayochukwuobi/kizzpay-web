@@ -8,7 +8,11 @@ const SECRET = "test-only-catalogue-cursor-secret-32-bytes-minimum";
 
 async function withApi({
   readCollectionPage = async () => ({ documents: [], hasMore: false, nextCursor: null }),
-  readDocument = async () => ({ id: "dataPlanCategories", data: { status: "ready", version: 1 } }),
+  readDocument = async (path) => path === "catalogueMigrationState/dataPlanCategories"
+    ? { id: "dataPlanCategories", data: { status: "ready", version: 1 } }
+    : path === "airtimeNetworks/n1"
+      ? { id: "n1", data: { name: "Network One", code: "N1", status: "active", active: true } }
+      : null,
   cursorSecret = SECRET,
   pageSize = 2,
 } = {}, run) {
@@ -105,6 +109,60 @@ test("paginated plan endpoint applies network/category/status filters and stable
       limit: 2,
       startAfter: [],
     }]);
+  });
+});
+
+test("public data-plan endpoints reject inactive or missing parent networks before querying children", async () => {
+  let childReads = 0;
+  const paths = [];
+  await withApi({
+    readDocument: async (path) => {
+      paths.push(path);
+      if (path === "catalogueMigrationState/dataPlanCategories") {
+        return { id: "dataPlanCategories", data: { status: "ready", version: 1 } };
+      }
+      if (path === "airtimeNetworks/disabled") {
+        return { id: "disabled", data: { status: "disabled", active: false } };
+      }
+      if (path === "airtimeNetworks/coming-soon") {
+        return { id: "coming-soon", data: { status: "coming_soon", active: false } };
+      }
+      return null;
+    },
+    readCollectionPage: async () => {
+      childReads += 1;
+      return { documents: [], hasMore: false, nextCursor: null };
+    },
+  }, async (base) => {
+    for (const networkId of ["disabled", "coming-soon", "missing"]) {
+      const categories = await fetch(base + "/api/data-plan-categories?networkId=" + networkId);
+      const plans = await fetch(base + "/api/data-plans/page?networkId=" + networkId + "&category=monthly");
+      assert.equal(categories.status, 404);
+      assert.equal(plans.status, 404);
+    }
+    assert.equal((await fetch(base + "/api/data-plans/page?networkId=bad%2Fid&category=monthly")).status, 400);
+    assert.equal(childReads, 0);
+    assert.equal(paths.filter((path) => path.startsWith("airtimeNetworks/")).length, 6);
+  });
+});
+
+test("public data-plan endpoints fail closed when parent network status cannot be read", async () => {
+  let childReads = 0;
+  await withApi({
+    readDocument: async (path) => {
+      if (path === "catalogueMigrationState/dataPlanCategories") {
+        return { id: "dataPlanCategories", data: { status: "ready", version: 1 } };
+      }
+      throw new Error("network read unavailable");
+    },
+    readCollectionPage: async () => {
+      childReads += 1;
+      return { documents: [], hasMore: false, nextCursor: null };
+    },
+  }, async (base) => {
+    assert.equal((await fetch(base + "/api/data-plan-categories?networkId=n1")).status, 503);
+    assert.equal((await fetch(base + "/api/data-plans/page?networkId=n1&category=monthly")).status, 503);
+    assert.equal(childReads, 0);
   });
 });
 
