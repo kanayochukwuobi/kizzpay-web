@@ -100,7 +100,7 @@ function baseFixture() {
     withdrawalRequests: collection([]),
     walletBalanceMigrations: collection([{
       id: buildWalletBalanceMigrationDocumentId(OWNER),
-      data: { ownerUid: OWNER, status: "complete", version: 1, ledgerRecords: 1 },
+      data: { ownerUid: OWNER, status: "complete", version: 1, ledgerRecords: 1, completedAt: CREATED_AT, updatedAt: CREATED_AT },
     }]),
   };
   return { collections };
@@ -209,7 +209,16 @@ test("classifies a legacy payment without a funding-request pointer for manual r
 
 test("refund status is not applied to posted balance and requires manual accounting review", () => {
   const fixture = baseFixture();
-  fixture.collections.walletPayments.documents[0].data.refundStatus = "processed";
+  Object.assign(fixture.collections.walletPayments.documents[0].data, {
+    refundStatus: "processed",
+    refundAmountMinor: 10000,
+    refundReference: "refund_ref_123",
+    refundCurrency: "NGN",
+    refundDomain: "test",
+    refundUpdatedAt: CREATED_AT,
+    refundProcessedAt: CREATED_AT,
+    refundSettlementRequired: true,
+  });
   const report = analyze(fixture);
   assert.equal(report.outcome, "MANUAL_REVIEW_REQUIRED");
   assert.ok(report.owners[0].findings.some((item) =>
