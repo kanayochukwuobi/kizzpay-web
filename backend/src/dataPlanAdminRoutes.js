@@ -1,4 +1,5 @@
 import express from "express";
+import { randomUUID } from "node:crypto";
 import { dataPlanCategoryDocumentId, normalizeDataPlanCategoryKey } from "./dataPlanCategoryModel.js";
 import { createDataPlanCursorCodec } from "./dataPlanCursor.js";
 
@@ -143,6 +144,12 @@ export function createDataPlanAdminRouter({
       }
       const input = operation === "delete" || operation === "status"
         ? null : validatePlan(req.body);
+      const actorUid = typeof req.firebaseUser?.uid === "string" ? req.firebaseUser.uid : "";
+      if (!actorUid) throw httpError(401, "A verified administrator identity is required.");
+      // Created once per request, outside the transaction callback, so Firestore
+      // transaction retries reuse the same outbox document identity.
+      const auditEventId = randomUUID();
+      const auditRef = db.collection("adminAuditOutbox").doc(auditEventId);
 
       const result = await db.runTransaction(async (transaction) => {
         const migrationStateRef = db.doc("catalogueMigrationState/dataPlanCategories");
@@ -241,19 +248,50 @@ export function createDataPlanAdminRouter({
           }, { merge: true });
         }
 
+        const timestamp = new Date().toISOString();
+        let mutationResult;
         if (operation === "delete") {
           transaction.delete(planRef);
-          return { id: planRef.id, deleted: true };
+          mutationResult = { id: planRef.id, deleted: true };
+        } else {
+          transaction.set(planRef, {
+            ...next,
+            ...(current ? {} : { createdAt: timestamp }),
+            updatedAt: timestamp,
+          }, { merge: false });
+          mutationResult = { id: planRef.id, plan: next };
         }
-        const timestamp = new Date().toISOString();
-        transaction.set(planRef, {
-          ...next,
-          ...(current ? {} : { createdAt: timestamp }),
-          updatedAt: timestamp,
-        }, { merge: false });
-        return { id: planRef.id, plan: next };
+
+        const safeChangedFields = Object.keys(
+          req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : {},
+        )
+          .filter((field) => /^[a-zA-Z][a-zA-Z0-9_]{0,49}$/.test(field)
+            && !/password|token|secret|otp|email|phone|nin|bvn|identity|account|card|payment|pin|credential|authorization/i.test(field))
+          .slice(0, 30)
+          .sort();
+        transaction.create(auditRef, {
+          eventId: auditEventId,
+          category: "admin_audit",
+          action: operation === "create" ? "data_plan_created"
+            : operation === "delete" ? "data_plan_deleted"
+              : operation === "status" ? "data_plan_status_changed" : "data_plan_updated",
+          outcome: "succeeded",
+          severity: "info",
+          actorUid,
+          resourceType: "dataPlans",
+          resourceId: planRef.id,
+          changedFields: operation === "delete" ? [] : safeChangedFields,
+          method: operation === "create" ? "POST"
+            : operation === "delete" ? "DELETE"
+              : operation === "status" ? "PATCH" : "PUT",
+          occurredAt: timestamp,
+          expiresAt: new Date(Date.parse(timestamp) + 90 * 24 * 60 * 60 * 1000),
+        });
+        return mutationResult;
       });
 
+      // Both writes committed. Suppress the legacy post-response success event.
+      req.adminAuditDurable = true;
       return res.set("Cache-Control", "no-store").status(operation === "create" ? 201 : 200).json(result);
     } catch (error) {
       const status = Number.isInteger(error?.status) ? error.status : 500;
