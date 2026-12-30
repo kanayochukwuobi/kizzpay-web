@@ -1,6 +1,6 @@
 # Wallet Balance Migration: Read-Only Preflight and Recovery Design
 
-Status: design specification plus a pure fixture-tested analyzer. There is no Firestore collector or CLI yet. This document does not authorize a balance migration, a repair, or a production write.
+Status: design specification, pure fixture-tested analyzer, and bounded snapshot-collection core. There is no concrete Firestore REST adapter or CLI yet. This document does not authorize a balance migration, a repair, or a production write.
 
 Related source:
 - `backend/scripts/backfillWalletBalances.js`
@@ -250,7 +250,7 @@ The current backfill script has four confirmed design gaps:
 
 Do not run `backend/scripts/backfillWalletBalances.js` against a live or production dataset. The pure analyzer now exists at `backend/src/wallet/walletBalancePreflight.js`, with fixture-only tests at `backend/test/walletBalancePreflight.test.js`. It accepts seven fully collected collection snapshots (`users`, `walletLedger`, `walletAccounts`, `walletPayments`, `walletFundingRequests`, `withdrawalRequests`, and `walletBalanceMigrations`) and returns masked per-owner findings. Its input must mark a collection `complete: true` only after pagination is exhausted. An incomplete or missing collection yields `VERIFICATION_UNAVAILABLE`.
 
-The analyzer deliberately has no Firestore import, query adapter, CLI entry point, environment loading, provider dependency, or write capability. It does not fetch a snapshot itself and currently holds the supplied arrays in memory. A separate read-only collector, bounded-memory strategy, and consistent-snapshot procedure are still required before any dataset can be assessed. The current fixture suite has not been run in this work session. The existing balance-writing script remains unchanged and outside this read-only work.
+The analyzer deliberately has no Firestore import, CLI entry point, environment loading, provider dependency, or write capability. It accepts supplied arrays in memory. A separate collector core now paginates complete snapshots with a fixed read time and hard document/serialized-size limits, but it still requires a concrete Firestore REST adapter and a controlled way to choose and record the snapshot time before any real dataset can be assessed. The analyzer and collector fixture suites have not been run in this work session. The existing balance-writing script remains unchanged and outside this read-only work.
 
 
 ## 13. Pure analyzer implementation boundary
@@ -275,4 +275,37 @@ The analyzer checks:
 
 The report sets `readOnly: true` and `migrationAuthorized: false` unconditionally. `READY_FOR_MANUAL_REVIEW` is a diagnostic outcome only. It is not a migration approval or a recommendation to run the existing backfill.
 
-The analyzer currently expects complete arrays in memory. It is not a Firestore scanner and must not be presented as a production preflight command. A future collector must use bounded pagination, fail closed on page/query errors, record the source snapshot interval, and define how concurrent writes are excluded or reconciled. Until that is independently designed and reviewed, no real customer dataset should be passed into the analyzer.
+The analyzer expects complete arrays in memory. The new collector core at backend/src/wallet/walletBalancePreflightCollector.js orchestrates an injected page reader but does not itself connect to Firestore. It requires one exact read time for every page, ascending document-name order, a continuation cursor equal to the last document ID in the page, and an exclusive continuation on the next read. It rejects page errors, repeated or duplicate documents, inconsistent read times, incomplete continuation pages, and configured bound breaches without returning a partial snapshot.
+
+Default limits are 200 documents per page, 25,000 total documents, 16 MiB total serialized document data, and 10,000 pages per collection. Hard ceilings are 200 per page, 50,000 total documents, 32 MiB serialized data, and 10,000 pages per collection. The serialized byte budget is a payload-size proxy, not an exact Node.js heap/RSS limit; object and runtime overhead will be higher. The collector holds documents in memory and does not write a temporary file. If any bound is reached, the run aborts rather than returning an incomplete snapshot. Do not raise the limits for large datasets; use a reviewed streaming/offline process instead.
+
+The future concrete adapter should use Firestore REST projects.databases.documents.runQuery with the same explicit readTime on every page. The request must order by __name__ ascending and use a start-after cursor for the final document of the previous page; avoid offsets. The response readTime must agree with the requested snapshot time. See the official Firestore runQuery reference, StructuredQuery cursor reference, and query cursor guidance.
+
+Firestore documents a microsecond-precision readTime within the previous hour; with PITR enabled, a whole-minute read time can be used within the previous seven days, subject to earliestVersionTime. See the Firestore point-in-time recovery documentation. The collector does not validate these service-side time-window rules: the adapter must pass the timestamp through unchanged and fail if Firestore rejects it. Record the requested snapshot time, collection names, run start/end, counts and adapter version in the report, without logging document bodies or identifiers.
+
+The concrete REST adapter, credential/bootstrap path, snapshot-time selection workflow, and integration tests remain unimplemented. Until those are independently reviewed and tested, do not point the collector at customer or production data. The existing balance-writing backfill remains unchanged and outside this read-only work.
+
+## 14. Bounded Firestore snapshot collection
+
+The collector core at backend/src/wallet/walletBalancePreflightCollector.js accepts a readPage function. This separation keeps authentication and Firestore REST request construction outside the analyzer and makes the collector pagination/failure behavior testable without credentials or live data.
+
+Required adapter request semantics:
+
+- Use the same explicitly selected readTime for every request and every collection.
+- Query each required top-level collection in document-name ascending order.
+- Return at most the requested pageSize documents.
+- Return the exact last document ID as nextCursor when more documents remain.
+- Use an exclusive start-after cursor for the next page.
+- Return the actual response readTime; never simply echo the requested value without checking the service response.
+- Do not use offsets, a capped sample, or a per-page latest view.
+- Do not log page payloads, UIDs, payment references, withdrawal references, or provider data.
+
+The core checks that IDs remain strictly increasing, the cursor identifies the final item in the page, no ID appears twice, and every page reports the same snapshot time. The complete snapshot is returned only after all seven collections have reached an unambiguous end-of-results response.
+
+The collector defaults and hard ceilings are enforced in code. A limit breach, adapter exception, mismatched read time, invalid page, repeated document, or cursor inconsistency rejects the whole run. It never returns the successfully collected prefix as a usable snapshot. The output is in-memory and should be passed directly to the pure analyzer in the same process; do not persist it in plaintext logs, issue trackers, or ordinary local files.
+
+### Snapshot consistency and large datasets
+
+A normal sequence of independent live queries can observe different database states as records are added or updated. Pinning each runQuery request to the same Firestore readTime avoids treating page-time drift as one reconciliation snapshot. The Firestore REST API documents readTime on runQuery, and the timestamp must fall within Firestore supported historical-read window. With PITR enabled, whole-minute timestamps are available within the supported recovery window and not earlier than earliestVersionTime.
+
+For a dataset that exceeds the collector memory caps, do not raise the in-memory limits or split the scan across different snapshot times. Use a separately reviewed offline/streaming workflow based on a consistent PITR export or another explicitly versioned snapshot. Firestore managed export supports export from PITR data at a specified snapshot time; export incurs a read operation per document.
