@@ -313,9 +313,12 @@ For a dataset that exceeds the collector memory caps, do not raise the in-memory
 
 ### Collector fixture tests
 
-The new collector test file at backend/test/walletBalancePreflightCollector.test.js contains 10 fixture cases: complete multi-page reads across all seven collections, one fixed read time, read-time mismatch, read failure, cursor mismatch, duplicate IDs across pages, empty continuation pages, oversized pages, document-count exhaustion, serialized-size exhaustion, and missing/invalid configuration. The backend test runner discovers it automatically. These cases have not been executed in this session. They validate the injected adapter contract only; they do not contact Firestore or validate a production REST adapter.
+The new collector test file at backend/test/walletBalancePreflightCollector.test.js contains 11 fixture cases: complete multi-page reads across all seven collections, one fixed read time, read-time mismatch, read failure, continuation-cursor mismatch, duplicate IDs across pages, empty continuation pages, oversized pages, document-count exhaustion, serialized-size exhaustion, and total-page-budget exhaustion. The separate configuration test covers missing adapter and invalid read time. The backend test runner discovers it automatically. These cases have not been executed in this session. They validate the injected adapter contract only; they do not contact Firestore or validate a production REST adapter.
 
 
 ### Firestore Admin source adapter tests
 
 The adapter fixture suite at backend/test/firestoreWalletBalancePreflightSource.test.js contains four cases: one read-only transaction covers all seven collections and multiple pages; a collection read failure aborts the result; a mismatched QuerySnapshot.readTime is rejected; and a database without transaction support is rejected. These tests use a mocked database and do not contact Firestore or load credentials. They have not been executed.
+
+
+The full preflight fixture set now consists of 23 pure-analyzer cases, 11 generic collector cases and four mocked Firestore Admin adapter cases (38 total cases). None have been executed in this work session.
