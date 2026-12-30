@@ -47,6 +47,8 @@ export function createSecurityEventRouter({
         id,
         category: String(data.category || "unknown"),
         action: typeof data.action === "string" ? data.action : null,
+        attemptedAction: typeof data.attemptedAction === "string" ? data.attemptedAction : null,
+        outcome: typeof data.outcome === "string" ? data.outcome : null,
         severity: String(data.severity || "info"),
         statusCode: Number(data.statusCode || 0),
         method: String(data.method || ""),
