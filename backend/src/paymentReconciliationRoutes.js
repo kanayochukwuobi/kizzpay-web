@@ -65,6 +65,22 @@ function paymentDocumentIdentityStatus(documentId, reference) {
   return documentId === expectedId ? "matching" : "mismatch";
 }
 
+async function paymentReferenceUniquenessStatus(db, reference) {
+  if (typeof reference !== "string" || !/^kizzpay_[a-f0-9]{32}$/.test(reference)) {
+    return "invalid_reference";
+  }
+  try {
+    const snapshot = await db.collection("walletPayments")
+      .where("reference", "==", reference)
+      .limit(2)
+      .get();
+    if (snapshot.docs.length > 1) return "duplicate";
+    return snapshot.docs.length === 1 ? "unique" : "not_found";
+  } catch {
+    return "verification_unavailable";
+  }
+}
+
 function fundingRequestLinkStatus(payment, request) {
   const requestId = payment.idempotencyRequestId;
   if (typeof requestId !== "string" || !/^[a-f0-9]{64}$/.test(requestId)) {
@@ -199,6 +215,7 @@ export function createPaymentReconciliationRouter({
           fundingRequestReadStatus = fundingRequestLinkStatus(payment, null);
         }
         const documentIdentityStatus = paymentDocumentIdentityStatus(id, payment.reference);
+        const referenceUniquenessStatus = await paymentReferenceUniquenessStatus(db, payment.reference);
         const ledgerLinkStatus = paymentLedgerLinkStatus(payment, ledger, ledgerId);
         const classification = payment.amountMinor === null || payment.currency !== "NGN"
           ? "payment_record_invalid"
@@ -218,6 +235,7 @@ export function createPaymentReconciliationRouter({
           paymentLedgerLinkStatus: ledgerLinkStatus,
           fundingRequestLinkStatus: fundingRequestReadStatus,
           paymentDocumentIdentityStatus: documentIdentityStatus,
+          paymentReferenceUniquenessStatus: referenceUniquenessStatus,
           ledgerId: ledger ? ledgerId : null,
           classification,
           createdAt: typeof data.createdAt === "string" ? data.createdAt : null,
