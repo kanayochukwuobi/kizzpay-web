@@ -56,6 +56,7 @@ test("builder rejects malformed IDs, actors, resource identity and action names"
 });
 
 test("builder rejects unsafe, duplicate or excessive changed-field names", () => {
+  assert.throws(() => create({ changedFields: "name" }), TypeError);
   for (const changedFields of [
     ["email"],
     ["transactionPin"],
@@ -82,6 +83,10 @@ test("validator rejects expired or malformed events and sensitive field names", 
   assert.equal(isValidAdminAuditOutboxEvent({
     ...event,
     expiresAt: new Date(Date.parse(OCCURRED_AT) - 1),
+  }, { documentId: EVENT_ID }), false);
+  assert.equal(isValidAdminAuditOutboxEvent({
+    ...event,
+    expiresAt: new Date(Date.parse(OCCURRED_AT) + 30 * 24 * 60 * 60 * 1000),
   }, { documentId: EVENT_ID }), false);
   assert.equal(isValidAdminAuditOutboxEvent({
     ...event,
