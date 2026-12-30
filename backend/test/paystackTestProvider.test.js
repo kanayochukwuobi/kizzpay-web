@@ -237,7 +237,7 @@ test("Paystack Test Mode refund lookup collects every page before classifying re
         : jsonResponse([{
           id: 202, transaction: 987654, domain: "test", currency: "NGN",
           amount: 150000, status: "processed", reference: "refund_part_202",
-        }], { meta: { total: 2, skipped: 1, perPage: "100", page: 2, pageCount: 2 } });
+        }], { meta: { total: 2, skipped: 100, perPage: "100", page: 2, pageCount: 2 } });
     },
   });
   const result = await provider.listRefundsForTransaction({
