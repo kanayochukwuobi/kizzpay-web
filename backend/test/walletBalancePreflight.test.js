@@ -595,3 +595,17 @@ test("blocks a credited payment whose journal timestamp differs from initializat
   assert.ok(report.owners[0].findings.some((item) =>
     item.code === "CREDITED_PAYMENT_LEDGER_MISSING_OR_MISMATCHED"));
 });
+
+test("blocks a non-credited payment whose saved ledger pointer has no journal", () => {
+  const fixture = baseFixture();
+  const payment = fixture.collections.walletPayments.documents[0].data;
+  payment.status = "pending";
+  payment.ledgerId = buildLedgerDocumentId(OWNER, "payment:" + PAYMENT_REFERENCE);
+  fixture.collections.walletLedger.documents = [];
+  fixture.collections.walletAccounts.documents[0].data.balanceMinor = 0;
+
+  const report = analyze(fixture);
+  assert.equal(report.outcome, "BLOCKED");
+  assert.ok(report.owners[0].findings.some((item) =>
+    item.code === "PAYMENT_LEDGER_LINK_POINTS_TO_MISSING_JOURNAL"));
+});
