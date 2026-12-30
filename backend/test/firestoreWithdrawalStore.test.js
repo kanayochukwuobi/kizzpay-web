@@ -509,7 +509,7 @@ test("post-settlement reversal signal does not open a case for an unsettled requ
 test("post-settlement reversal case and signal write are atomic", async () => {
   const { store, documents, beneficiary } = await setup({ failReversalCaseCreate: true });
   const request = await settleSyntheticWithdrawal(store, beneficiary);
-  const before = structuredClone(documents.get("walletAccounts/" + "spend_NGN"));
+  const before = structuredClone(documents.get(walletPath));
   await assert.rejects(
     store.recordPostSettlementReversalSignal({
       reference: request.reference,
@@ -519,7 +519,7 @@ test("post-settlement reversal case and signal write are atomic", async () => {
   );
   assert.equal(documents.has("withdrawalReversalCases/" + request.id), false);
   assert.equal([...documents.keys()].some(path => path.startsWith("withdrawalReversalSignals/")), false);
-  assert.deepEqual(documents.get("walletAccounts/" + "spend_NGN"), before);
+  assert.deepEqual(documents.get(walletPath), before);
 });
 
 test("lists pending OTP requests without exposing them to customers or exposing transfer secrets in approval summaries", async () => {
