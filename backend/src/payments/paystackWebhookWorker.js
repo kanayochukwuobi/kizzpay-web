@@ -97,10 +97,18 @@ export function createPaystackWebhookWorker({
             code: "WITHDRAWAL_RECONCILIATION_UNAVAILABLE",
           });
         }
-        const result = await withdrawalService.reconcileTransferWebhook({ reference: event.reference });
+        const result = await withdrawalService.reconcileTransferWebhook({
+          reference: event.reference,
+          eventType: event.eventType,
+          eventId: event.id,
+        });
         if (!result?.found) {
           await eventStore.complete(event.id, leaseToken, "ignored_missing_withdrawal");
           return "ignored";
+        }
+        if (result.status === "reversal_review_required") {
+          await eventStore.complete(event.id, leaseToken, "withdrawal_reversal_review_required");
+          return "completed";
         }
         if (["successful", "failed", "reversed"].includes(result.status)) {
           await eventStore.complete(event.id, leaseToken, "withdrawal_" + result.status);
