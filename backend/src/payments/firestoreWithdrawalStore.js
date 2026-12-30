@@ -501,15 +501,18 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
         ]);
 
         if (signalSnapshot.exists) {
-          if (!caseSnapshot.exists || caseSnapshot.data()?.requestId !== requestId) {
-            throw fail("The reversal signal exists without its review case.", "WITHDRAWAL_REVERSAL_CASE_CONFLICT");
+          const existingCase = caseSnapshot.exists ? caseSnapshot.data() || {} : {};
+          if (!caseSnapshot.exists || existingCase.requestId !== requestId
+            || existingCase.status !== "review_required") {
+            throw fail("The existing reversal signal does not point to an open review case.",
+              "WITHDRAWAL_REVERSAL_CASE_CONFLICT");
           }
           return Object.freeze({
             found: true,
             matched: true,
             duplicate: true,
             caseId: requestId,
-            status: caseSnapshot.data()?.status || "review_required",
+            status: "review_required",
           });
         }
 
@@ -528,7 +531,7 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
         if (!caseSnapshot.exists) {
           transaction.create(caseRef, {
             requestId,
-            ownerUid: validOwner(request.ownerUid) ? request.ownerUid.trim() : null,
+            ownerUid: request.ownerUid.trim(),
             status: "review_required",
             source: "paystack_webhook",
             providerEventType: "transfer.reversed",
