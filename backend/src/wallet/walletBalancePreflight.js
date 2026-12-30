@@ -416,6 +416,8 @@ export function analyzeWalletBalancePreflight(input) {
       const expectedLedger = ledgerById.get(expectedLedgerId);
       if (payment.ledgerId && payment.ledgerId !== expectedLedgerId) {
         addIssue(issues, "PAYMENT_LEDGER_LINK_MISMATCH", "BLOCKED", "walletPayments");
+      } else if (payment.ledgerId === expectedLedgerId && !expectedLedger) {
+        addIssue(issues, "PAYMENT_LEDGER_LINK_POINTS_TO_MISSING_JOURNAL", "BLOCKED", "walletPayments");
       }
       if (payment.status === "credited") {
         if (!payment.ledgerId || !expectedLedger
