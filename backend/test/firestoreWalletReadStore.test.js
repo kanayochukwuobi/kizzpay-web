@@ -71,6 +71,7 @@ function fakeSummaryDb(ownerUid, {
   historicalRecords = {},
   historicalReadFailureCollection = null,
   reservedMinor = 0,
+  omitSpendReservedMinor = false,
 } = {}) {
   const docs = new Map();
   let writeCount = 0;
@@ -89,10 +90,11 @@ function fakeSummaryDb(ownerUid, {
       ["savings", "USD", 2500],
       ["savings", "GBP", 0],
     ]) {
-      docs.set(`walletAccounts/${buildWalletBalanceDocumentId(ownerUid, walletType, currency)}`, {
-        ownerUid, walletType, currency, balanceMinor,
-        reservedMinor: walletType === "spend" && currency === "NGN" ? reservedMinor : 0,
-      });
+      const summary = { ownerUid, walletType, currency, balanceMinor };
+      if (!(omitSpendReservedMinor && walletType === "spend" && currency === "NGN")) {
+        summary.reservedMinor = walletType === "spend" && currency === "NGN" ? reservedMinor : 0;
+      }
+      docs.set(`walletAccounts/${buildWalletBalanceDocumentId(ownerUid, walletType, currency)}`, summary);
     }
   }
   const db = {
@@ -164,6 +166,17 @@ test("reads four migrated wallet balances from summary documents", async () => {
     { walletType: "savings", currency: "USD", balanceMinor: 2500 },
     { walletType: "savings", currency: "GBP", balanceMinor: 0 },
   ]);
+});
+
+
+test("does not return available wallet balances when reservedMinor is absent", async () => {
+  const store = createFirestoreWalletReadStore({
+    db: fakeSummaryDb("legacy-summary-without-reservation", { omitSpendReservedMinor: true }),
+  });
+  await assert.rejects(
+    () => store.getOwnerWalletBalances("legacy-summary-without-reservation"),
+    (error) => error.code === "WALLET_BALANCE_SUMMARY_INVALID",
+  );
 });
 
 test("returns spend wallet balance net of active withdrawal reservations", async () => {
