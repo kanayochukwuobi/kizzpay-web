@@ -31,6 +31,11 @@ const KNOWN_PAYMENT_STATUSES = new Set([
   "pending", "processing", "failed", "abandoned", "cancelled",
   "initialization_failed", "credited", "refunded", "partially_refunded",
 ]);
+const LEGACY_WALLET_FIELD_NAMES = new Set([
+  "wallet", "wallets", "walletbalance", "walletbalances",
+  "balance", "balances", "balanceminor", "accountbalance", "availablebalance",
+  "spendbalance", "savingsbalance", "spendbalanceminor", "savingsbalanceminor",
+]);
 
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const ledgerDocumentId = (ownerUid, idempotencyKey) => hash(ownerUid.trim() + "\0" + idempotencyKey.trim());
@@ -89,6 +94,18 @@ function rowsFor(collections, name) {
   const snapshot = collections?.[name];
   if (!snapshot || snapshot.complete !== true || !Array.isArray(snapshot.documents)) return null;
   return snapshot.documents;
+}
+
+function containsLegacyWalletField(value, depth = 0) {
+  if (depth > 6 || value === null || typeof value !== "object") return false;
+  if (Array.isArray(value)) {
+    return value.some((item) => containsLegacyWalletField(item, depth + 1));
+  }
+  return Object.entries(value).some(([key, nested]) => {
+    const normalizedKey = key.toLowerCase().replace(/[^a-z0-9]/g, "");
+    return LEGACY_WALLET_FIELD_NAMES.has(normalizedKey)
+      || containsLegacyWalletField(nested, depth + 1);
+  });
 }
 
 function readRecord(row) {
@@ -322,6 +339,9 @@ export function analyzeWalletBalancePreflight(input) {
           continue;
         }
         if (!grouped.has(row.id)) grouped.set(row.id, new Map());
+        const userCollections = grouped.get(row.id);
+        if (!userCollections.has("users")) userCollections.set("users", []);
+        userCollections.get("users").push(row);
         continue;
       }
 
@@ -367,6 +387,11 @@ export function analyzeWalletBalancePreflight(input) {
 
     const ownerCollections = grouped.get(ownerUid);
     const records = (name) => ownerCollections.get(name) || [];
+    const legacyUserWalletData = records("users").some((row) => containsLegacyWalletField(row.data));
+    if (legacyUserWalletData) {
+      addIssue(issues, "LEGACY_USER_WALLET_FIELDS_UNRECONCILED",
+        "MANUAL_REVIEW_REQUIRED", "users");
+    }
     const ownerLedgers = ledgerRowsByOwner.get(ownerUid) || [];
     const validatedLedgers = [];
     const calculatedBalances = new Map(WALLET_DEFINITIONS.map(([type, currency]) => [
@@ -439,7 +464,7 @@ export function analyzeWalletBalancePreflight(input) {
     const paymentRows = records("walletPayments");
     const fundingRows = records("walletFundingRequests");
     const withdrawalRows = records("withdrawalRequests");
-    const hasFinancialHistory = ownerLedgers.length > 0 || summaries.length > 0
+    const hasFinancialHistory = legacyUserWalletData || ownerLedgers.length > 0 || summaries.length > 0
       || markerRows.length > 0 || paymentRows.length > 0
       || fundingRows.length > 0 || withdrawalRows.length > 0;
     const emptyUninitializedOwner = incompleteCollections.length === 0 && !hasFinancialHistory;
