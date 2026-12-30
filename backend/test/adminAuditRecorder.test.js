@@ -4,7 +4,7 @@ import express from "express";
 import { createServer } from "node:http";
 import { createAdminAuditRecorder } from "../src/adminAuditRecorder.js";
 
-async function withApi({ writeEvent, clock = () => 1_800_000_000_000, maxEventsPerWindow = 60 }, run) {
+async function withApi({ writeEvent, clock = () => 1_800_000_000_000, maxEventsPerWindow = 60, maxWriteAttempts = 3, retryDelay = async () => {} }, run) {
   const app = express();
   app.use(express.json());
   app.use("/api", createAdminAuditRecorder({
@@ -12,6 +12,8 @@ async function withApi({ writeEvent, clock = () => 1_800_000_000_000, maxEventsP
     hashSecret: "admin-audit-test-secret-with-more-than-32-bytes",
     clock,
     maxEventsPerWindow,
+    maxWriteAttempts,
+    retryDelay,
   }));
   app.post("/api/admin/promotions/:promotionId", (req, res) => {
     req.firebaseUser = { uid: "trusted-admin-uid" };
@@ -134,5 +136,31 @@ test("records generated resource IDs supplied by successful create handlers", as
     assert.equal(events.length, 1);
     assert.equal(events[0].resourceType, "generated");
     assert.equal(events[0].resourceId, "created-789");
+  });
+});
+
+
+test("retries transient audit persistence failures with the same event identity", async () => {
+  const events = [];
+  const attemptedIds = [];
+  let attempts = 0;
+  await withApi({
+    maxWriteAttempts: 3,
+    retryDelay: async () => {},
+    writeEvent: async (event) => {
+      attempts += 1;
+      attemptedIds.push(event.eventId);
+      if (attempts < 3) throw Object.assign(new Error("temporary write failure"), { code: "unavailable" });
+      events.push(event);
+    },
+  }, async (base) => {
+    const response = await fetch(base + "/api/admin/promotions/retry-test", { method: "POST" });
+    assert.equal(response.status, 200);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(attempts, 3);
+    assert.equal(events.length, 1);
+    assert.match(events[0].eventId, /^[0-9a-f-]{36}$/i);
+    assert.equal(new Set(attemptedIds).size, 1);
+    assert.equal(attemptedIds[0], events[0].eventId);
   });
 });
