@@ -70,7 +70,7 @@ A successful withdrawal cannot use the pre-settlement `releaseReservation` path.
 
 The current worker no longer completes this case as `withdrawal_successful`. It completes the inbox event with `withdrawal_reversal_review_required` only after the case and signal receipt have committed. A failure before that commit leaves the inbox item eligible for retry. Duplicate delivery finds the same signal/case and does not increment the signal count twice.
 
-The first-stage correction now includes event-aware handling, transactional case/signal intake, a distinct webhook outcome and a bounded super-admin-only read queue at `GET /api/admin/withdrawal-reversal-cases/page`. The queue returns an allowlisted summary and explicitly indicates that compensation is disabled. The shared admin outbox does not yet record system-generated reversal signals because its current schema requires a human actor UID; versioned system-actor audit support remains open. See `docs/withdrawal-reversal-review-design.md` for the remaining evidence review, fee policy, authorization and compensation design.
+The first-stage correction includes event-aware handling, transactional case/signal intake, a distinct webhook outcome and a bounded super-admin-only read queue at `GET /api/admin/withdrawal-reversal-cases/page`. The queue returns an allowlisted summary and explicitly indicates that compensation is disabled. The system-actor signal is now recorded through a narrowly scoped v2 `adminAuditOutbox` event in the same transaction as the case and signal receipt; the viewer accepts v1/legacy and that fixed v2 event without exposing the source-event hash. See `docs/withdrawal-reversal-review-design.md` for the remaining evidence review, fee policy, authorization and compensation design.
 
 ## What is already durably audited
 
@@ -79,7 +79,7 @@ The high-value owner-approval workflow already writes `adminAuditOutbox` rows in
 - owner approval completed; and
 - owner approval released.
 
-Those events describe the approval workflow only. They do not mean Paystack accepted the transfer, a transfer is successful, or a wallet ledger entry was posted. The outbox action registry currently has these owner-approval actions for `withdrawalRequests`, but no transfer settlement, failure, reversal, pending or OTP-finalization actions.
+Those events describe the approval workflow only. They do not mean Paystack accepted the transfer, a transfer is successful, or a wallet ledger entry was posted. The `withdrawalRequests` registry has the owner-approval actions. A separate v2 `withdrawalReversalCases.withdrawal_reversal_signal_received` event records the post-settlement webhook signal. Transfer settlement, failure, pending, pre-settlement release and OTP-finalization transitions still lack matching outbox events.
 
 ## Recommended audit design before implementation
 
@@ -92,7 +92,7 @@ Extend the explicit `withdrawalRequests` action registry and use shared event co
 - `withdrawal_transfer_reversed_before_settlement` — create beside the reservation release for a reversal while the withdrawal remains reserved/pending.
 - `withdrawal_otp_finalization_claimed` and `withdrawal_otp_finalization_released` — if the project decides that operator attempt leases belong in the durable audit history, append them in the same transactions as those lease changes and include the operator UID.
 
-The event action must express the transition; do not infer provider success from an HTTP status or from `outcome: succeeded` alone. The current shared builder hardcodes `outcome: succeeded` and schema version 1. Before adding terminal failure/reversal events, explicitly define whether `outcome` means “the Firestore transition/audit write committed” or “the provider operation succeeded.” If that ambiguity cannot be made safe and unambiguous within version 1, introduce a versioned schema change with a separate enumerated transition result.
+The event action must express the transition; do not infer provider success from an HTTP status or from `outcome: succeeded` alone. The administrator event builder remains schema v1 and hardcodes `outcome: succeeded`. The narrowly scoped system schema v2 uses that outcome to mean only that the local Firestore case, signal receipt and audit row committed; it does not imply the provider transfer was successful or funds were returned. Before adding other terminal failure, settlement or compensation events, define their outcome semantics and use a separately reviewed versioned schema if needed.
 
 ### 2. Treat provider commands as attempts, not atomic Firestore transitions
 
