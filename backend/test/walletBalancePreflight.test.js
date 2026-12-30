@@ -507,3 +507,75 @@ for (const status of ["failed", "reversed"]) {
       item.code === "WITHDRAWAL_LEDGER_WITHOUT_SUCCESSFUL_STATUS"));
   });
 }
+
+test("blocks wallet-funding journals that do not use the payment reference key", () => {
+  const fixture = baseFixture();
+  const original = fixture.collections.walletLedger.documents[0].data.transaction;
+  const transaction = createLedgerTransaction({
+    ...original,
+    idempotencyKey: "manual-funding-key-001",
+  });
+  const ledgerId = buildLedgerDocumentId(OWNER, transaction.idempotencyKey);
+  fixture.collections.walletLedger.documents = [{
+    id: ledgerId,
+    data: {
+      ownerUid: OWNER,
+      idempotencyKey: transaction.idempotencyKey,
+      fingerprint: hash(JSON.stringify(transaction)),
+      transaction,
+      postedAt: CREATED_AT,
+    },
+  }];
+  fixture.collections.walletPayments.documents[0].data.status = "pending";
+  fixture.collections.walletPayments.documents[0].data.ledgerId = null;
+
+  const report = analyze(fixture);
+  assert.equal(report.outcome, "BLOCKED");
+  assert.ok(report.owners[0].findings.some((item) =>
+    item.code === "WALLET_FUNDING_LEDGER_KEY_INVALID"));
+});
+
+test("blocks wallet-withdrawal journals that cannot be reverse-linked to a withdrawal request", () => {
+  const fixture = baseFixture();
+  const transaction = createLedgerTransaction({
+    ownerUid: OWNER,
+    transactionType: "wallet_withdrawal",
+    idempotencyKey: "manual-withdrawal-key-001",
+    currency: "NGN",
+    createdAt: CREATED_AT,
+    entries: [
+      {
+        accountKind: "wallet",
+        accountId: "spend_NGN",
+        ownerUid: OWNER,
+        walletType: "spend",
+        currency: "NGN",
+        direction: "debit",
+        amountMinor: 1000,
+      },
+      {
+        accountKind: "system",
+        systemAccount: "withdrawal_clearing",
+        currency: "NGN",
+        direction: "credit",
+        amountMinor: 1000,
+      },
+    ],
+  });
+  fixture.collections.walletLedger.documents.push({
+    id: buildLedgerDocumentId(OWNER, transaction.idempotencyKey),
+    data: {
+      ownerUid: OWNER,
+      idempotencyKey: transaction.idempotencyKey,
+      fingerprint: hash(JSON.stringify(transaction)),
+      transaction,
+      postedAt: CREATED_AT,
+    },
+  });
+  fixture.collections.walletAccounts.documents[0].data.balanceMinor = 9000;
+
+  const report = analyze(fixture);
+  assert.equal(report.outcome, "BLOCKED");
+  assert.ok(report.owners[0].findings.some((item) =>
+    item.code === "WALLET_WITHDRAWAL_LEDGER_KEY_INVALID"));
+});
