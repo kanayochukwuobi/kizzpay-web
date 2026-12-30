@@ -310,6 +310,16 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Provider command-attempt journals are backend-owned. Browser clients,
+    // including administrators, cannot read or mutate intent/result receipts.
+    match /paystackTransferAttempts/{attemptId} {
+      allow read, write: if false;
+    }
+
+    match /paystackTransferAttemptResults/{attemptId} {
+      allow read, write: if false;
+    }
+
     // Security events are backend-owned and may only be accessed through the
     // UID-restricted super-admin API. Browser clients have no direct access.
     match /securityEvents/{eventId} {
