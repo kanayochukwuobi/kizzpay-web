@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 
 const WINDOW_MS = 60_000;
 const MAX_ENTRIES = 10_000;
@@ -9,6 +9,8 @@ export function createSecurityEventRecorder({
   windowMs = WINDOW_MS,
   maxEntries = MAX_ENTRIES,
   maxEventsPerWindow = 300,
+  maxWriteAttempts = 3,
+  retryDelay = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   clock = Date.now,
 }) {
   if (typeof writeEvent !== "function") {
@@ -16,11 +18,14 @@ export function createSecurityEventRecorder({
   }
   if (!Number.isInteger(windowMs) || windowMs < 1_000
     || !Number.isInteger(maxEntries) || maxEntries < 1
-    || !Number.isInteger(maxEventsPerWindow) || maxEventsPerWindow < 1) {
+    || !Number.isInteger(maxEventsPerWindow) || maxEventsPerWindow < 1
+    || !Number.isInteger(maxWriteAttempts) || maxWriteAttempts < 1 || maxWriteAttempts > 5
+    || typeof retryDelay !== "function") {
     throw new TypeError("Security event recorder limits are invalid.");
   }
 
   const recordedWindows = new Map();
+  const pendingWrites = new Set();
   let activeWindow = null;
   let eventsWrittenThisWindow = 0;
   let droppedPreviousWindow = 0;
@@ -44,7 +49,7 @@ export function createSecurityEventRecorder({
     }
     const ip = String(req.ip || req.socket?.remoteAddress || "unknown").slice(0, 128);
     const dedupeKey = category + ":" + ip + ":" + window;
-    if (recordedWindows.has(dedupeKey)) return;
+    if (recordedWindows.has(dedupeKey) || pendingWrites.has(dedupeKey)) return;
 
     if (recordedWindows.size >= maxEntries) {
       for (const [key, timestamp] of recordedWindows) {
@@ -56,7 +61,6 @@ export function createSecurityEventRecorder({
         recordedWindows.delete(oldestKey);
       }
     }
-    recordedWindows.set(dedupeKey, now);
     if (eventsWrittenThisWindow >= maxEventsPerWindow) {
       droppedInActiveWindow += 1;
       return;
@@ -72,6 +76,7 @@ export function createSecurityEventRecorder({
       : requestPath.slice(0, 180);
     const userAgent = String(req.headers?.["user-agent"] || "").slice(0, 180);
     const event = {
+      eventId: randomUUID(),
       category,
       severity: category === "server_error" ? "error" : "warning",
       statusCode,
@@ -85,9 +90,31 @@ export function createSecurityEventRecorder({
       droppedPreviousWindow: droppedPreviousWindow || 0,
     };
 
-    Promise.resolve(writeEvent(event)).catch((error) => {
+    pendingWrites.add(dedupeKey);
+    const persistWithRetry = async () => {
+      let lastError;
+      for (let attempt = 1; attempt <= maxWriteAttempts; attempt += 1) {
+        try {
+          await writeEvent(event);
+          return;
+        } catch (error) {
+          lastError = error;
+          if (attempt < maxWriteAttempts) {
+            await retryDelay(Math.min(1_000, 100 * (2 ** (attempt - 1))));
+          }
+        }
+      }
+      throw lastError;
+    };
+    void persistWithRetry().then(() => {
+      // Deduplicate only after durable persistence; a failed write may be retried
+      // by a later request in the same window.
+      recordedWindows.set(dedupeKey, now);
+    }).catch((error) => {
       // Never include request credentials, raw IP addresses or event payloads in logs.
-      console.error("Security event could not be persisted:", error?.code || "write_failed");
+      console.error("Security event could not be persisted after retries:", error?.code || "write_failed");
+    }).finally(() => {
+      pendingWrites.delete(dedupeKey);
     });
   };
 }
