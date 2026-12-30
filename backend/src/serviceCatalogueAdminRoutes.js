@@ -166,8 +166,11 @@ export function createServiceCatalogueAdminRouter({ getDb, requireFirebaseAuth, 
           ? { docs: [] }
           : await transaction.get(matchingNameQuery(db, service.name));
 
-        if (nextClaimSnapshot.exists && nextClaimSnapshot.data()?.serviceId !== id) {
-          throw httpError(409, "A service with this name already exists.");
+        if (nextClaimSnapshot.exists) {
+          const claim = nextClaimSnapshot.data() || {};
+          if (claim.serviceId !== id || claim.normalizedName !== normalizedName(service.name)) {
+            throw httpError(409, "A service with this name already exists or its name claim is inconsistent.");
+          }
         }
         ensureAtMostOneMatch(matches);
         if (matches.docs?.length && matches.docs[0].id !== id) {
@@ -310,8 +313,10 @@ export function createServiceCatalogueAdminRouter({ getDb, requireFirebaseAuth, 
       }
       const actorUid = actorFromRequest(req);
       const db = getDb();
-      const auditEventId = randomUUID();
-      const auditRef = db.collection("adminAuditOutbox").doc(auditEventId);
+      const auditEvents = services.map(() => {
+        const eventId = randomUUID();
+        return { eventId, ref: db.collection("adminAuditOutbox").doc(eventId) };
+      });
       const timestamp = new Date().toISOString();
 
       const result = await db.runTransaction(async (transaction) => {
@@ -329,7 +334,8 @@ export function createServiceCatalogueAdminRouter({ getDb, requireFirebaseAuth, 
             if (!serviceSnapshot.exists) {
               throw httpError(409, "A starter service name claim points to a missing service.");
             }
-            if (normalizedName(String(serviceSnapshot.data()?.name || "")) !== normalizedName(service.name)) {
+            if (normalizedName(String(serviceSnapshot.data()?.name || "")) !== normalizedName(service.name)
+              || claimSnapshot.data()?.normalizedName !== normalizedName(service.name)) {
               throw httpError(409, "A starter service name claim does not match its catalogue record.");
             }
             plans.push({ service, claimRef, serviceRef, exists: true });
@@ -354,7 +360,7 @@ export function createServiceCatalogueAdminRouter({ getDb, requireFirebaseAuth, 
 
         let created = 0;
         let updated = 0;
-        for (const plan of plans) {
+        for (const [index, plan] of plans.entries()) {
           if (plan.exists) {
             transaction.set(plan.serviceRef, { ...plan.service, updatedAt: timestamp }, { merge: true });
             updated += 1;
@@ -378,15 +384,17 @@ export function createServiceCatalogueAdminRouter({ getDb, requireFirebaseAuth, 
           }
         }
 
-        transaction.create(auditRef, auditEvent({
-          eventId: auditEventId,
-          action: "service_catalogue_starter_seeded",
-          actorUid,
-          resourceId: "starter_seed",
-          changedFields: ["services"],
-          method: "POST",
-          timestamp,
-        }));
+          const audit = auditEvents[index];
+          transaction.create(audit.ref, auditEvent({
+            eventId: audit.eventId,
+            action: "service_catalogue_seeded",
+            actorUid,
+            resourceId: plan.serviceRef.id,
+            changedFields: ["starterSeed"],
+            method: "POST",
+            timestamp,
+          }));
+        }
         return { created, updated };
       });
 
