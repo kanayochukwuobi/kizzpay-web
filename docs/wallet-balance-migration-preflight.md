@@ -45,7 +45,7 @@ The preflight owner set must be the union of:
 - `withdrawalRequests.ownerUid`; and
 - `walletBalanceMigrations.ownerUid`.
 
-Every collection must be paginated to exhaustion. A failed query, missing page, malformed owner field, duplicate identity, or incomplete scan blocks the report from being considered complete. Orphan documents with no usable owner must be reported separately rather than silently omitted. A user document with no ledger, payment, funding, withdrawal, summary or migration-marker history is classified as `EMPTY_WALLET_NOT_INITIALIZED`; it is not treated as a migrated wallet with four missing summaries.
+Every collection must be paginated to exhaustion. A failed query, missing page, malformed owner field, duplicate identity, or incomplete scan blocks the report from being considered complete. Orphan documents with no usable owner must be reported separately rather than silently omitted. A user document with no ledger, payment, funding, withdrawal, summary or migration-marker history is classified as `EMPTY_WALLET_NOT_INITIALIZED`; it is not treated as a migrated wallet with four missing summaries. User-document data is also inspected recursively for wallet/balance-like field names. If any such field exists—including a zero-valued field—the owner receives `LEGACY_USER_WALLET_FIELDS_UNRECONCILED` and is not classified as empty. The preflight does not assume a legacy value is zero or infer how it maps to the current four summaries.
 
 The preflight must not use a capped sample. The page size may be bounded, but the scan must continue until the source confirms there are no more documents.
 
@@ -214,7 +214,7 @@ It must not clear, delete, reset, or complete a marker, and must not retry the o
 
 ## 11. Fixture-based test coverage
 
-The fixture suite in `backend/test/walletBalancePreflight.test.js` currently exercises 45 fixture cases covering:
+The fixture suite in `backend/test/walletBalancePreflight.test.js` currently exercises 47 fixture cases covering:
 
 1. A consistent snapshot is reported as `READY_FOR_MANUAL_REVIEW`, with a masked owner key and `migrationAuthorized: false`.
 2. Owner discovery includes users and owners found only in ledger, payment, funding-request, withdrawal-request, wallet-summary, and migration-marker collections.
@@ -259,6 +259,7 @@ The fixture suite in `backend/test/walletBalancePreflight.test.js` currently exe
 41. Balanced `service_purchase`, `wallet_adjustment`, and future/unknown ledger transaction types require source reconciliation and manual review.
 42. A legacy summary with an absent `reservedMinor` does not imply zero reservations, including when active withdrawal requests are present.
 43. An unversioned historical ledger journal is blocked rather than normalized into the current schema.
+44. User documents containing direct or nested legacy wallet/balance fields are not classified as empty owners, even when the value is zero.
 
 The suite is automatically included by `backend/scripts/runUnitTests.js`, which discovers `*.test.js` files. It has not been executed in this work session. Pagination and Firestore read failures are covered separately by the collector and adapter fixture suites.
 
@@ -384,9 +385,9 @@ This command is a local integration fixture only. It does not prove that the Fir
 
 ## 16. Updated fixture coverage
 
-The added tests increase the documented fixture-only coverage to 81 cases across five files:
+The added tests increase the documented fixture-only coverage to 83 cases across five files:
 
-- Analyzer: 45 fixture cases in `backend/test/walletBalancePreflight.test.js`.
+- Analyzer: 47 fixture cases in `backend/test/walletBalancePreflight.test.js`.
 - Collector: 12 cases in `backend/test/walletBalancePreflightCollector.test.js`, including the time-budget abort.
 - Firestore adapter: 7 mocked cases in `backend/test/firestoreWalletBalancePreflightSource.test.js`, including recent-read age and PITR confirmation.
 - Timestamp policy: 13 cases in `backend/test/walletPreflightReadTime.test.js`.
