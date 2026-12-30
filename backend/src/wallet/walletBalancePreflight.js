@@ -462,7 +462,8 @@ export function analyzeWalletBalancePreflight(input) {
 
     for (const row of fundingRows) {
       const request = row.data;
-      if (typeof request.reference !== "string" || !/^kizzpay_[a-f0-9]{32}$/.test(request.reference)
+      if (!/^[a-f0-9]{64}$/.test(row.id)
+        || typeof request.reference !== "string" || !/^kizzpay_[a-f0-9]{32}$/.test(request.reference)
         || request.ownerUid !== ownerUid || !validMinor(request.amountMinor) || request.currency !== "NGN") {
         addIssue(issues, "FUNDING_REQUEST_INVALID", "BLOCKED", "walletFundingRequests");
         continue;
