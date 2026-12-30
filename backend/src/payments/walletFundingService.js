@@ -3,6 +3,19 @@ import { createLedgerTransaction } from "../wallet/ledgerModel.js";
 import { parseAmountToMinorUnits } from "../wallet/walletModel.js";
 
 const PAYMENT_CURRENCY = "NGN";
+
+// Paystack's refund-list endpoint only exposes the last 1,099 days of history.
+const PAYSTACK_REFUND_HISTORY_WINDOW_MS = 1_099 * 24 * 60 * 60 * 1000;
+
+function hasCompleteRefundHistoryWindow(createdAt, now) {
+  if (typeof createdAt !== "string") return false;
+  const createdAtMs = Date.parse(createdAt);
+  const current = now();
+  const currentMs = current instanceof Date ? current.getTime() : Number.NaN;
+  return Number.isFinite(createdAtMs) && Number.isFinite(currentMs)
+    && createdAtMs <= currentMs
+    && currentMs - createdAtMs <= PAYSTACK_REFUND_HISTORY_WINDOW_MS;
+}
 const MIN_FUNDING_MINOR = 10000; // ₦100.00
 const RECHECKABLE_PAYMENT_STATUSES = new Set(["pending", "failed", "abandoned", "cancelled", "initialization_failed"]);
 
@@ -217,11 +230,11 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
         && ["successful", "success"].includes(result.status);
       const refundLookupRequired = payment.status === "credited" || isProviderSuccess;
 
-      async function refundLookupUnavailable() {
+      async function refundLookupUnavailable(reason = "refund_lookup_unavailable") {
         if (payment.status !== "credited" && typeof paymentStore.markPending === "function") {
           try {
             await paymentStore.markPending(reference, payment.ownerUid, result?.providerStatus, {
-              reason: "refund_lookup_unavailable",
+              reason,
               reportedAmountMinor: result?.amountMinor,
               requestedAmountMinor: result?.requestedAmountMinor,
               feeMinor: result?.feeMinor,
@@ -239,7 +252,7 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
           credited: false,
           ...(previouslyCredited ? { previouslyCredited: true } : {}),
           refundVerificationRequired: true,
-          verificationReason: "refund_lookup_unavailable",
+          verificationReason: reason,
           providerStatus: result?.providerStatus || null,
           providerReportedAmountMinor: result?.amountMinor,
           providerRequestedAmountMinor: result?.requestedAmountMinor,
@@ -249,6 +262,9 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
       }
 
       if (refundLookupRequired) {
+        if (!hasCompleteRefundHistoryWindow(payment.createdAt, now)) {
+          return refundLookupUnavailable("refund_history_coverage_unavailable");
+        }
         if (!Number.isSafeInteger(result.transactionId) || result.transactionId <= 0
           || typeof provider.listRefundsForTransaction !== "function") {
           return refundLookupUnavailable();
