@@ -382,7 +382,7 @@ test("records a processed dashboard refund without converting it into a wallet c
   await store.create(payment());
   const result = await store.markRefundStatus(payment().reference, "customer-a", {
     status: "processed", refundAmountMinor: 250000, refundReference: "refund_ref_123",
-    currency: "NGN", domain: "test",
+    refundProviderUpdatedAt: "2026-12-30T10:00:00.000Z", currency: "NGN", domain: "test",
   });
   const stored = [...documents.values()][0];
   assert.equal(result.refundStatus, "processed");
@@ -399,7 +399,7 @@ test("a processed refund on an already-credited payment requires owner reconcili
   await store.markCredited(payment().reference, "customer-a", "ledger-123");
   await store.markRefundStatus(payment().reference, "customer-a", {
     status: "processed", refundAmountMinor: 250000, refundReference: "refund_ref_123",
-    currency: "NGN", domain: "test",
+    refundProviderUpdatedAt: "2026-12-30T10:00:00.000Z", currency: "NGN", domain: "test",
   });
   const stored = [...documents.values()][0];
   assert.equal(stored.status, "credited");
@@ -411,10 +411,12 @@ test("a processed refund status cannot be overwritten by a later pending observa
   const { store, documents } = makeStore();
   await store.create(payment());
   await store.markRefundStatus(payment().reference, "customer-a", {
-    status: "processed", refundAmountMinor: 250000, currency: "NGN", domain: "test",
+    status: "processed", refundAmountMinor: 250000, refundProviderUpdatedAt: "2026-12-30T11:00:00.000Z",
+    currency: "NGN", domain: "test",
   });
   await store.markRefundStatus(payment().reference, "customer-a", {
-    status: "pending", refundAmountMinor: 250000, currency: "NGN", domain: "test",
+    status: "pending", refundAmountMinor: 250000, refundProviderUpdatedAt: "2026-12-30T10:00:00.000Z",
+    currency: "NGN", domain: "test",
   });
   assert.equal([...documents.values()][0].refundStatus, "processed");
 });
@@ -495,7 +497,7 @@ test("records a failed refund without undoing an already-credited payment", asyn
   await store.markCredited(payment().reference, "customer-a", "ledger-123");
   await store.markRefundStatus(payment().reference, "customer-a", {
     status: "failed", refundAmountMinor: 0, refundReference: "refund_ref_123",
-    currency: "NGN", domain: "test",
+    refundProviderUpdatedAt: "2026-12-30T10:00:00.000Z", currency: "NGN", domain: "test",
   });
   const stored = [...documents.values()][0];
   assert.equal(stored.status, "credited");
@@ -503,4 +505,88 @@ test("records a failed refund without undoing an already-credited payment", asyn
   assert.equal(stored.refundStatus, "failed");
   assert.equal(stored.refundAmountMinor, 0);
   assert.notEqual(stored.refundSettlementRequired, true);
+});
+
+
+test("stale refund observations cannot overwrite newer outcomes, but a newer retry can", async () => {
+  const { store, documents } = makeStore();
+  await store.create(payment());
+  await store.markCredited(payment().reference, "customer-a", "ledger-123");
+  await store.markRefundStatus(payment().reference, "customer-a", {
+    status: "failed",
+    refundAmountMinor: 0,
+    refundReference: "refund_ref_123",
+    refundProviderUpdatedAt: "2026-12-30T11:00:00.000Z",
+    currency: "NGN",
+    domain: "test",
+  });
+
+  const stale = await store.markRefundStatus(payment().reference, "customer-a", {
+    status: "pending",
+    refundAmountMinor: 250000,
+    refundReference: "refund_ref_123",
+    refundProviderUpdatedAt: "2026-12-30T10:00:00.000Z",
+    currency: "NGN",
+    domain: "test",
+  });
+  assert.equal(stale.status, "unchanged");
+  assert.equal(stale.staleObservation, true);
+  assert.equal([...documents.values()][0].refundStatus, "failed");
+
+  const newerRetry = await store.markRefundStatus(payment().reference, "customer-a", {
+    status: "pending",
+    refundAmountMinor: 250000,
+    refundReference: "refund_retry_123",
+    refundProviderUpdatedAt: "2026-12-30T12:00:00.000Z",
+    currency: "NGN",
+    domain: "test",
+  });
+  const stored = [...documents.values()][0];
+  assert.equal(newerRetry.status, "updated");
+  assert.equal(stored.status, "credited");
+  assert.equal(stored.refundStatus, "pending");
+  assert.equal(stored.refundProviderUpdatedAt, "2026-12-30T12:00:00.000Z");
+  assert.equal(stored.ledgerId, "ledger-123");
+});
+
+test("a newer refund attempt can follow a partial refund without losing the reconciliation flag", async () => {
+  const { store, documents } = makeStore();
+  await store.create(payment());
+  await store.markCredited(payment().reference, "customer-a", "ledger-123");
+  await store.markRefundStatus(payment().reference, "customer-a", {
+    status: "partially_refunded",
+    refundAmountMinor: 100000,
+    refundReference: "refund_part_123",
+    refundProviderUpdatedAt: "2026-12-30T10:00:00.000Z",
+    currency: "NGN",
+    domain: "test",
+  });
+  const nextRefund = await store.markRefundStatus(payment().reference, "customer-a", {
+    status: "pending",
+    refundAmountMinor: 150000,
+    refundReference: "refund_retry_123",
+    refundProviderUpdatedAt: "2026-12-30T11:00:00.000Z",
+    currency: "NGN",
+    domain: "test",
+  });
+  const stored = [...documents.values()][0];
+  assert.equal(nextRefund.status, "updated");
+  assert.equal(stored.status, "credited");
+  assert.equal(stored.refundStatus, "pending");
+  assert.equal(stored.refundSettlementRequired, true);
+  assert.equal(stored.ledgerId, "ledger-123");
+});
+
+test("refund store rejects observations without a valid provider update timestamp", async () => {
+  const { store } = makeStore();
+  await store.create(payment());
+  await assert.rejects(
+    () => store.markRefundStatus(payment().reference, "customer-a", {
+      status: "failed",
+      refundAmountMinor: 0,
+      currency: "NGN",
+      domain: "test",
+    }),
+    /provider refund update timestamp/,
+  );
 });
