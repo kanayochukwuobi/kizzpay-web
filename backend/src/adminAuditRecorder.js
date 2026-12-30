@@ -1,6 +1,5 @@
 import { createHmac, randomUUID } from "node:crypto";
 
-const WINDOW_MS = 60_000;
 const SENSITIVE_FIELD = /password|token|secret|otp|email|phone|nin|bvn|identity|account|card|payment|pin|credential|authorization/i;
 const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
