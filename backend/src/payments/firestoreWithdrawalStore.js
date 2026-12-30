@@ -458,6 +458,109 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
       return Object.freeze({ id: snapshot.docs[0].id, ...snapshot.docs[0].data() });
     },
 
+    async recordPostSettlementReversalSignal({ reference, eventId }) {
+      if (typeof reference !== "string" || !/^kizzpay_wd_[a-f0-9]{32}$/.test(reference)
+        || typeof eventId !== "string" || !/^[a-f0-9]{64}$/.test(eventId)) {
+        throw new TypeError("A valid signed withdrawal reversal signal is required.");
+      }
+
+      const matchingRequests = requestCollection.where("reference", "==", reference).limit(2);
+      const caseCollection = db.collection("withdrawalReversalCases");
+      const signalCollection = db.collection("withdrawalReversalSignals");
+
+      return db.runTransaction(async (transaction) => {
+        const requestMatches = await transaction.get(matchingRequests);
+        const matches = Array.isArray(requestMatches.docs) ? requestMatches.docs : [];
+        if (matches.length === 0) return Object.freeze({ found: false, matched: false });
+        if (matches.length !== 1) {
+          throw fail("The withdrawal reference is ambiguous and requires manual investigation.",
+            "WITHDRAWAL_REFERENCE_AMBIGUOUS");
+        }
+
+        const requestDocument = matches[0];
+        const requestId = requestDocument.id;
+        const request = requestDocument.data() || {};
+        if (request.status !== "successful") {
+          return Object.freeze({
+            found: true,
+            matched: false,
+            requestStatus: request.status || "unknown",
+          });
+        }
+
+        const caseRef = caseCollection.doc(requestId);
+        const signalId = hash(requestId + "\0" + eventId);
+        const signalRef = signalCollection.doc(signalId);
+        const [caseSnapshot, signalSnapshot] = await Promise.all([
+          transaction.get(caseRef),
+          transaction.get(signalRef),
+        ]);
+
+        if (signalSnapshot.exists) {
+          return Object.freeze({
+            found: true,
+            matched: true,
+            duplicate: true,
+            caseId: requestId,
+            status: caseSnapshot.exists ? caseSnapshot.data()?.status || "review_required" : "review_required",
+          });
+        }
+
+        const occurredAt = serverTimestamp();
+        transaction.create(signalRef, {
+          requestId,
+          eventId,
+          eventType: "transfer.reversed",
+          receivedAt: occurredAt,
+        });
+
+        if (!caseSnapshot.exists) {
+          transaction.create(caseRef, {
+            requestId,
+            ownerUid: validOwner(request.ownerUid) ? request.ownerUid.trim() : null,
+            status: "review_required",
+            source: "paystack_webhook",
+            providerEventType: "transfer.reversed",
+            signalCount: 1,
+            firstWebhookEventId: eventId,
+            lastWebhookEventId: eventId,
+            firstSignalAt: occurredAt,
+            lastSignalAt: occurredAt,
+            originalSettlementLedgerPresent: typeof request.ledgerId === "string" && request.ledgerId.length > 0,
+            followUpRequired: false,
+            createdAt: occurredAt,
+            updatedAt: occurredAt,
+          });
+        } else {
+          const currentCase = caseSnapshot.data() || {};
+          if (currentCase.status !== "review_required" || currentCase.requestId !== requestId) {
+            throw fail("The existing withdrawal reversal case requires separate manual investigation.",
+              "WITHDRAWAL_REVERSAL_CASE_CONFLICT");
+          }
+          const signalCount = Number.isSafeInteger(currentCase.signalCount) && currentCase.signalCount >= 1
+            ? currentCase.signalCount : 1;
+          if (signalCount >= 1_000_000) {
+            throw fail("The withdrawal reversal signal limit has been reached.",
+              "WITHDRAWAL_REVERSAL_SIGNAL_LIMIT");
+          }
+          transaction.update(caseRef, {
+            signalCount: signalCount + 1,
+            lastWebhookEventId: eventId,
+            lastSignalAt: occurredAt,
+            updatedAt: occurredAt,
+          });
+        }
+
+        return Object.freeze({
+          found: true,
+          matched: true,
+          duplicate: false,
+          caseId: requestId,
+          status: "review_required",
+        });
+      });
+    },
+
     async getRequest(ownerUid, requestId) {
       if (!validOwner(ownerUid) || !validId(requestId)) throw new TypeError("A valid withdrawal request is required.");
       const snapshot = await requestCollection.doc(requestId).get();
