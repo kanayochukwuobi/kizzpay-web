@@ -13,7 +13,7 @@ A spend-balance transaction must never debit or credit a savings-wallet account,
 
 The pure domain model lives in `src/wallet/walletModel.js`.
 
-Each account is identified by its owner, wallet type, and currency. The current account document shape is:
+Each account is identified by its owner, wallet type, and currency. The `createWalletAccountRecord` domain/API object shape is:
 
 ```js
 {
@@ -25,7 +25,7 @@ Each account is identified by its owner, wallet type, and currency. The current 
 }
 ```
 
-The account identifier is scoped to its owner and uses `spend_NGN`, `savings_NGN`, `savings_USD`, or `savings_GBP`. The spend account is restricted to NGN.
+The account identifier is scoped to its owner and uses `spend_NGN`, `savings_NGN`, `savings_USD`, or `savings_GBP`. The spend account is restricted to NGN. This domain/API object is not the materialized `walletAccounts` summary document stored in Firestore; the persisted summary shape is described in the Firestore persistence section below.
 
 All amounts must be supplied to the domain layer as decimal strings and stored as integer minor units. Do not use JavaScript floating-point values for monetary calculations.
 
@@ -46,9 +46,9 @@ Wallet entries carry the wallet owner, wallet type, currency, and account ID. Sy
 
 The pure model freezes the returned transaction and entry objects to discourage accidental mutation in application code. This is not a substitute for database-level append-only permissions.
 
-## Production persistence requirements
+## Additional production safeguards
 
-When the ledger is connected to Firestore:
+The ledger is now persisted through Firestore Admin transactions. These controls describe the required invariants and remaining production safeguards:
 
 1. Write the journal transaction and its entries atomically in a Firestore transaction or equivalent.
 2. Enforce idempotency with a unique, server-controlled document key or equivalent transaction-safe constraint. A check-then-write sequence outside an atomic transaction is not sufficient.
