@@ -852,6 +852,27 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           );
         }
 
+        const resendWindowStartedAtMs = timestampMillis(current.otpResendWindowStartedAt);
+        let nextWindowStartedAt = startedAt;
+        let nextWindowCount = 1;
+        if (current.otpResendWindowStartedAt != null) {
+          if (!Number.isFinite(resendWindowStartedAtMs) || resendWindowStartedAtMs > startedAtMs
+            || !Number.isSafeInteger(current.otpResendWindowCount)
+            || current.otpResendWindowCount < 1 || current.otpResendWindowCount > 2) {
+            throw fail("The stored OTP resend rate-limit state requires review.", "OTP_RESEND_RATE_LIMIT_STATE_INVALID");
+          }
+          if (startedAtMs - resendWindowStartedAtMs < 600_000) {
+            if (current.otpResendWindowCount >= 2) {
+              throw fail("The OTP resend limit has been reached. Wait before requesting another code.",
+                "TRANSFER_OTP_RESEND_RATE_LIMITED");
+            }
+            nextWindowStartedAt = current.otpResendWindowStartedAt;
+            nextWindowCount = current.otpResendWindowCount + 1;
+          }
+        } else if (current.otpResendWindowCount != null) {
+          throw fail("The stored OTP resend rate-limit state requires review.", "OTP_RESEND_RATE_LIMIT_STATE_INVALID");
+        }
+
         const attempt = {
           schemaVersion: 1,
           attemptId,
@@ -866,6 +887,8 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           otpResendAttemptId: attemptId,
           otpResendAttemptStartedAt: startedAt,
           otpResendAttemptOperatorUid: normalizedOperator,
+          otpResendWindowStartedAt: nextWindowStartedAt,
+          otpResendWindowCount: nextWindowCount,
           updatedAt: serverTimestamp(),
         });
         return Object.freeze({

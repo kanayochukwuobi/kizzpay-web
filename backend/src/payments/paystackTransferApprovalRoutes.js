@@ -38,7 +38,7 @@ function sendApprovalError(res, error, fallback) {
     : ["WITHDRAWAL_OTP_NOT_PENDING", "OTP_APPROVAL_IN_PROGRESS", "OTP_RESEND_IN_PROGRESS",
       "TRANSFER_OTP_RESEND_RECONCILIATION_REQUIRED"].includes(code) ? 409
       : code === "TRANSFER_OTP_INVALID" ? 400
-        : code === "TRANSFER_OTP_RATE_LIMITED" ? 429
+        : ["TRANSFER_OTP_RATE_LIMITED", "TRANSFER_OTP_RESEND_RATE_LIMITED"].includes(code) ? 429
           : 503;
   const message = [
     "WITHDRAWAL_NOT_FOUND",

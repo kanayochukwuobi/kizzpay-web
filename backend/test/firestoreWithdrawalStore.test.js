@@ -184,6 +184,7 @@ async function setup(options = {}) {
   const store = createFirestoreWithdrawalStore({
     db: fake.db,
     serverTimestamp: () => "SERVER_TIMESTAMP",
+    now: options.now || (() => Date.now()),
   });
   const beneficiary = await store.saveBeneficiary({
     ownerUid: options.ownerUid || "customer-a",
@@ -998,6 +999,45 @@ test("OTP resend journal uses allowlisted intent and result documents with a tra
     operatorUid: "configured-super-admin",
   });
   assert.notEqual(nextAttempt.attemptId, attempt.attemptId);
+});
+
+test("OTP resend limit is persisted transactionally for each request and resets after ten minutes", async () => {
+  let clock = Date.parse("2026-12-30T12:00:00.000Z");
+  const { store, beneficiary } = await setup({ now: () => clock });
+  const reserved = await store.reserve(reservation({ beneficiaryId: beneficiary.id }));
+  await store.markPending({
+    ownerUid: "customer-a",
+    requestId: reserved.request.id,
+    providerStatus: "otp",
+    transferCode: "TRF_test12345",
+  });
+
+  for (let count = 1; count <= 2; count += 1) {
+    const attempt = await store.beginOtpResendAttempt({
+      requestId: reserved.request.id,
+      operatorUid: "configured-super-admin",
+    });
+    await store.completeOtpResendAttempt({
+      requestId: reserved.request.id,
+      operatorUid: "configured-super-admin",
+      attemptId: attempt.attemptId,
+      outcome: "provider_acknowledged",
+    });
+  }
+  await assert.rejects(
+    () => store.beginOtpResendAttempt({
+      requestId: reserved.request.id,
+      operatorUid: "configured-super-admin",
+    }),
+    (error) => error.code === "TRANSFER_OTP_RESEND_RATE_LIMITED",
+  );
+
+  clock += 600_000;
+  const afterWindow = await store.beginOtpResendAttempt({
+    requestId: reserved.request.id,
+    operatorUid: "configured-super-admin",
+  });
+  assert.ok(afterWindow.attemptId);
 });
 
 test("stale OTP resend recovery writes an unknown receipt before releasing its lease", async () => {
