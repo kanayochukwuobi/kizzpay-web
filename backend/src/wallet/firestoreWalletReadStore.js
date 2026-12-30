@@ -1,5 +1,6 @@
 import { FieldValue } from "firebase-admin/firestore";
 import { buildWalletBalanceDocumentId, buildWalletBalanceMigrationDocumentId } from "./walletBalanceIds.js";
+import { containsLegacyWalletField } from "./legacyWalletFieldDetector.js";
 
 /**
  * Reads owner-scoped wallet summaries and ledger history.
@@ -28,6 +29,11 @@ async function initializeEmptyWalletForNewOwner(db, ownerUid, migrationRef) {
   await db.runTransaction(async (transaction) => {
     const migration = await transaction.get(migrationRef);
     if (migration.exists) return;
+
+    const userSnapshot = await transaction.get(db.collection("users").doc(ownerUid));
+    if (userSnapshot.exists && containsLegacyWalletField(userSnapshot.data() || {})) {
+      throw migrationRequiredError();
+    }
 
     const historicalCollections = [
       "walletPayments",
