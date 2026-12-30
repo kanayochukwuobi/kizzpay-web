@@ -21,6 +21,9 @@ function parseReadTime(value) {
   }
   const seconds = Math.floor(milliseconds / 1000);
   const nanoseconds = Number((match[2] || "").padEnd(9, "0"));
+  if (nanoseconds % 1_000 !== 0) {
+    throw fail("PREFLIGHT_READ_TIME_INVALID", "The Firestore read time must have microsecond or coarser precision.");
+  }
   return new Timestamp(seconds, nanoseconds);
 }
 
