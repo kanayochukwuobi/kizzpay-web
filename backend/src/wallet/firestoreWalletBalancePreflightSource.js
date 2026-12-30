@@ -1,30 +1,11 @@
 import { FieldPath, Timestamp } from "firebase-admin/firestore";
 import { collectWalletBalancePreflightSnapshot } from "./walletBalancePreflightCollector.js";
+import { validateWalletPreflightReadTime } from "./walletPreflightReadTime.js";
 
 function fail(code, message) {
   const error = new Error(message);
   error.code = code;
   return error;
-}
-
-function parseReadTime(value) {
-  if (typeof value !== "string") {
-    throw fail("PREFLIGHT_READ_TIME_REQUIRED", "A Firestore RFC 3339 read time is required.");
-  }
-  const match = value.match(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:\d{2})$/);
-  if (!match) {
-    throw fail("PREFLIGHT_READ_TIME_INVALID", "The Firestore read time must be an RFC 3339 timestamp.");
-  }
-  const milliseconds = Date.parse(match[1] + match[3]);
-  if (!Number.isFinite(milliseconds)) {
-    throw fail("PREFLIGHT_READ_TIME_INVALID", "The Firestore read time is invalid.");
-  }
-  const seconds = Math.floor(milliseconds / 1000);
-  const nanoseconds = Number((match[2] || "").padEnd(9, "0"));
-  if (nanoseconds % 1_000 !== 0) {
-    throw fail("PREFLIGHT_READ_TIME_INVALID", "The Firestore read time must have microsecond or coarser precision.");
-  }
-  return new Timestamp(seconds, nanoseconds);
 }
 
 function timestampToRfc3339(value) {
@@ -52,19 +33,30 @@ function timestampToRfc3339(value) {
 export async function collectFirestoreWalletBalancePreflightSnapshot({
   db,
   readTime,
+  snapshotMode = "recent",
+  pitrEnabled = false,
+  earliestVersionTime,
+  validationNowMs = Date.now(),
   pageSize,
   maxDocuments,
   maxSerializedBytes,
   maxPagesPerCollection,
   maxTotalPages,
-  now,
+  clock = () => new Date().toISOString(),
 } = {}) {
   if (!db || typeof db.collection !== "function" || typeof db.runTransaction !== "function") {
     throw fail("PREFLIGHT_CONFIGURATION_INVALID", "A Firestore Admin database is required.");
   }
 
-  const readTimestamp = parseReadTime(readTime);
-  const canonicalReadTime = timestampToRfc3339(readTimestamp);
+  const validatedTime = validateWalletPreflightReadTime({
+    readTime,
+    mode: snapshotMode,
+    pitrEnabled,
+    earliestVersionTime,
+    nowMs: validationNowMs,
+  });
+  const readTimestamp = new Timestamp(validatedTime.seconds, validatedTime.nanoseconds);
+  const canonicalReadTime = validatedTime.canonicalReadTime;
 
   return db.runTransaction(async (transaction) => {
     const readPage = async ({ collection, pageSize: requestedPageSize, cursor }) => {
@@ -101,7 +93,7 @@ export async function collectFirestoreWalletBalancePreflightSnapshot({
       maxSerializedBytes,
       maxPagesPerCollection,
       maxTotalPages,
-      now,
+      now: clock,
     });
   }, {
     readOnly: true,
