@@ -288,6 +288,12 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Transactional admin audit outbox rows are backend-owned.
+    // Browser clients cannot read, create, update or delete audit records.
+    match /adminAuditOutbox/{eventId} {
+      allow read, write: if false;
+    }
+
     // Security events are backend-owned and may only be accessed through the
     // UID-restricted super-admin API. Browser clients have no direct access.
     match /securityEvents/{eventId} {
