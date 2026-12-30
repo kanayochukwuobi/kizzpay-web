@@ -167,6 +167,7 @@ test("reversal review cursor safely paginates real Firestore Timestamp values", 
           nextCursor: [timestamp, requestId],
         }
         : { documents: [], hasMore: false, nextCursor: null };
+    },
   });
 });
 
