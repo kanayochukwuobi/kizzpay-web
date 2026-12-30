@@ -1,5 +1,6 @@
 import express from "express";
 import { randomUUID } from "node:crypto";
+import { createAdminAuditOutboxEvent } from "./adminAuditOutbox.js";
 
 const STATUSES = new Set(["active", "coming_soon", "disabled"]);
 const AUDIT_SAFE_FIELDS = new Set(["name", "code", "logoUrl", "prefixes", "status", "sortOrder", "active"]);
@@ -101,23 +102,18 @@ export function createAirtimeNetworkAdminRouter({ getDb, requireFirebaseAuth, re
           response = { id: networkRef.id, deleted: true };
         }
 
-        const event = {
+        transaction.create(auditRef, createAdminAuditOutboxEvent({
           eventId: auditEventId,
-          category: "admin_audit",
           action: operation === "create" ? "airtime_network_created"
             : operation === "delete" ? "airtime_network_deleted"
               : operation === "status" ? "airtime_network_status_changed" : "airtime_network_updated",
-          outcome: "succeeded",
-          severity: "info",
           actorUid,
           resourceType: "airtimeNetworks",
           resourceId: networkRef.id,
           changedFields: changedFieldsFor(operation, network),
           method: methodFor(operation),
           occurredAt: timestamp,
-          expiresAt: new Date(Date.parse(timestamp) + 90 * 24 * 60 * 60 * 1000),
-        };
-        transaction.create(auditRef, event);
+        }));
         return response;
       });
 
