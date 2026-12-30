@@ -273,6 +273,9 @@ function makeHarness({
     },
     async markPending(input) {
       calls.push({ method: "markPending", input });
+      if (request.providerStatus === "otp_processing" && request.otpFinalizationClaimId) {
+        return { status: "pending", claimPreserved: true };
+      }
       request.status = "pending";
       request.providerStatus = input.providerStatus;
       request.providerVerificationReason = input.verificationReason || null;
