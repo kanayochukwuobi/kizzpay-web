@@ -126,7 +126,8 @@ test("abandoned attempts page is read-only and uses the owner-authenticated GET 
   assert.doesNotMatch(fundingAttemptsSource, /\/api\/wallet-funding\/(?:initialize|verify|reconcile)/);
 });
 
-test("checkout timeout copy names KizzPay without extra Paystack branding", () => {
-  assert.match(fundingPageSource, /KizzPay checkout stays open for up to five minutes\. If a transfer is confirmed later, KizzPay can still reconcile it\./);
-  assert.doesNotMatch(fundingPageSource, /Paystack checkout session stays open for up to five minutes/);
+test("wallet funding uses a standalone hosted Paystack checkout page", () => {
+  assert.match(fundingPageSource, /You will continue on Paystack&apos;s secure checkout page and return to KizzPay for payment verification\./);
+  assert.match(fundingPageSource, /window\.location\.assign\(result\.authorizationUrl\)/);
+  assert.doesNotMatch(fundingPageSource, /PaystackPop|resumeTransaction|js\.paystack\.co\/v2\/inline\.js/);
 });
