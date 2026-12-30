@@ -90,7 +90,7 @@ test("uses a single Firestore read-only transaction for all collection pages", a
   });
 
   assert.equal(snapshot.complete, true);
-  assert.equal(snapshot.snapshotTime, READ_TIME);
+  assert.equal(snapshot.snapshotTime, "2026-12-29T10:00:00.000000000Z");
   assert.equal(snapshot.collections.walletLedger.documents.length, 3);
   assert.equal(captured.transactionOptions.readOnly, true);
   assert.equal(captured.transactionOptions.readTime instanceof Timestamp, true);
