@@ -148,20 +148,21 @@ The withdrawal-history and reservation-history composite indexes, plus the `pays
 
 ### Remaining orphan/migration concern
 
-New-owner wallet initialization now checks for owner-scoped records in `walletPayments`, `walletFundingRequests` and `withdrawalRequests`, in addition to the wallet ledger and four wallet summary documents, before creating zero-balance summaries. If any such historical financial record exists while the migration marker is absent, automatic zero-summary creation stops with `WALLET_BALANCE_MIGRATION_REQUIRED`. The guard is transactional and read-only with respect to those source collections; it does not derive balances, modify historical records, or attempt a repair. This prevents an absent ledger alone from being treated as proof that an account is new.
+New-owner wallet initialization now checks for owner-scoped records in `walletPayments`, `walletFundingRequests` and `withdrawalRequests`, in addition to the wallet ledger, the authenticated owner's `users/{uid}` document, and all four wallet summary documents, before creating zero-balance summaries. The user document is checked for direct or nested legacy wallet/balance-like fields using the same conservative detector as the read-only preflight. A matching field—even with a zero value—blocks initialization with `WALLET_BALANCE_MIGRATION_REQUIRED`. If any historical financial record exists while the migration marker is absent, automatic zero-summary creation also stops. The guard is transactional and read-only with respect to those source collections; it does not derive balances, modify historical records, or attempt a repair. This prevents an absent ledger alone from being treated as proof that an account is new.
 
 #### Wallet initialization guard and migration boundary
 
-The initializer now checks the owner-scoped collections below inside the same Firestore transaction, before it writes any zero-balance summary or migration marker:
+The initializer now checks the records below inside the same Firestore transaction, before it writes any zero-balance summary or migration marker:
 
-1. `walletPayments`, including pending, failed, abandoned and refunded payment records.
-2. `walletFundingRequests`, regardless of initialization status.
-3. `withdrawalRequests`, including terminal requests.
-4. `walletLedger`, followed by the existing checks for all four expected `walletAccounts` summaries and `walletBalanceMigrations`.
+1. The owner's `users/{uid}` document, for direct or nested legacy wallet/balance-like fields. A match requires manual review.
+2. `walletPayments`, including pending, failed, abandoned and refunded payment records.
+3. `walletFundingRequests`, regardless of initialization status.
+4. `withdrawalRequests`, including terminal requests.
+5. `walletLedger`, followed by the existing checks for all four expected `walletAccounts` summaries and `walletBalanceMigrations`.
 
 If any of these historical records exists while the migration marker is absent, initialization stops with `WALLET_BALANCE_MIGRATION_REQUIRED`. Regression tests cover each historical collection, verify that no wallet summaries or migration marker are written, and confirm that another customer's records do not block a new owner.
 
-This is a fail-closed initialization guard, not a migration or repair operation. It does not infer balances from payment amounts, provider event outcomes, funding-attempt counts or withdrawal request amounts. The wallet ledger remains the authoritative posted-balance history; active withdrawal requests are a separate reservation check against the spend-wallet `reservedMinor`. Existing records are left unchanged and require a separate owner-by-owner migration/reconciliation procedure. The new webhook inbox panel is read-only and does not repair, requeue, complete or otherwise mutate webhook events.
+This is a fail-closed initialization guard, not a migration or repair operation. It does not infer balances from payment amounts, provider event outcomes, funding-attempt counts or withdrawal request amounts. The wallet ledger remains the authoritative posted-balance history; active withdrawal requests are a separate reservation check against the spend-wallet `reservedMinor`. The customer wallet reader, general ledger writer and withdrawal store now all require an explicit valid `reservedMinor` before returning an available balance, posting a wallet journal or creating a withdrawal reservation. Missing values are rejected rather than treated as zero. Existing records are left unchanged and require a separate owner-by-owner migration/reconciliation procedure. The new webhook inbox panel is read-only and does not repair, requeue, complete or otherwise mutate webhook events.
 
 #### Existing backfill script: do not treat as production-ready
 
