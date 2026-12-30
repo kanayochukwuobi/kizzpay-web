@@ -729,3 +729,34 @@ test("a successful provider result without a transaction ID cannot bypass refund
   assert.equal(ledgerCalls.length, 0);
 });
 
+test("payments outside Paystack's refund-history window require review instead of a clean refund check", async () => {
+  const now = () => new Date("2026-12-30T10:00:00.000Z");
+  const { service, provider, payments, getLedgerPostCount } = makeHarness({ now });
+  const initialized = await service.initialize({
+    ownerUid: "customer-a",
+    amount: "1500",
+  });
+  await provider.completeForTest(initialized.reference);
+  const credited = await service.verify({
+    ownerUid: "customer-a",
+    reference: initialized.reference,
+  });
+  assert.equal(credited.status, "credited");
+  assert.equal(getLedgerPostCount(), 1);
+
+  const stored = payments.get(initialized.reference);
+  payments.set(initialized.reference, {
+    ...stored,
+    createdAt: "2022-12-30T10:00:00.000Z",
+  });
+  const retry = await service.verify({
+    ownerUid: "customer-a",
+    reference: initialized.reference,
+  });
+  assert.equal(retry.status, "refund_verification_unavailable");
+  assert.equal(retry.previouslyCredited, true);
+  assert.equal(retry.verificationReason, "refund_history_coverage_unavailable");
+  assert.equal(payments.get(initialized.reference).status, "credited");
+  assert.equal(getLedgerPostCount(), 1);
+});
+
