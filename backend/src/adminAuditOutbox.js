@@ -1,6 +1,32 @@
 const EVENT_CATEGORY = "admin_audit";
 const EVENT_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const EVENT_SEVERITIES = new Set(["info", "warning"]);
+const ACTIONS_BY_RESOURCE = new Map([
+  ["dataPlans", new Set([
+    "data_plan_created", "data_plan_updated", "data_plan_status_changed", "data_plan_deleted",
+  ])],
+  ["airtimeNetworks", new Set([
+    "airtime_network_created", "airtime_network_updated",
+    "airtime_network_status_changed", "airtime_network_deleted",
+  ])],
+  ["serviceProducts", new Set([
+    "service_product_created", "service_product_updated", "service_product_deleted",
+  ])],
+  ["promotions", new Set([
+    "promotion_created", "promotion_updated", "promotion_active_changed", "promotion_deleted",
+  ])],
+  ["serviceCatalog", new Set([
+    "service_catalogue_created", "service_catalogue_updated",
+    "service_catalogue_status_changed", "service_catalogue_deleted", "service_catalogue_seeded",
+  ])],
+  ["games", new Set(["game_created", "game_updated", "game_deleted"])],
+  ["gamePacks", new Set(["game_pack_created", "game_pack_updated", "game_pack_deleted"])],
+  ["platformSettings", new Set(["platform_feature_settings_updated"])],
+  ["withdrawalRequests", new Set([
+    "withdrawal_owner_approval_started", "withdrawal_owner_approval_recovered",
+    "withdrawal_owner_approval_completed", "withdrawal_owner_approval_released",
+  ])],
+]);
 const SAFE_FIELD = /^[a-zA-Z][a-zA-Z0-9_]{0,49}$/;
 const SENSITIVE_FIELD = /password|token|secret|otp|email|phone|nin|bvn|identity|account|card|payment|pin|credential|authorization/i;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -66,6 +92,7 @@ export function isValidAdminAuditOutboxEvent(event, { documentId } = {}) {
     || (documentId !== undefined && event.eventId !== documentId)
     || event.category !== EVENT_CATEGORY
     || !validString(event.action, 80, /^[a-z][a-z0-9_]{2,79}$/)
+    || !ACTIONS_BY_RESOURCE.get(event.resourceType)?.has(event.action)
     || event.outcome !== "succeeded"
     || !EVENT_SEVERITIES.has(event.severity)
     || !validString(event.actorUid, 128)
