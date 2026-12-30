@@ -30,3 +30,11 @@ export function getFundingCheckoutDeadline(checkoutLoadedAt) {
 export function hasFundingCheckoutExpired(deadline, now = Date.now()) {
   return Number.isSafeInteger(deadline) && Number.isFinite(now) && deadline <= now;
 }
+
+
+export function getFundingSuccessMessage(refundStatus) {
+  if (refundStatus === "failed") {
+    return "KizzPay verified your payment and credited your spending wallet. Paystack could not process the refund request, so no refund was issued and the original payment remains credited.";
+  }
+  return "KizzPay verified your payment and has credited your spending wallet.";
+}

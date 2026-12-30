@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, CheckCircle2, Clock3, LockKeyhole, ShieldCheck, Wallet, Zap } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import { useKizzPayTheme } from "@/lib/useKizzPayTheme";
-import { getFundingAttemptDisposition, getFundingVerificationFailure, getFundingCheckoutDeadline, hasFundingCheckoutExpired } from "@/lib/fundingAttemptState.mjs";
+import { getFundingAttemptDisposition, getFundingVerificationFailure, getFundingCheckoutDeadline, hasFundingCheckoutExpired, getFundingSuccessMessage } from "@/lib/fundingAttemptState.mjs";
 
 function fundingIdempotencyStorageKey(uid: string) {
   return "kizzpay:funding-init:" + uid;
@@ -86,7 +86,14 @@ const { user, loading } = useAuth();
     refundStatus: string | null;
     refundAmountMinor: number | null;
   } | null>(null);
-  const [successDetails, setSuccessDetails] = useState<{ reference: string; ledgerId: string; amountMinor: number; currency: string; createdAt: string } | null>(null);
+  const [successDetails, setSuccessDetails] = useState<{
+    reference: string;
+    ledgerId: string;
+    amountMinor: number;
+    currency: string;
+    createdAt: string;
+    refundStatus: string | null;
+  } | null>(null);
   const lock = useRef(false);
   const initializeLock = useRef(false);
   const fundingIdempotencyFallback = useRef<{ uid: string; amount: string; key: string } | null>(null);
@@ -324,6 +331,7 @@ const { user, loading } = useAuth();
           amountMinor: result.amountMinor,
           currency: typeof result.currency === "string" ? result.currency : "NGN",
           createdAt: typeof result.createdAt === "string" ? result.createdAt : new Date().toISOString(),
+          refundStatus: typeof result.refundStatus === "string" ? result.refundStatus : null,
         });
         setReference("");
         setCheckoutClosed(false);
@@ -833,7 +841,7 @@ const { user, loading } = useAuth();
           {status === "success" && successDetails ? <div role="status" aria-live="polite" className="kp-fund-result kp-fund-result-success">
             <span className="kp-fund-result-icon"><CheckCircle2 size={27}/></span>
             <h3>Payment successful</h3>
-            <p>KizzPay verified your payment and has credited your spending wallet.</p>
+            <p>{getFundingSuccessMessage(successDetails.refundStatus)}</p>
             <div className="kp-fund-success-amount">
               <small>AMOUNT ADDED</small>
               <b>+{new Intl.NumberFormat("en-NG", { style: "currency", currency: successDetails.currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(successDetails.amountMinor / 100)}</b>
@@ -841,6 +849,9 @@ const { user, loading } = useAuth();
             <div className="kp-fund-success-summary">
               <div><span>Status</span><b>Successful</b></div>
               <div><span>Destination</span><b>Spending wallet · {successDetails.currency}</b></div>
+              {successDetails.refundStatus === "failed" && (
+                <div><span>Refund status</span><b>Failed · not processed</b></div>
+              )}
             </div>
             <Link href={`/dashboard/history/${encodeURIComponent(successDetails.ledgerId)}`} className="kp-fund-submit">View Receipt <ArrowRight size={17}/></Link>
           </div> : <>
