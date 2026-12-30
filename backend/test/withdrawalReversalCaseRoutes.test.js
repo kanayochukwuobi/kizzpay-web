@@ -2,7 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
 import { createServer } from "node:http";
-import { Timestamp } from "firebase-admin/firestore";
 import { createWithdrawalReversalCaseRouter } from "../src/withdrawalReversalCaseRoutes.js";
 
 const cursorSecret = "synthetic-cursor-secret-with-at-least-32-bytes";
@@ -130,8 +129,8 @@ test("reversal review queue hides malformed records and rejects invalid cursors"
 });
 
 
-test("reversal review cursor safely paginates real Firestore Timestamp values", async () => {
-  const timestamp = Timestamp.fromDate(new Date("2026-12-30T10:00:00.000Z"));
+test("reversal review cursor preserves the stored ISO timestamp string", async () => {
+  const timestamp = "2026-12-30T10:00:00.000Z";
   const readOptions = [];
   await withApi(async (base) => {
     const first = await fetch(base + "/api/admin/withdrawal-reversal-cases/page");
@@ -148,8 +147,8 @@ test("reversal review cursor safely paginates real Firestore Timestamp values", 
     assert.equal(secondBody.hasMore, false);
 
     assert.equal(readOptions.length, 2);
-    assert.ok(readOptions[1].startAfter[0] instanceof Date);
-    assert.equal(readOptions[1].startAfter[0].toISOString(), "2026-12-30T10:00:00.000Z");
+    assert.equal(readOptions[1].startAfter[0], timestamp);
+    assert.equal(typeof readOptions[1].startAfter[0], "string");
     assert.equal(readOptions[1].startAfter[1], requestId);
   }, {
     readPage: async (_collectionName, options) => {

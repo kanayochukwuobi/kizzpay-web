@@ -89,15 +89,17 @@ export function createWithdrawalReversalCaseRouter({
           error: "The reversal review cursor is invalid or expired. Reload the review queue.",
         });
       }
-      const cursorTimestamp = isoTimestamp(decoded.values[0]);
+      const cursorTimestamp = typeof decoded.values[0] === "string"
+        && isoTimestamp(decoded.values[0]) === decoded.values[0] ? decoded.values[0] : null;
       const cursorDocumentId = decoded.values[1];
       if (!cursorTimestamp || !REQUEST_ID.test(cursorDocumentId || "")) {
         return res.status(400).set("Cache-Control", "no-store").json({
           error: "The reversal review cursor is invalid or expired. Reload the review queue.",
         });
       }
-      // Firestore stores createdAt as a Timestamp; restore a Date for startAfter.
-      startAfter = [new Date(cursorTimestamp), cursorDocumentId];
+      // Reversal cases persist createdAt as a canonical ISO string, so retain
+      // that same Firestore value type in the next-page query.
+      startAfter = [cursorTimestamp, cursorDocumentId];
     }
 
     try {
@@ -114,14 +116,14 @@ export function createWithdrawalReversalCaseRouter({
         .map(safeCase).filter(Boolean);
       let nextCursor = null;
       if (page.hasMore === true) {
-        const cursorTimestamp = Array.isArray(page.nextCursor)
-          ? isoTimestamp(page.nextCursor[0]) : null;
+        const rawCursorTimestamp = Array.isArray(page.nextCursor) ? page.nextCursor[0] : null;
+        const cursorTimestamp = typeof rawCursorTimestamp === "string"
+          && isoTimestamp(rawCursorTimestamp) === rawCursorTimestamp ? rawCursorTimestamp : null;
         const cursorDocumentId = Array.isArray(page.nextCursor) ? page.nextCursor[1] : null;
         if (!cursorTimestamp || !REQUEST_ID.test(cursorDocumentId || "")) {
           throw new TypeError("The reversal review page returned an invalid Firestore cursor.");
         }
-        // Timestamp values are not JSON-safe cursor fields. Sign their
-        // canonical ISO form and restore a Date on the next-page request.
+        // Preserve the canonical ISO string stored in the ordered field.
         nextCursor = codec.encode({
           ...CURSOR_SCOPE,
           values: [cursorTimestamp, cursorDocumentId],
