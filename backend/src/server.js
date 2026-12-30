@@ -500,6 +500,9 @@ if (paymentProvider) {
     fundingService,
   }));
 
+  // Bank payout and Paystack webhook APIs require the validated Paystack
+  // Test Mode transfer provider. The local mock adapter is funding-only.
+  if (paymentProvider.name === "paystack_test") {
   // Bank payout APIs are mounted only when the validated Test Mode provider
   // is active. The store retains only verified recipient codes and masked
   // account details; all wallet reservations and settlements are backend-only.
@@ -559,6 +562,7 @@ if (paymentProvider) {
     }));
   } else {
     console.warn("Paystack Test Mode webhook endpoint is disabled until PAYSTACK_WEBHOOK_SECRET is configured.");
+  }
   }
 }
 
