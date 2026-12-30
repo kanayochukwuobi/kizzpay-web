@@ -1,5 +1,6 @@
 import express from "express";
 import { randomUUID } from "node:crypto";
+import { createAdminAuditOutboxEvent } from "./adminAuditOutbox.js";
 import { safePublicUrl } from "./safePublicUrl.js";
 
 const SERVICE_TYPES = new Set(["gift_cards", "foreign_numbers", "cable_tv", "electricity"]);
@@ -103,20 +104,16 @@ export function createServiceProductAdminRouter({ getDb, requireFirebaseAuth, re
         if (metadata) transaction.set(privateRef, { metadata, updatedAt: timestamp }, { merge: true });
         else transaction.delete(privateRef);
 
-        transaction.create(auditRef, {
+        transaction.create(auditRef, createAdminAuditOutboxEvent({
           eventId: auditEventId,
-          category: "admin_audit",
           action: isCreate ? "service_product_created" : "service_product_updated",
-          outcome: "succeeded",
-          severity: "info",
           actorUid,
           resourceType: "serviceProducts",
           resourceId: productRef.id,
           changedFields: safeChangedFields(publicData, isCreate ? "create" : "update"),
           method: methodFor(isCreate ? "create" : "update"),
           occurredAt: timestamp,
-          expiresAt: new Date(Date.parse(timestamp) + 90 * 24 * 60 * 60 * 1000),
-        });
+        }));
       });
 
       // The public product, private configuration and audit event have committed.
@@ -158,20 +155,16 @@ export function createServiceProductAdminRouter({ getDb, requireFirebaseAuth, re
 
         transaction.delete(productRef);
         transaction.delete(privateRef);
-        transaction.create(auditRef, {
+        transaction.create(auditRef, createAdminAuditOutboxEvent({
           eventId: auditEventId,
-          category: "admin_audit",
           action: "service_product_deleted",
-          outcome: "succeeded",
-          severity: "info",
           actorUid,
           resourceType: "serviceProducts",
           resourceId: productRef.id,
           changedFields: [],
           method: "DELETE",
           occurredAt: timestamp,
-          expiresAt: new Date(Date.parse(timestamp) + 90 * 24 * 60 * 60 * 1000),
-        });
+        }));
       });
 
       req.adminAuditDurable = true;
