@@ -4,7 +4,6 @@ import {
   buildWalletBalanceDocumentId,
   buildWalletBalanceMigrationDocumentId,
 } from "./walletBalanceIds.js";
-import { buildLedgerDocumentId } from "./firestoreLedgerStore.js";
 
 const REQUIRED_COLLECTIONS = Object.freeze([
   "users",
@@ -32,6 +31,7 @@ const KNOWN_PAYMENT_STATUSES = new Set([
 ]);
 
 const hash = (value) => createHash("sha256").update(value).digest("hex");
+const ledgerDocumentId = (ownerUid, idempotencyKey) => hash(ownerUid.trim() + "\0" + idempotencyKey.trim());
 const validOwner = (value) => typeof value === "string" && value.trim().length > 0 && value.length <= 128;
 const validMinor = (value, allowZero = false) =>
   Number.isSafeInteger(value) && (allowZero ? value >= 0 : value > 0);
@@ -242,7 +242,6 @@ export function analyzeWalletBalancePreflight(input) {
   const ledgerRowsByOwner = new Map();
   const ledgerById = new Map();
   const ledgerLogicalKeys = new Map();
-  const validLedgerByOwner = new Map();
 
   for (const row of allRows.walletLedger) {
     const ownerUid = row?.data?.ownerUid;
@@ -251,6 +250,7 @@ export function analyzeWalletBalancePreflight(input) {
     ledgerRowsByOwner.get(ownerUid.trim()).push(row);
   }
 
+  const ownerResults = [];
   for (const ownerUid of grouped.keys()) {
     const issues = [];
     for (const collectionName of incompleteCollections) {
@@ -278,7 +278,7 @@ export function analyzeWalletBalancePreflight(input) {
         if (canonicalJson(record.transaction) !== canonicalJson(validated)) {
           throw new TypeError("Ledger transaction is not stored in canonical form.");
         }
-        const expectedId = buildLedgerDocumentId(ownerUid, validated.idempotencyKey);
+        const expectedId = ledgerDocumentId(ownerUid, validated.idempotencyKey);
         if (row.id !== expectedId) throw new TypeError("Ledger document ID is not deterministic.");
         if (record.fingerprint !== hash(JSON.stringify(validated))) {
           throw new TypeError("Ledger fingerprint does not match the canonical transaction.");
@@ -319,7 +319,6 @@ export function analyzeWalletBalancePreflight(input) {
         }
       }
     }
-    validLedgerByOwner.set(ownerUid, validatedLedgers);
 
     for (const balance of calculatedBalances.values()) {
       if (!Number.isSafeInteger(balance) || balance < 0) {
