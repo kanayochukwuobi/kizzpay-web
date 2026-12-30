@@ -94,7 +94,7 @@ test("returns a temporary unavailable response while legacy balances await migra
   assert.equal(response.status, 503);
   assert.equal(response.headers.get("cache-control"), "no-store");
   assert.deepEqual(await response.json(), {
-    error: "Wallet balances are being prepared. Please try again later.",
+    error: "Your wallet history needs review before balances can be displayed. Please contact support.",
   });
 });
 
