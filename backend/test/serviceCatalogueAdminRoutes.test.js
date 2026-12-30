@@ -243,6 +243,11 @@ test("starter catalogue seed creates once and updates a claimed service on repea
     assert.equal(state.stores.serviceCatalog.size, 1);
     assert.equal([...state.stores.serviceCatalog.values()][0].description, "Updated");
     assert.equal(state.stores.adminAuditOutbox.size, 2);
+    const serviceId = [...state.stores.serviceCatalog.keys()][0];
+    const seedEvents = [...state.stores.adminAuditOutbox.values()];
+    assert.ok(seedEvents.every(event => event.action === "service_catalogue_seeded"));
+    assert.ok(seedEvents.every(event => event.resourceId === serviceId));
+    assert.deepEqual(seedEvents[0].changedFields, ["starterSeed"]);
   });
 });
 
@@ -278,6 +283,14 @@ test("service catalogue mutations roll back when audit outbox creation fails", a
       method: "POST", headers, body: JSON.stringify(service),
     });
     assert.equal(created.status, 500);
+    assert.equal(state.stores.serviceCatalog.size, 0);
+    assert.equal(state.stores.serviceCatalogNameClaims.size, 0);
+    assert.equal(state.stores.adminAuditOutbox.size, 0);
+
+    const seed = await fetch(base + "/api/admin/services/seed-starter", {
+      method: "POST", headers, body: JSON.stringify({ services: [service] }),
+    });
+    assert.equal(seed.status, 500);
     assert.equal(state.stores.serviceCatalog.size, 0);
     assert.equal(state.stores.serviceCatalogNameClaims.size, 0);
     assert.equal(state.stores.adminAuditOutbox.size, 0);
