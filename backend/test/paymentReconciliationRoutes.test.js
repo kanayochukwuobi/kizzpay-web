@@ -27,7 +27,7 @@ function makeLedger(ownerUid, amountMinor) {
   };
 }
 
-async function withApi({ documents = [], fundingRequestDocuments = [], webhookEventDocuments = [], ledgerById = new Map(), fundingRequests = new Map(), paymentById = new Map(), withdrawalRequests = new Map(), duplicateReferenceCounts = new Map(), ledgerReadFailure = false, cursorSecret = SECRET, now = () => 1000, requireSuperAdmin = (_req, _res, next) => next() } = {}, run) {
+async function withApi({ documents = [], fundingRequestDocuments = [], webhookEventDocuments = [], ledgerById = new Map(), fundingRequests = new Map(), paymentById = new Map(), withdrawalRequests = new Map(), duplicateReferenceCounts = new Map(), ledgerReadFailure = false, parentReadFailure = false, cursorSecret = SECRET, now = () => 1000, requireSuperAdmin = (_req, _res, next) => next() } = {}, run) {
   let readArgs;
   const app = express();
   app.use("/api", createPaymentReconciliationRouter({
@@ -42,6 +42,9 @@ async function withApi({ documents = [], fundingRequestDocuments = [], webhookEv
             return { async get() {
               if (name === "walletLedger" && ledgerReadFailure) {
                 throw new Error("temporary ledger read failure");
+              }
+              if (name === "walletPayments" && parentReadFailure) {
+                throw new Error("temporary parent read failure");
               }
               const value = records.get(id);
               return { exists: Boolean(value), data: () => value };
@@ -491,6 +494,35 @@ test("surfaces completed webhook events that were ignored because the payment pa
     assert.equal(body.records[0].queueState, "completed_missing_parent");
     assert.equal(body.records[0].parentIntegrity, "missing");
     assert.equal(body.records[0].needsReview, true);
+  });
+});
+
+test("keeps webhook events visible when a parent lookup is temporarily unavailable", async () => {
+  const eventId = "f".repeat(64);
+  await withApi({
+    webhookEventDocuments: [{
+      id: eventId,
+      data: {
+        eventId, eventType: "charge.success", reference: REFERENCE,
+        status: "completed", outcome: "credited", attemptCount: 1,
+      },
+    }],
+    parentReadFailure: true,
+  }, async (base) => {
+    const response = await fetch(base + "/api/admin/payment-reconciliation/webhook-events/page");
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.records.length, 1);
+    assert.equal(body.records[0].parentIntegrity, "verification_unavailable");
+    assert.equal(body.records[0].needsReview, true);
+  });
+});
+
+test("webhook event reconciliation requires super-administrator access", async () => {
+  await withApi({
+    requireSuperAdmin: (_req, res) => res.status(403).json({ error: "Super administrator access is required." }),
+  }, async (base) => {
+    assert.equal((await fetch(base + "/api/admin/payment-reconciliation/webhook-events/page")).status, 403);
   });
 });
 
