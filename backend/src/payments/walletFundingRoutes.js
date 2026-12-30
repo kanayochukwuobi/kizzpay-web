@@ -194,7 +194,7 @@ export function createWalletFundingRouter({ requireFirebaseAuth, fundingService 
         ownerUid: req.firebaseUser.uid,
         reference,
       });
-      const status = result.status === "pending" ? 202 : 200;
+      const status = ["pending", "refund_verification_unavailable"].includes(result.status) ? 202 : 200;
       return res.status(status).set("Cache-Control", "no-store").json(result);
     } catch (error) {
       console.error("Wallet funding verification failed:", error?.code || error?.message);
