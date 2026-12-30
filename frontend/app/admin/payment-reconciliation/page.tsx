@@ -237,7 +237,15 @@ export default function AdminPaymentReconciliationPage() {
                 <span>{record.createdAt ? "Created " + new Date(record.createdAt).toLocaleString() : "Creation time unavailable"}</span>
                 {record.ledgerId && <span>Ledger ID: {record.ledgerId}</span>}
               </div>
-              <span className="kp-portal-status">{record.classification === "reconciled" ? "matched" : "review"}</span>
+              <span className="kp-portal-status">{
+                record.classification === "reconciled"
+                  && record.ledgerStatus === "matching"
+                  && record.paymentLedgerLinkStatus === "matching"
+                  && ["matching", "not_recorded"].includes(record.fundingRequestLinkStatus)
+                  && record.paymentDocumentIdentityStatus === "matching"
+                  && record.paymentReferenceUniquenessStatus === "unique"
+                  ? "matched" : "review"
+              }</span>
             </article>
           ))}
           {hasMore && <div style={{ display: "flex", justifyContent: "center", paddingTop: 16 }}>
