@@ -4,9 +4,6 @@ import { isValidAdminAuditOutboxEvent } from "./adminAuditOutbox.js";
 
 const PAGE_SIZE = 50;
 const CURSOR_SCOPE = { networkId: "admin_audit_outbox", category: "admin_audit_outbox" };
-const SAFE_FIELD = /^[a-zA-Z][a-zA-Z0-9_]{0,49}$/;
-const SENSITIVE_FIELD = /password|token|secret|otp|email|phone|nin|bvn|identity|account|card|payment|pin|credential|authorization/i;
-
 function safeEvent(document) {
   const data = document?.data && typeof document.data === "object" ? document.data : {};
   if (!isValidAdminAuditOutboxEvent(data, { documentId: document?.id })) return null;
