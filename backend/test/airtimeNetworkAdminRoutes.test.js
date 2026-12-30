@@ -12,8 +12,10 @@ async function withApi(run, {
   simulateRetry = false,
 } = {}) {
   const networks = new Map();
+  const dataPlans = new Map();
   const auditRecords = new Map();
   const transactionAuditIds = [];
+  const referenceQueries = [];
   const legacyEvents = [];
   let networkSequence = 0;
 
@@ -27,13 +29,28 @@ async function withApi(run, {
 
   const db = {
     collection(name) {
-      assert.ok(["airtimeNetworks", "adminAuditOutbox"].includes(name));
+      assert.ok(["airtimeNetworks", "dataPlans", "adminAuditOutbox"].includes(name));
       return {
         doc(id) {
           const nextId = id || (name === "airtimeNetworks"
             ? "network-" + (++networkSequence)
             : "unexpected-audit-id");
           return makeRef(name, nextId);
+        },
+        where(field, operator, value) {
+          assert.equal(name, "dataPlans");
+          assert.equal(field, "networkId");
+          assert.equal(operator, "==");
+          return {
+            collectionName: name,
+            query: { field, operator, value, limit: null },
+            limit(count) {
+              return {
+                collectionName: name,
+                query: { field, operator, value, limit: count },
+              };
+            },
+          };
         },
       };
     },
@@ -42,6 +59,14 @@ async function withApi(run, {
         const staged = [];
         const transaction = {
           async get(ref) {
+            if (ref.collectionName === "dataPlans" && ref.query) {
+              referenceQueries.push({ ...ref.query });
+              const matches = [...dataPlans.entries()]
+                .filter(([, plan]) => plan?.[ref.query.field] === ref.query.value)
+                .slice(0, ref.query.limit ?? undefined)
+                .map(([id, data]) => ({ id, data }));
+              return { empty: matches.length === 0, size: matches.length, docs: matches };
+            }
             const source = ref.collectionName === "airtimeNetworks" ? networks : auditRecords;
             const value = source.get(ref.id);
             return { exists: source.has(ref.id), data: () => value };
@@ -106,7 +131,9 @@ async function withApi(run, {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
   try {
-    await run("http://127.0.0.1:" + address.port, { networks, auditRecords, transactionAuditIds, legacyEvents });
+    await run("http://127.0.0.1:" + address.port, {
+      networks, dataPlans, auditRecords, transactionAuditIds, legacyEvents, referenceQueries,
+    });
   } finally {
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }
@@ -198,6 +225,35 @@ test("transaction callback retries reuse the same audit event identity", async (
     assert.equal(state.transactionAuditIds[0], state.transactionAuditIds[1]);
     assert.equal(state.auditRecords.size, 1);
   }, { simulateRetry: true });
+});
+
+
+test("airtime network deletion is blocked while a data plan references the network", async () => {
+  await withApi(async (base, state) => {
+    state.networks.set("network-1", { ...valid });
+    state.dataPlans.set("plan-1", {
+      name: "1GB",
+      networkId: "network-1",
+      status: "active",
+    });
+
+    const response = await fetch(base + "/api/admin/airtime-networks/network-1", {
+      method: "DELETE",
+    });
+    const body = await response.json();
+
+    assert.equal(response.status, 409);
+    assert.match(body.error, /data plans reference it/i);
+    assert.equal(state.networks.has("network-1"), true);
+    assert.equal(state.dataPlans.has("plan-1"), true);
+    assert.equal(state.auditRecords.size, 0);
+    assert.deepEqual(state.referenceQueries, [{
+      field: "networkId",
+      operator: "==",
+      value: "network-1",
+      limit: 1,
+    }]);
+  });
 });
 
 test("airtime network mutation rejects invalid fields, unknown status and missing records", async () => {
