@@ -76,7 +76,104 @@ function timestampMillis(value) {
   return NaN;
 }
 
-function adminWithdrawalView(id, data, nowMs) {
+function matchesLedgerTransaction(actual, expected) {
+  if (!actual || typeof actual !== "object"
+    || actual.schemaVersion !== expected.schemaVersion
+    || actual.ownerUid !== expected.ownerUid
+    || actual.transactionType !== expected.transactionType
+    || actual.idempotencyKey !== expected.idempotencyKey
+    || actual.currency !== expected.currency
+    || actual.totalMinor !== expected.totalMinor
+    || actual.createdAt !== expected.createdAt
+    || !Array.isArray(actual.entries)
+    || actual.entries.length !== expected.entries.length) return false;
+
+  const entryFields = [
+    "accountKind", "accountId", "ownerUid", "walletType",
+    "systemAccount", "currency", "direction", "amountMinor",
+  ];
+  return expected.entries.every((entry, index) =>
+    entryFields.every((field) => actual.entries[index]?.[field] === entry[field])
+  );
+}
+
+/**
+ * Read-only check that a withdrawal's saved ledger link agrees with the
+ * deterministic wallet journal expected from the request details.
+ * This function never writes to financial records.
+ */
+async function readWithdrawalLedgerIntegrity(db, requestId, request) {
+  const ownerUid = request?.ownerUid;
+  const amountMinor = request?.amountMinor;
+  const feeMinor = request?.feeMinor;
+  const transferAmountMinor = request?.transferAmountMinor;
+  if (!validId(requestId) || !validOwner(ownerUid)
+    || !Number.isSafeInteger(amountMinor) || amountMinor <= 0
+    || !Number.isSafeInteger(feeMinor) || feeMinor < 0
+    || !Number.isSafeInteger(transferAmountMinor) || transferAmountMinor <= 0
+    || !Number.isSafeInteger(feeMinor + transferAmountMinor)
+    || amountMinor !== feeMinor + transferAmountMinor
+    || typeof request.createdAt !== "string" || !Number.isFinite(Date.parse(request.createdAt))) {
+    return "invalid_request_record";
+  }
+
+  const normalizedOwner = ownerUid.trim();
+  const idempotencyKey = "withdrawal:" + requestId;
+  const expectedLedgerId = buildLedgerDocumentId(normalizedOwner, idempotencyKey);
+  const expectedLedger = createLedgerTransaction({
+    ownerUid: normalizedOwner,
+    transactionType: "wallet_withdrawal",
+    idempotencyKey,
+    currency: "NGN",
+    createdAt: request.createdAt,
+    entries: [
+      {
+        accountKind: "wallet",
+        accountId: "spend_NGN",
+        ownerUid: normalizedOwner,
+        walletType: "spend",
+        currency: "NGN",
+        direction: "debit",
+        amountMinor,
+      },
+      {
+        accountKind: "system",
+        systemAccount: "withdrawal_clearing",
+        currency: "NGN",
+        direction: "credit",
+        amountMinor: transferAmountMinor,
+      },
+      ...(feeMinor > 0 ? [{
+        accountKind: "system",
+        systemAccount: "withdrawal_fee_revenue",
+        currency: "NGN",
+        direction: "credit",
+        amountMinor: feeMinor,
+      }] : []),
+    ],
+  });
+  const expectedFingerprint = hash(JSON.stringify(expectedLedger));
+  const ledgerIdMatches = request.ledgerId === expectedLedgerId;
+  const ledgerSnapshot = await db.collection("walletLedger").doc(expectedLedgerId).get();
+
+  if (!ledgerSnapshot.exists) {
+    return request.status === "successful" || request.ledgerId
+      ? "missing_ledger" : "not_applicable";
+  }
+  if (request.status !== "successful") return "ledger_without_successful_status";
+  if (!ledgerIdMatches) return "request_link_mismatch";
+
+  const stored = ledgerSnapshot.data() || {};
+  if (stored.ownerUid !== normalizedOwner
+    || stored.idempotencyKey !== idempotencyKey
+    || stored.fingerprint !== expectedFingerprint
+    || !matchesLedgerTransaction(stored.transaction, expectedLedger)) {
+    return "ledger_mismatch";
+  }
+  return "verified";
+}
+
+function adminWithdrawalView(id, data, nowMs, ledgerIntegrity = "not_applicable") {
   const claimTime = timestampMillis(data.ownerApprovalProcessingAt);
   const recoverableApproval = data.ownerApprovalStatus === "approved"
     && data.status === "reserved" && Number.isFinite(claimTime)
@@ -112,6 +209,7 @@ function adminWithdrawalView(id, data, nowMs) {
     }),
     createdAt: data.createdAt,
     settledAt: data.settledAt || null,
+    ledgerIntegrity,
   });
 }
 
@@ -336,8 +434,11 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
       const snapshot = await query.limit(limit + 1).get();
       const hasMore = snapshot.docs.length > limit;
       const pageDocs = hasMore ? snapshot.docs.slice(0, limit) : snapshot.docs;
-      const withdrawals = pageDocs.map((document) =>
-        adminWithdrawalView(document.id, document.data(), now()));
+      const withdrawals = await Promise.all(pageDocs.map(async (document) => {
+        const data = document.data();
+        const ledgerIntegrity = await readWithdrawalLedgerIntegrity(db, document.id, data);
+        return adminWithdrawalView(document.id, data, now(), ledgerIntegrity);
+      }));
       return Object.freeze({
         withdrawals: Object.freeze(withdrawals),
         nextCursor: hasMore && pageDocs.length ? pageDocs[pageDocs.length - 1].id : null,
