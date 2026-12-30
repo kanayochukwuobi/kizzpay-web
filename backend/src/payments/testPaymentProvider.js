@@ -40,6 +40,7 @@ export function createTestPaymentProvider() {
         amountMinor,
         currency,
         customerUid: customerUid.trim(),
+        transactionId: payments.size + 1,
         status: "pending",
         createdAt: new Date().toISOString(),
       });
@@ -67,8 +68,26 @@ export function createTestPaymentProvider() {
         verified: matches && payment.status === "success",
         status: matches ? payment.status : "mismatch",
         reference: payment.reference,
+        transactionId: payment.transactionId,
         amountMinor: payment.amountMinor,
         currency: payment.currency,
+      });
+    },
+
+    async listRefundsForTransaction({ transactionId, expectedAmountMinor, expectedCurrency }) {
+      if (!Number.isSafeInteger(transactionId) || transactionId <= 0
+        || !Number.isSafeInteger(expectedAmountMinor) || expectedAmountMinor <= 0
+        || !SUPPORTED_CURRENCIES.has(expectedCurrency)) {
+        throw new TypeError("Valid local test refund lookup details are required.");
+      }
+      return Object.freeze({
+        status: "none",
+        refundAmountMinor: 0,
+        processedAmountMinor: 0,
+        refundReference: null,
+        refundCount: 0,
+        domain: "test",
+        currency: expectedCurrency,
       });
     },
 
