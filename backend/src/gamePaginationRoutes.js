@@ -112,7 +112,7 @@ export function createGamePaginationRouter({
       }
     }
     try {
-      const service = await inspectServiceAvailability(readCollectionPage, "Games");
+      const service = await inspectServiceAvailability(readServiceCataloguePage, "Games");
       if (service.inconsistent) return res.status(503).json({ error: "Games availability is temporarily unavailable." });
       if (!service.active) return res.status(404).json({ error: "Games are currently unavailable." });
       // A pack is customer-visible only while its parent game is active.

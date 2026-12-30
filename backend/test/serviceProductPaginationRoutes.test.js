@@ -75,6 +75,53 @@ test("customer service product page is bounded, service-scoped and excludes priv
   });
 });
 
+test("public catalogue projection hides private product configuration and never reads private documents", async () => {
+  let privateConfigReads = 0;
+  await withApi({
+    readCollectionPage: async () => ({
+      documents: [{
+        id: "public-item",
+        data: {
+          service: "gift_cards",
+          name: "Gift Card",
+          description: "Public description",
+          imageUrl: "https://example.com/product.png",
+          category: "Digital",
+          price: 25,
+          currency: "NGN",
+          sortOrder: 1,
+          active: true,
+          metadata: "LEGACY_PRIVATE_NOTE",
+          providerConfig: { secret: "DO_NOT_EXPOSE" },
+          apiKey: "private-api-key",
+          ownerUid: "another-owner",
+          customerEmail: "private@example.test",
+        },
+      }],
+      hasMore: false,
+      nextCursor: null,
+    }),
+    getDb: () => {
+      privateConfigReads += 1;
+      throw new Error("Customer catalogue must never read private product config.");
+    },
+  }, async (base) => {
+    const response = await fetch(base + "/api/service-products/page?service=gift_cards");
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.products.length, 1);
+    assert.deepEqual(Object.keys(body.products[0]).sort(), [
+      "active", "category", "currency", "description", "id", "imageUrl",
+      "name", "price", "service", "sortOrder",
+    ].sort());
+    const serialized = JSON.stringify(body);
+    for (const secret of ["LEGACY_PRIVATE_NOTE", "DO_NOT_EXPOSE", "private-api-key", "another-owner", "private@example.test"]) {
+      assert.equal(serialized.includes(secret), false);
+    }
+    assert.equal(privateConfigReads, 0);
+  });
+});
+
 test("customer service products are hidden when their parent service is not active", async () => {
   let productReads = 0;
   await withApi({
@@ -196,6 +243,41 @@ test("admin service-product response suppresses credential-like private and lega
     assert.deepEqual(body.products.map((item) => item.metadata), ["", ""]);
     assert.equal(JSON.stringify(body).includes("sk_live_"), false);
     assert.equal(JSON.stringify(body).includes("legacy-secret-value"), false);
+  });
+});
+
+test("admin catalogue reads are audited before product and private-config reads", async () => {
+  const order = [];
+  await withApi({
+    recordReadAccess: async (_req, action) => {
+      order.push("audit:" + action);
+    },
+    readCollectionPage: async (collection) => {
+      order.push("catalogue:" + collection);
+      return {
+        documents: [{
+          id: "p1",
+          data: { service: "gift_cards", name: "Gift Card", active: false, price: 10, sortOrder: 1 },
+        }],
+        hasMore: false,
+        nextCursor: null,
+      };
+    },
+    getDb: () => ({
+      collection: () => ({ doc: (id) => ({ id }) }),
+      getAll: async () => {
+        order.push("private-config");
+        return [{ id: "p1", exists: true, data: () => ({ metadata: "safe internal note" }) }];
+      },
+    }),
+  }, async (base) => {
+    const response = await fetch(base + "/api/admin/service-products?service=gift_cards");
+    assert.equal(response.status, 200);
+    assert.deepEqual(order, [
+      "audit:admin_service_products_page",
+      "catalogue:serviceProducts",
+      "private-config",
+    ]);
   });
 });
 

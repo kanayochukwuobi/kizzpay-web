@@ -5,13 +5,22 @@ import { createServer } from "node:http";
 import { createGamePaginationRouter } from "../src/gamePaginationRoutes.js";
 
 const SECRET = "test-only-game-catalogue-cursor-secret-32-bytes";
-async function withApi({ readCollectionPage = async () => ({ documents: [], hasMore: false, nextCursor: null }), readDocument = async (path) => path === "games/g1" ? { id: "g1", data: { active: true } } : null, servicePage = { documents: [{ id: "games-service", data: { name: "Games", status: "active" } }], hasMore: false, nextCursor: null }, cursorSecret = SECRET, pageSize = 2, recordReadAccess = async () => {} } = {}, run) {
+async function withApi({
+  readCollectionPage = async () => ({ documents: [], hasMore: false, nextCursor: null }),
+  readDocument = async (path) => path === "games/g1" ? { id: "g1", data: { active: true } } : null,
+  servicePage = { documents: [{ id: "games-service", data: { name: "Games", status: "active" } }], hasMore: false, nextCursor: null },
+  readServiceCataloguePage,
+  cursorSecret = SECRET,
+  pageSize = 2,
+  recordReadAccess = async () => {},
+} = {}, run) {
   const app = express();
   app.use("/api", createGamePaginationRouter({
     readCollectionPage: async (collection, options) => {
       if (collection === "serviceCatalog") return servicePage;
       return readCollectionPage(collection, options);
     },
+    readServiceCataloguePage: readServiceCataloguePage || (async () => servicePage),
     readDocument, cursorSecret, recordReadAccess, gamePageSize: pageSize, packPageSize: pageSize, adminPageSize: pageSize,
     requireFirebaseAuth: (_req, _res, next) => next(),
     requireAdmin: (_req, _res, next) => next(),
@@ -92,6 +101,60 @@ test("customer game packs are bounded and cursor-bound to selected game", async 
     assert.equal(next.status, 200);
     const wrongGame = await fetch(base + "/api/game-packs/page?gameId=g2&cursor=" + encodeURIComponent(body.nextCursor));
     assert.equal(wrongGame.status, 400);
+  });
+});
+
+test("hides active game packs when the parent game is inactive", async () => {
+  let serviceCatalogueReads = 0;
+  let parentGameReads = 0;
+  let packReads = 0;
+  await withApi({
+    readServiceCataloguePage: async () => {
+      serviceCatalogueReads += 1;
+      return { documents: [{ id: "games-service", data: { name: "Games", status: "active" } }], hasMore: false };
+    },
+    readDocument: async (path) => {
+      parentGameReads += 1;
+      assert.equal(path, "games/g1");
+      return { id: "g1", data: { name: "Paused game", active: false } };
+    },
+    readCollectionPage: async (collection) => {
+      if (collection === "gamePacks") packReads += 1;
+      return { documents: [{ id: "pack1", data: { gameId: "g1", name: "Starter", active: true, price: 100 } }], hasMore: false };
+    },
+  }, async (base) => {
+    const response = await fetch(base + "/api/game-packs/page?gameId=g1");
+    assert.equal(response.status, 404);
+    assert.match((await response.json()).error, /selected game is unavailable/i);
+    assert.equal(serviceCatalogueReads, 1);
+    assert.equal(parentGameReads, 1);
+    assert.equal(packReads, 0);
+  });
+});
+
+test("game-pack availability checks bypass the public catalogue cache", async () => {
+  let cachedServiceReads = 0;
+  let uncachedServiceReads = 0;
+  let packReads = 0;
+  await withApi({
+    readCollectionPage: async (collection) => {
+      if (collection === "serviceCatalog") {
+        cachedServiceReads += 1;
+        throw new Error("stale cached service catalogue must not be consulted");
+      }
+      if (collection === "gamePacks") packReads += 1;
+      return { documents: [], hasMore: false, nextCursor: null };
+    },
+    readServiceCataloguePage: async () => {
+      uncachedServiceReads += 1;
+      return { documents: [{ id: "games-service", data: { name: "Games", status: "active" } }], hasMore: false };
+    },
+  }, async (base) => {
+    const response = await fetch(base + "/api/game-packs/page?gameId=g1");
+    assert.equal(response.status, 200);
+    assert.equal(cachedServiceReads, 0);
+    assert.equal(uncachedServiceReads, 1);
+    assert.equal(packReads, 1);
   });
 });
 
