@@ -229,15 +229,18 @@ test("Paystack Test Mode refund lookup collects every page before classifying re
     fetchImpl: async (url) => {
       requestedPages.push(url);
       const page = Number(new URL(url).searchParams.get("page"));
+      const firstPageRecords = Array.from({ length: 100 }, (_, index) => ({
+        id: 201 + index, transaction: 987654, domain: "test", currency: "NGN",
+        amount: 1000, status: "processed", reference: `refund_part_${201 + index}`,
+      }));
       return page === 1
-        ? jsonResponse([{
-          id: 201, transaction: 987654, domain: "test", currency: "NGN",
-          amount: 100000, status: "processed", reference: "refund_part_201",
-        }], { meta: { total: 2, skipped: 0, perPage: "100", page: 1, pageCount: 2 } })
+        ? jsonResponse(firstPageRecords, {
+          meta: { total: 101, skipped: 0, perPage: "100", page: 1, pageCount: 2 },
+        })
         : jsonResponse([{
-          id: 202, transaction: 987654, domain: "test", currency: "NGN",
-          amount: 150000, status: "processed", reference: "refund_part_202",
-        }], { meta: { total: 2, skipped: 100, perPage: "100", page: 2, pageCount: 2 } });
+          id: 301, transaction: 987654, domain: "test", currency: "NGN",
+          amount: 150000, status: "processed", reference: "refund_part_301",
+        }], { meta: { total: 101, skipped: 100, perPage: "100", page: 2, pageCount: 2 } });
     },
   });
   const result = await provider.listRefundsForTransaction({
@@ -247,7 +250,7 @@ test("Paystack Test Mode refund lookup collects every page before classifying re
   assert.deepEqual(requestedPages.map((url) => new URL(url).searchParams.get("page")), ["1", "2"]);
   assert.equal(result.status, "processed");
   assert.equal(result.refundAmountMinor, 250000);
-  assert.equal(result.refundCount, 2);
+  assert.equal(result.refundCount, 101);
   assert.equal(result.refundReference, "refund_part_201");
 });
 
@@ -256,8 +259,12 @@ test("Paystack Test Mode refund lookup fails closed when pagination is incomplet
     secretKey: "sk_test_example123",
     fetchImpl: async (url) => {
       const page = Number(new URL(url).searchParams.get("page"));
+      const firstPageRecords = Array.from({ length: 100 }, (_, index) => ({
+        id: 1000 + index, transaction: 987654, domain: "test", currency: "NGN",
+        amount: 1, status: "processed",
+      }));
       return page === 1
-        ? jsonResponse([], { meta: { total: 1001, skipped: 0, perPage: 100, page: 1, pageCount: 11 } })
+        ? jsonResponse(firstPageRecords, { meta: { total: 1001, skipped: 0, perPage: 100, page: 1, pageCount: 11 } })
         : jsonResponse([], { meta: { total: 1001, skipped: 100, perPage: 100, page, pageCount: 11 } });
     },
   });
