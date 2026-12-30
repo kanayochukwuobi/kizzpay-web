@@ -19,25 +19,27 @@ function maskOwnerUid(uid) {
 
 function isMatchingFundingLedger(payment, ledger) {
   const transaction = ledger?.transaction;
+  const entries = transaction?.entries;
   if (!transaction || ledger.ownerUid !== payment.ownerUid
     || transaction.ownerUid !== payment.ownerUid
     || transaction.idempotencyKey !== `payment:${payment.reference}`
     || transaction.transactionType !== "wallet_funding"
     || transaction.currency !== "NGN"
-    || !Array.isArray(transaction.entries)) return false;
+    || transaction.totalMinor !== payment.amountMinor
+    || !Array.isArray(entries) || entries.length !== 2) return false;
 
-  const walletCredit = transaction.entries.some((entry) =>
+  const walletCredits = entries.filter((entry) =>
     entry.accountKind === "wallet" && entry.walletType === "spend"
     && entry.currency === "NGN" && entry.direction === "credit"
     && entry.amountMinor === payment.amountMinor
     && entry.ownerUid === payment.ownerUid
   );
-  const clearingDebit = transaction.entries.some((entry) =>
+  const clearingDebits = entries.filter((entry) =>
     entry.accountKind === "system" && entry.systemAccount === "payment_clearing"
     && entry.currency === "NGN" && entry.direction === "debit"
     && entry.amountMinor === payment.amountMinor
   );
-  return walletCredit && clearingDebit;
+  return walletCredits.length === 1 && clearingDebits.length === 1;
 }
 
 function classifyPayment(payment, ledger) {
@@ -45,9 +47,16 @@ function classifyPayment(payment, ledger) {
   const ledgerMatches = hasLedger && isMatchingFundingLedger(payment, ledger);
 
   if (hasLedger && !ledgerMatches) return "ledger_mismatch";
+  if (payment.refundSettlementRequired === true) return "refund_wallet_reconciliation_required";
+  if (payment.refundStatus === "needs_attention") return "refund_needs_attention";
+  if (["pending", "processing"].includes(payment.refundStatus)) return "refund_pending";
+  if (payment.customerCheckoutState === "abandoned" && payment.status !== "credited") {
+    return hasLedger ? "abandoned_checkout_with_ledger" : "abandoned_checkout_unresolved";
+  }
   if (payment.status === "abandoned") {
     return hasLedger ? "abandoned_payment_has_ledger" : "abandoned";
   }
+  if (["refunded", "partially_refunded"].includes(payment.status)) return "refund_status_recorded";
   if (payment.status === "credited") return hasLedger ? "reconciled" : "credited_without_ledger";
   if (payment.status === "pending") return hasLedger ? "ledger_posted_payment_pending" : "pending";
   if (payment.status === "initialization_failed") return hasLedger ? "failed_payment_has_ledger" : "initialization_failed";
@@ -106,6 +115,11 @@ export function createPaymentReconciliationRouter({
           amountMinor: Number.isSafeInteger(data.amountMinor) && data.amountMinor > 0 ? data.amountMinor : null,
           currency: data.currency === "NGN" ? "NGN" : "unknown",
           status: typeof data.status === "string" ? data.status : "unknown",
+          customerCheckoutState: typeof data.customerCheckoutState === "string" ? data.customerCheckoutState : null,
+          refundStatus: typeof data.refundStatus === "string" ? data.refundStatus : null,
+          refundAmountMinor: Number.isSafeInteger(data.refundAmountMinor) && data.refundAmountMinor >= 0
+            ? data.refundAmountMinor : null,
+          refundSettlementRequired: data.refundSettlementRequired === true,
         };
         let ledger = null;
         let ledgerId = null;
@@ -124,6 +138,10 @@ export function createPaymentReconciliationRouter({
           amountMinor: payment.amountMinor,
           currency: payment.currency,
           paymentStatus: payment.status,
+          checkoutState: payment.customerCheckoutState,
+          refundStatus: payment.refundStatus,
+          refundAmountMinor: payment.refundAmountMinor,
+          refundSettlementRequired: payment.refundSettlementRequired,
           ledgerStatus: ledger ? (isMatchingFundingLedger(payment, ledger) ? "matching" : "mismatch") : "not_found",
           ledgerId: ledger ? ledgerId : null,
           classification,
