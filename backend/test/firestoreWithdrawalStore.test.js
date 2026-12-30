@@ -37,22 +37,38 @@ function makeFakeFirestore({ ownerUid = "customer-a", balanceMinor = 100000, res
         },
         where(field, operator, expected) {
           if (operator !== "==") throw new Error("Unsupported fake query operator");
-          return {
+          let sortField = null;
+          let sortDirection = "asc";
+          const query = {
+            orderBy(nextField, direction = "asc") {
+              sortField = nextField;
+              sortDirection = direction;
+              return query;
+            },
             limit(count) {
               return {
                 async get() {
-                  const docs = [...documents.entries()]
-                    .filter(([path, value]) => path.startsWith(name + "/") && value?.[field] === expected)
-                    .slice(0, count)
-                    .map(([path, value]) => ({
-                      id: path.split("/").at(-1),
-                      data: () => structuredClone(value),
-                    }));
+                  let entries = [...documents.entries()]
+                    .filter(([path, value]) => path.startsWith(name + "/") && value?.[field] === expected);
+                  if (sortField) {
+                    entries.sort((left, right) => {
+                      const a = left[1]?.[sortField] ?? "";
+                      const b = right[1]?.[sortField] ?? "";
+                      const comparison = String(a).localeCompare(String(b))
+                        || left[0].localeCompare(right[0]);
+                      return sortDirection === "desc" ? -comparison : comparison;
+                    });
+                  }
+                  const docs = entries.slice(0, count).map(([path, value]) => ({
+                    id: path.split("/").at(-1),
+                    data: () => structuredClone(value),
+                  }));
                   return { docs, empty: docs.length === 0 };
                 },
               };
             },
           };
+          return query;
         },
         orderBy(field, direction = "asc") {
           let cursorPath = null;
@@ -562,4 +578,49 @@ test("a stale owner approval claim can recover without losing its request refere
   });
   assert.equal(recovered.ownerApprovalRecovered, true);
   assert.equal(recovered.reference, reserved.request.reference);
+});
+
+test("customer beneficiary and withdrawal lists select the newest records before limiting", async () => {
+  const { store, documents, beneficiary } = await setup();
+  const beneficiaryBase = documents.get("withdrawalBeneficiaries/" + beneficiary.id);
+  const beneficiaryFixtures = [
+    ["1".repeat(64), "2026-12-24T10:00:00.000Z"],
+    ["2".repeat(64), "2026-12-25T10:00:00.000Z"],
+    ["3".repeat(64), "2026-12-26T10:00:00.000Z"],
+  ];
+  for (const [id, createdAt] of beneficiaryFixtures) {
+    documents.set("withdrawalBeneficiaries/" + id, {
+      ...beneficiaryBase,
+      createdAt,
+    });
+  }
+  documents.set("withdrawalBeneficiaries/" + "4".repeat(64), {
+    ...beneficiaryBase,
+    ownerUid: "customer-b",
+    createdAt: "2026-12-30T10:00:00.000Z",
+  });
+
+  const reserved = await store.reserve(reservation({ beneficiaryId: beneficiary.id }));
+  const requestBase = documents.get("withdrawalRequests/" + reserved.request.id);
+  const requestFixtures = [
+    ["5".repeat(64), "2026-12-24T10:00:00.000Z"],
+    ["6".repeat(64), "2026-12-25T10:00:00.000Z"],
+    ["7".repeat(64), "2026-12-26T10:00:00.000Z"],
+  ];
+  for (const [id, createdAt] of requestFixtures) {
+    documents.set("withdrawalRequests/" + id, {
+      ...requestBase,
+      createdAt,
+    });
+  }
+  documents.set("withdrawalRequests/" + "8".repeat(64), {
+    ...requestBase,
+    ownerUid: "customer-b",
+    createdAt: "2026-12-30T10:00:00.000Z",
+  });
+
+  const beneficiaries = await store.listBeneficiaries("customer-a", 2);
+  const requests = await store.listRequests("customer-a", 2);
+  assert.deepEqual(beneficiaries.map((item) => item.id), ["3".repeat(64), "2".repeat(64)]);
+  assert.deepEqual(requests.map((item) => item.id), ["7".repeat(64), "6".repeat(64)]);
 });
