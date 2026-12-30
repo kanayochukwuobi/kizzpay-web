@@ -33,4 +33,4 @@ test("middleware blocks the protected read when the audit writer fails",async()=
  assert.equal(status,503);assert.equal(nextCalled,false);
  assert.match(body.error,/access audit could not be recorded/);
 });
-test("registry fixes nine action/resource mappings",()=>assert.equal(Object.keys(ADMIN_READ_ACCESS_ACTIONS).length,9));
+test("registry fixes eleven action/resource mappings",()=>assert.equal(Object.keys(ADMIN_READ_ACCESS_ACTIONS).length,11));

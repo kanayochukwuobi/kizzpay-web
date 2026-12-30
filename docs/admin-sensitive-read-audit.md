@@ -1,6 +1,6 @@
 # Administrator sensitive-read audit
 
-Successful authenticated reads of payment reconciliation (payments, funding requests and webhook events), admin audit outbox, security events, withdrawal reversal cases, Paystack transfer attempts, the administrator withdrawal register and Paystack transfer approvals are recorded before their data readers execute. Refund history has a separate payment-specific audit.
+Successful authenticated reads of payment reconciliation (payments, funding requests and webhook events), admin audit outbox, security events, withdrawal reversal cases, Paystack transfer attempts, the administrator withdrawal register and Paystack transfer approvals are recorded before their data readers execute. Refund history has a separate payment-specific audit. The internal platform-feature settings read (including withdrawal risk thresholds) and the super-admin service-product read (including private provider metadata) are also covered.
 
 Each event contains a random ID, allow-listed action, fixed resource type and API path, trusted Firebase UID, UTC timestamp and 90-day expiry. Query parameters, cursors, references, request bodies, bank details, provider payloads, IP addresses and browser user-agent strings are excluded.
 
