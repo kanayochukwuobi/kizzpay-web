@@ -179,7 +179,7 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
       if (!validOwner(ownerUid) || !Number.isInteger(limit) || limit < 1 || limit > 100) {
         throw new TypeError("A valid beneficiary owner and page size are required.");
       }
-      const snapshot = await beneficiaryCollection.where("ownerUid", "==", ownerUid.trim()).limit(limit).get();
+      const snapshot = await beneficiaryCollection.where("ownerUid", "==", ownerUid.trim()).orderBy("createdAt", "desc").limit(limit).get();
       return Object.freeze(snapshot.docs
         .map((doc) => beneficiaryView(doc.id, doc.data()))
         .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))));
@@ -314,7 +314,7 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
       if (!validOwner(ownerUid) || !Number.isInteger(limit) || limit < 1 || limit > 100) {
         throw new TypeError("A valid withdrawal owner and page size are required.");
       }
-      const snapshot = await requestCollection.where("ownerUid", "==", ownerUid.trim()).limit(limit).get();
+      const snapshot = await requestCollection.where("ownerUid", "==", ownerUid.trim()).orderBy("createdAt", "desc").limit(limit).get();
       return Object.freeze(snapshot.docs
         .map((doc) => withdrawalView(doc.id, doc.data()))
         .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))));
