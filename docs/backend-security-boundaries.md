@@ -282,3 +282,14 @@ This review did not retrieve, print, rotate or test any credential. It did not s
 The first implementation slice should be one transaction-backed family (data plans), with the event created inside the same transaction and tests using a synthetic Firestore transaction adapter. That slice must prove that a failed transaction leaves neither the catalogue change nor the outbox row, and that a transaction retry cannot create duplicate audit events. It must also include the generated resource ID for creates. This would improve that family only; it would not close the remaining route families listed above.
 
 No route, Firestore record, payment or withdrawal state was changed. No tests were executed.
+
+
+### First transactional admin-audit outbox slice: data plans
+
+The data-plan mutation transaction now creates an adminAuditOutbox document in the same Firestore transaction as the plan and category-counter writes. Create, update, status-change and delete operations use an explicit resource type and the actual plan document ID, including generated IDs for creates. The event records the authenticated actor UID, operation, outcome, safe changed-field names and timestamps; submitted values, raw IP, email, credentials and PIN values are not stored.
+
+The outbox event ID is generated once before entering the Firestore transaction callback, so Firestore callback retries reuse the same document identity. If the transaction cannot create the outbox row, the plan and category writes do not commit. The legacy post-response recorder skips successful data-plan mutations after the transaction reports success, avoiding a second success event for the same operation. Rejected/failed requests remain visible to the existing recorder.
+
+Browser access to adminAuditOutbox is explicitly denied in Firestore rules. This is a durable record collection, not yet a complete audit delivery/read interface. The existing security-event viewer does not automatically expose these outbox rows, and no background delivery worker or retention TTL policy has been added for this new collection. Those are separate follow-up tasks.
+
+Synthetic unit cases have been authored for generated resource-ID capture, safe field-name-only recording and transaction rollback when the outbox write fails. They have not been executed. The implementation currently covers the data-plan mutation family only; service products, platform settings, promotions, service catalogue, airtime networks, games and withdrawal approvals still require their own mutation-boundary audit integration. No production Firestore data or deployed rules were accessed or changed.
