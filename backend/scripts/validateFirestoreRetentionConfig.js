@@ -66,4 +66,26 @@ if (refundHistoryIndexes.length !== 1) {
   throw new Error("Exactly one bounded paymentId/providerUpdatedAt index is required for the read-only refund history page.");
 }
 
-process.stdout.write("Firestore retention, reversal review and refund history index configuration is valid.\\n");
+const refundAccessExpiryPolicies = overrides.filter((item) =>
+  item?.collectionGroup === "refundHistoryAccessEvents" && item?.fieldPath === "expiresAt"
+);
+if (refundAccessExpiryPolicies.length !== 1
+  || refundAccessExpiryPolicies[0].ttl !== true
+  || !Array.isArray(refundAccessExpiryPolicies[0].indexes)
+  || refundAccessExpiryPolicies[0].indexes.length !== 0) {
+  throw new Error("Exactly one 90-day refundHistoryAccessEvents.expiresAt TTL field override is required with single-field indexes disabled.");
+}
+
+const refundAccessIndexes = config.indexes.filter((item) =>
+  item?.collectionGroup === "refundHistoryAccessEvents"
+  && item?.queryScope === "COLLECTION"
+  && JSON.stringify(item.fields) === JSON.stringify([
+    { fieldPath: "occurredAt", order: "DESCENDING" },
+    { fieldPath: "__name__", order: "DESCENDING" },
+  ])
+);
+if (refundAccessIndexes.length !== 1) {
+  throw new Error("Exactly one occurredAt/document-ID index is required for the refund-history access audit.");
+}
+
+process.stdout.write("Firestore retention, reversal review, refund history and refund access audit configuration is valid.\\n");

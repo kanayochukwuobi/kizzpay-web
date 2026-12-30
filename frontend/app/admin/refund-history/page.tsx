@@ -178,9 +178,12 @@ export default function AdminRefundHistoryPage() {
             <h1>Refund history</h1>
             <p>Inspect each recorded Test Mode refund by its KizzPay payment reference. This page cannot issue refunds, change payment states or alter wallet records.</p>
           </div>
-          {payment && <button type="button" className="kp-portal-secondary" onClick={() => void search(searchedReference)} disabled={busy}>
-            <RefreshCw size={16} /> {busy ? "Refreshing..." : "Refresh"}
-          </button>}
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <Link href="/admin/refund-history-access" className="kp-portal-secondary">Access audit</Link>
+            {payment && <button type="button" className="kp-portal-secondary" onClick={() => void search(searchedReference)} disabled={busy}>
+              <RefreshCw size={16} /> {busy ? "Refreshing..." : "Refresh"}
+            </button>}
+          </div>
         </div>
 
         <section className="kp-portal-panel">

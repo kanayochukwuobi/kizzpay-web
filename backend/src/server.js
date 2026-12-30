@@ -52,6 +52,8 @@ import { createPaystackTransferApprovalRouter } from "./payments/paystackTransfe
 import { createAdminWithdrawalRouter } from "./payments/adminWithdrawalRoutes.js";
 import { createWithdrawalReversalCaseRouter } from "./withdrawalReversalCaseRoutes.js";
 import { createRefundHistoryRouter } from "./refundHistoryRoutes.js";
+import { createRefundHistoryAccessRecorder } from "./refundHistoryAccessAudit.js";
+import { createRefundHistoryAccessAuditRouter } from "./refundHistoryAccessRoutes.js";
 import { createPaystackTransferAttemptRouter } from "./paystackTransferAttemptRoutes.js";
 import { createTransactionPinService } from "./security/transactionPinService.js";
 import { createTransactionPinRouter } from "./security/transactionPinRoutes.js";
@@ -380,12 +382,33 @@ app.use("/api", createWithdrawalReversalCaseRouter({
   cursorSecret: process.env.SECURITY_LOG_CURSOR_SECRET,
 }));
 
+const refundHistoryAccessRecorder = createRefundHistoryAccessRecorder({
+  writeEvent: async (event) => {
+    const db = getFirestore(getFirebaseAdminApp());
+    const eventRef = db.collection("refundHistoryAccessEvents").doc(event.eventId);
+    try {
+      await eventRef.create(event);
+    } catch (error) {
+      if (error?.code === 6 || error?.code === "6" || error?.code === "already-exists") return;
+      throw error;
+    }
+  },
+});
+
 app.use("/api", createRefundHistoryRouter({
   readCollectionPage: readCatalogueCollectionPageUncached,
   readDocument: async (collectionName, documentId) => {
     const db = getFirestore(getFirebaseAdminApp());
     return readFirestoreDocument(db, collectionName + "/" + documentId);
   },
+  requireFirebaseAuth,
+  requireSuperAdmin,
+  recordAccessAttempt: refundHistoryAccessRecorder,
+  cursorSecret: process.env.SECURITY_LOG_CURSOR_SECRET,
+}));
+
+app.use("/api", createRefundHistoryAccessAuditRouter({
+  readCollectionPage: readCatalogueCollectionPageUncached,
   requireFirebaseAuth,
   requireSuperAdmin,
   cursorSecret: process.env.SECURITY_LOG_CURSOR_SECRET,

@@ -112,10 +112,11 @@ function safeRefund(document, paymentId, allowedProviderIds) {
 
 export function createRefundHistoryRouter({
   readDocument, readCollectionPage, requireFirebaseAuth, requireSuperAdmin,
-  cursorSecret, pageSize = PAGE_SIZE,
+  recordAccessAttempt, cursorSecret, pageSize = PAGE_SIZE,
 }) {
   if (typeof readDocument !== "function" || typeof readCollectionPage !== "function"
-    || typeof requireFirebaseAuth !== "function" || typeof requireSuperAdmin !== "function") {
+    || typeof requireFirebaseAuth !== "function" || typeof requireSuperAdmin !== "function"
+    || typeof recordAccessAttempt !== "function") {
     throw new TypeError("Refund history requires document/page readers and super-administrator authorization.");
   }
   if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) {
@@ -125,7 +126,7 @@ export function createRefundHistoryRouter({
     ? createDataPlanCursorCodec({ secret: cursorSecret }) : null;
   const router = express.Router();
 
-  router.get("/admin/refund-history/page", requireFirebaseAuth, requireSuperAdmin, async (req, res) => {
+  router.get("/admin/refund-history/page", recordAccessAttempt, requireFirebaseAuth, requireSuperAdmin, async (req, res) => {
     if (!codec) return res.status(503).set("Cache-Control", "no-store").json({
       error: "Refund history pagination is not configured.",
     });

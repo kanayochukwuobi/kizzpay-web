@@ -187,6 +187,11 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Refund-history access audit records are backend-only and append-only.
+    match /refundHistoryAccessEvents/{eventId} {
+      allow read, write: if false;
+    }
+
     match /walletFundingRequests/{requestId} {
       allow read, write: if false;
     }
