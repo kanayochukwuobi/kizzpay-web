@@ -66,13 +66,18 @@ test("records successful admin mutations with actor, resource and safe changed-f
   });
 });
 
-test("does not record failed mutations or unauthenticated mutations", async () => {
+test("records rejected authenticated mutations without recording unauthenticated mutations", async () => {
   const events = [];
   await withApi({ writeEvent: async (event) => events.push(event) }, async (base) => {
     await fetch(base + "/api/admin/fail", { method: "POST" });
     await fetch(base + "/api/admin/unauthenticated", { method: "POST" });
     await new Promise((resolve) => setTimeout(resolve, 0));
-    assert.equal(events.length, 0);
+    assert.equal(events.length, 1);
+    assert.equal(events[0].action, "admin_resource_mutation_failed");
+    assert.equal(events[0].attemptedAction, "admin_resource_created");
+    assert.equal(events[0].outcome, "rejected");
+    assert.equal(events[0].statusCode, 400);
+    assert.equal(events[0].actorUid, "trusted-admin-uid");
   });
 });
 
