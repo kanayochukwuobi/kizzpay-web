@@ -4,6 +4,7 @@ import {
   buildWalletBalanceDocumentId,
   buildWalletBalanceMigrationDocumentId,
 } from "./walletBalanceIds.js";
+import { containsLegacyWalletField } from "./legacyWalletFieldDetector.js";
 
 const REQUIRED_COLLECTIONS = Object.freeze([
   "users",
@@ -31,12 +32,6 @@ const KNOWN_PAYMENT_STATUSES = new Set([
   "pending", "processing", "failed", "abandoned", "cancelled",
   "initialization_failed", "credited", "refunded", "partially_refunded",
 ]);
-const LEGACY_WALLET_FIELD_NAMES = new Set([
-  "wallet", "wallets", "walletbalance", "walletbalances",
-  "balance", "balances", "balanceminor", "accountbalance", "availablebalance",
-  "spendbalance", "savingsbalance", "spendbalanceminor", "savingsbalanceminor",
-]);
-
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const ledgerDocumentId = (ownerUid, idempotencyKey) => hash(ownerUid.trim() + "\0" + idempotencyKey.trim());
 const validOwner = (value) => typeof value === "string" && value.trim().length > 0 && value.length <= 128;
@@ -94,18 +89,6 @@ function rowsFor(collections, name) {
   const snapshot = collections?.[name];
   if (!snapshot || snapshot.complete !== true || !Array.isArray(snapshot.documents)) return null;
   return snapshot.documents;
-}
-
-function containsLegacyWalletField(value, depth = 0) {
-  if (depth > 6 || value === null || typeof value !== "object") return false;
-  if (Array.isArray(value)) {
-    return value.some((item) => containsLegacyWalletField(item, depth + 1));
-  }
-  return Object.entries(value).some(([key, nested]) => {
-    const normalizedKey = key.toLowerCase().replace(/[^a-z0-9]/g, "");
-    return LEGACY_WALLET_FIELD_NAMES.has(normalizedKey)
-      || containsLegacyWalletField(nested, depth + 1);
-  });
 }
 
 function readRecord(row) {
