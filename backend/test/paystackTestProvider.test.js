@@ -366,6 +366,33 @@ test("Paystack verification accepts customer-paid fees while matching the origin
   assert.equal(result.amountMatchMode, "customer_paid_fee");
 });
 
+test("Paystack verification accepts a customer-paid fee when Test Mode omits the fees field", async () => {
+  const provider = createPaystackTestProvider({
+    secretKey: "sk_test_example123",
+    fetchImpl: async () => jsonResponse({
+      reference: payment.reference,
+      domain: "test",
+      amount: payment.amountMinor + 153,
+      requested_amount: payment.amountMinor,
+      currency: "NGN",
+      status: "success",
+      metadata: { customer_uid: payment.customerUid, kizzpay_reference: payment.reference },
+    }),
+  });
+  const result = await provider.verify({
+    reference: payment.reference,
+    expectedAmountMinor: payment.amountMinor,
+    expectedCurrency: "NGN",
+    expectedCustomerUid: payment.customerUid,
+  });
+  assert.equal(result.verified, true);
+  assert.equal(result.amountMatches, true);
+  assert.equal(result.amountMatchMode, "customer_paid_fee");
+  assert.equal(result.amountMinor, payment.amountMinor + 153);
+  assert.equal(result.requestedAmountMinor, payment.amountMinor);
+  assert.equal(result.feeMinor, 153);
+});
+
 test("Paystack verification accepts the exact requested amount when KizzPay absorbs fees", async () => {
   const provider = createPaystackTestProvider({
     secretKey: "sk_test_example123",

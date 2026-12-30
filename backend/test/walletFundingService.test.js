@@ -682,7 +682,8 @@ test("checkout expiry marks the customer session abandoned without falsifying Pa
     reference: initialized.reference,
   });
   const stored = payments.get(initialized.reference);
-  assert.equal(abandoned.status, "pending");
+  assert.equal(abandoned.status, "abandoned");
+  assert.equal(abandoned.paymentStatus, "pending");
   assert.equal(abandoned.checkoutAbandoned, true);
   assert.equal(stored.status, "pending");
   assert.equal(stored.customerCheckoutState, "abandoned");
@@ -694,6 +695,23 @@ test("checkout expiry marks the customer session abandoned without falsifying Pa
   assert.equal(recovered.status, "credited");
   assert.equal(recovered.credited, true);
   assert.equal(payments.get(initialized.reference).status, "credited");
+  assert.equal(getLedgerPostCount(), 1);
+});
+
+test("leaving checkout still credits a payment Paystack has already confirmed", async () => {
+  const { service, provider, payments, getLedgerPostCount } = makeHarness();
+  const initialized = await service.initialize({ ownerUid: "customer-a", amount: "1000" });
+  await provider.completeForTest(initialized.reference);
+
+  const result = await service.abandonCheckout({
+    ownerUid: "customer-a",
+    reference: initialized.reference,
+  });
+  const stored = payments.get(initialized.reference);
+  assert.equal(result.status, "credited");
+  assert.equal(result.credited, true);
+  assert.equal(stored.status, "credited");
+  assert.equal(stored.customerCheckoutState, undefined);
   assert.equal(getLedgerPostCount(), 1);
 });
 
@@ -712,7 +730,8 @@ test("checking an expired customer checkout preserves its reusable-form marker w
   const initialized = await service.initialize({ ownerUid: "customer-a", amount: "1000" });
   await service.abandonCheckout({ ownerUid: "customer-a", reference: initialized.reference });
   const checked = await service.verify({ ownerUid: "customer-a", reference: initialized.reference });
-  assert.equal(checked.status, "pending");
+  assert.equal(checked.status, "abandoned");
+  assert.equal(checked.paymentStatus, "pending");
   assert.equal(checked.checkoutAbandoned, true);
   assert.equal(payments.get(initialized.reference).customerCheckoutState, "abandoned");
 });

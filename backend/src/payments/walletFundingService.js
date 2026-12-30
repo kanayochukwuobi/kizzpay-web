@@ -86,6 +86,11 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
       return Object.freeze({ reference, status: "refund_pending", credited: false,
         amountMinor: current.amountMinor, currency: current.currency, ...diagnostics });
     }
+    if (current.customerCheckoutState === "abandoned" && current.status === "pending") {
+      return Object.freeze({ reference, status: "abandoned", credited: false,
+        alreadyResolved: true, paymentStatus: "pending",
+        amountMinor: current.amountMinor, currency: current.currency, ...diagnostics });
+    }
     if (["failed", "abandoned", "cancelled", "initialization_failed"].includes(current.status)) {
       return Object.freeze({ reference, status: current.status, credited: false, alreadyResolved: true, ...diagnostics });
     }
@@ -104,12 +109,29 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
       if (!payment || payment.ownerUid !== ownerUid.trim()) {
         throw safePaymentError("Payment was not found.", "PAYMENT_NOT_FOUND");
       }
-      if (payment.status === "credited"
-        || ["refunded", "partially_refunded"].includes(payment.status)) {
-        return currentPaymentResult(reference, payment.ownerUid);
+
+      // Leaving the hosted page is not proof that payment failed. Ask Paystack
+      // first so a transaction that already succeeded is credited normally.
+      // If verification is unavailable or still pending, close only the customer
+      // checkout session and retain the original payment for later reconciliation.
+      let verified = null;
+      try {
+        verified = await this.verify({ ownerUid: payment.ownerUid, reference });
+      } catch {
+        // Provider/network failure must not strand the customer on the funding form.
       }
-      await paymentStore.markCheckoutAbandoned(reference, payment.ownerUid);
-      return currentPaymentResult(reference, payment.ownerUid);
+      if (verified && verified.status !== "pending") return verified;
+
+      const latest = await paymentStore.get(reference);
+      if (!latest || latest.ownerUid !== ownerUid.trim()) {
+        throw safePaymentError("Payment was not found.", "PAYMENT_NOT_FOUND");
+      }
+      if (latest.status === "credited"
+        || ["refunded", "partially_refunded"].includes(latest.status)) {
+        return currentPaymentResult(reference, latest.ownerUid);
+      }
+      await paymentStore.markCheckoutAbandoned(reference, latest.ownerUid);
+      return currentPaymentResult(reference, latest.ownerUid);
     },
 
     async initialize({ ownerUid, amount, customerEmail, idempotencyKey = randomUUID() }) {

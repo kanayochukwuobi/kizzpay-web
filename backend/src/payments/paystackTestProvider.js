@@ -514,13 +514,20 @@ export function createPaystackTestProvider({ secretKey, callbackUrl, fetchImpl =
       const { metadata, malformed: metadataMalformed } = parseTransactionMetadata(data.metadata);
       const amountMinor = safeMinorUnits(data.amount);
       const requestedAmountMinor = safeMinorUnits(data.requested_amount);
-      const feeMinor = safeMinorUnits(data.fees);
+      const reportedFeeMinor = safeMinorUnits(data.fees);
+      const feeWasReported = data.fees !== undefined && data.fees !== null;
       const requestedAmountMatches = requestedAmountMinor === null || requestedAmountMinor === expectedAmountMinor;
       const exactAmountMatch = amountMinor === expectedAmountMinor && requestedAmountMatches;
+      // Paystack's requested_amount is the merchant's original charge. With
+      // customer-paid fees, amount is gross. Some Test Mode responses omit fees;
+      // the exact requested_amount still proves the base amount in that case.
+      // If Paystack supplies fees, retain the stricter gross-minus-fee check.
       const customerPaidFeeMatch = amountMinor !== null && amountMinor > expectedAmountMinor
-        && requestedAmountMinor === expectedAmountMinor && feeMinor !== null
-        && amountMinor - feeMinor === expectedAmountMinor;
+        && requestedAmountMinor === expectedAmountMinor
+        && (!feeWasReported || (reportedFeeMinor !== null
+          && amountMinor - reportedFeeMinor === expectedAmountMinor));
       const amountMatches = exactAmountMatch || customerPaidFeeMatch;
+      const feeMinor = reportedFeeMinor ?? (customerPaidFeeMatch ? amountMinor - expectedAmountMinor : null);
       const amountMatchMode = exactAmountMatch ? "exact_amount"
         : customerPaidFeeMatch ? "customer_paid_fee" : "mismatch";
       let reason = null;

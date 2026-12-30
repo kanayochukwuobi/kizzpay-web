@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, CheckCircle2, Clock3, LockKeyhole, ShieldCheck, Wallet, Zap } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import { useKizzPayTheme } from "@/lib/useKizzPayTheme";
-import { getFundingAttemptDisposition, getFundingVerificationFailure, getFundingCheckoutDeadline, hasFundingCheckoutExpired, getFundingSuccessMessage, getFundingRefundPendingMessage } from "@/lib/fundingAttemptState.mjs";
+import { getFundingAttemptDisposition, getFundingVerificationFailure, getFundingCheckoutDeadline, getFundingSuccessMessage, getFundingRefundPendingMessage } from "@/lib/fundingAttemptState.mjs";
 import { isAllowedPaystackCheckoutUrl } from "@/lib/paystackCheckoutUrl.mjs";
 
 function fundingIdempotencyStorageKey(uid: string) {
@@ -71,7 +71,7 @@ const { user, loading } = useAuth();
   const [reference, setReference] = useState("");
   const [busy, setBusy] = useState(false);
   const [checkoutClosed, setCheckoutClosed] = useState(false);
-  const [showLeaveDialog, setShowLeaveDialog] = useState(false);
+  const [checkoutReturnReference, setCheckoutReturnReference] = useState("");
   const [status, setStatus] = useState<"info" | "success" | "warning" | "error">("info");
   const [message, setMessage] = useState("");
   const [paymentHeading, setPaymentHeading] = useState("Payment awaiting confirmation");
@@ -96,6 +96,7 @@ const { user, loading } = useAuth();
   const initializeLock = useRef(false);
   const fundingIdempotencyFallback = useRef<{ uid: string; amount: string; key: string } | null>(null);
   const verifyController = useRef<AbortController | null>(null);
+  const checkoutReturnInFlightRef = useRef<string | null>(null);
   const [promotion, setPromotion] = useState<{ label: string; title: string; description: string; action: string; linkUrl: string } | null>(null);
   const [recentFundingAttempts, setRecentFundingAttempts] = useState<FundingAttemptSummary[]>([]);
 
@@ -161,50 +162,43 @@ const { user, loading } = useAuth();
       const savedAmount = sessionStorage.getItem("kizzpay_pending_funding_amount");
       const savedCheckoutDeadline = sessionStorage.getItem("kizzpay_funding_checkout_deadline");
       const savedHostedCheckoutReference = sessionStorage.getItem("kizzpay_funding_hosted_checkout_reference");
+      const savedDepartedReference = sessionStorage.getItem("kizzpay_funding_checkout_departed_reference");
       const requestedAmount = params.get("amount");
       const amountToRestore = requestedAmount && /^\d+(?:\.\d{1,2})?$/.test(requestedAmount)
         ? requestedAmount : savedAmount;
       if (amountToRestore && /^\d+(?:\.\d{1,2})?$/.test(amountToRestore)) setAmount(amountToRestore);
-      const candidate = callbackReference && /^kizzpay_[a-f0-9]{32}$/.test(callbackReference)
-        ? callbackReference : saved;
-      const savedClosedReference = sessionStorage.getItem("kizzpay_funding_checkout_closed_reference");
-      const checkoutWasLeft = !!candidate && savedClosedReference === candidate;
-      const returnedFromHostedCheckout = !!candidate && savedHostedCheckoutReference === candidate;
-      const returnedWithoutProviderCallback = !callbackReference && !callbackCancelled
-        && !!candidate && (returnedFromHostedCheckout || !!savedCheckoutDeadline);
-      const returnedFromCheckout = callbackCancelled || checkoutWasLeft || !!callbackReference
-        || returnedFromHostedCheckout || !!savedCheckoutDeadline;
 
+      const validCallbackReference = callbackReference && /^kizzpay_[a-f0-9]{32}$/.test(callbackReference)
+        ? callbackReference : null;
+      const candidate = validCallbackReference || saved;
+      const returnedWithoutCallback = !!candidate && !validCallbackReference
+        && (savedHostedCheckoutReference === candidate
+          || savedDepartedReference === candidate
+          || !!savedCheckoutDeadline);
       if (candidate && /^kizzpay_[a-f0-9]{32}$/.test(candidate)) {
-        // Leaving the hosted page is not proof of a failed or abandoned payment.
-        // Keep the same reference active until server-side verification reaches a terminal state.
         setReference(candidate);
         setCheckoutClosed(false);
         sessionStorage.setItem("kizzpay_pending_funding_reference", candidate);
-        if (returnedFromCheckout) {
+
+        if (callbackCancelled || returnedWithoutCallback) {
+          setCheckoutReturnReference(candidate);
+          setStatus("info");
+          setMessage("You left Paystack checkout. KizzPay is checking the existing transaction and closing that checkout session.");
+        } else if (validCallbackReference) {
+          // A normal Paystack callback is verified, not treated as a browser exit.
           sessionStorage.removeItem("kizzpay_funding_hosted_checkout_reference");
+          sessionStorage.removeItem("kizzpay_funding_checkout_departed_reference");
           sessionStorage.removeItem("kizzpay_funding_checkout_deadline");
           sessionStorage.removeItem("kizzpay_funding_checkout_closed_reference");
-          if (callbackReference || callbackCancelled) {
-            window.history.replaceState({}, "", window.location.pathname);
-          }
+          window.history.replaceState({}, "", window.location.pathname);
           setStatus("warning");
-          if (returnedWithoutProviderCallback) {
-            const checkoutWindowElapsed = hasFundingCheckoutExpired(
-              savedCheckoutDeadline ? Number(savedCheckoutDeadline) : null,
-            );
-            setMessage(checkoutWindowElapsed
-              ? "The five-minute checkout window has elapsed, but that does not prove the payment failed. KizzPay is checking the existing transaction. Do not start another funding attempt until its status is confirmed."
-              : "You returned from Paystack before a payment callback arrived. KizzPay is checking the existing transaction. Do not start another funding attempt until its status is confirmed.");
-          } else {
-            setMessage("Your payment is being confirmed. Your wallet will only be credited after successful verification.");
-          }
+          setMessage("Your payment is being confirmed. Your wallet will only be credited after successful verification.");
         } else {
           setMessage("Payment awaiting confirmation.");
         }
       }
     } catch {}
-  }, [user]);
+  }, [user]);  }, [user]);
 
   const releaseAbandonedFundingAttempt = useCallback((targetReference: string, forceCurrent = false) => {
     const isCurrentReference = forceCurrent || reference === targetReference;
@@ -219,6 +213,7 @@ const { user, loading } = useAuth();
         }
         sessionStorage.removeItem("kizzpay_funding_checkout_deadline");
         sessionStorage.removeItem("kizzpay_funding_hosted_checkout_reference");
+        sessionStorage.removeItem("kizzpay_funding_checkout_departed_reference");
       } catch {}
       if (user) clearFundingIdempotencyKey(user.uid, fundingIdempotencyFallback);
       setReference("");
@@ -308,6 +303,9 @@ const { user, loading } = useAuth();
           sessionStorage.removeItem("kizzpay_pending_funding_reference");
           sessionStorage.removeItem("kizzpay_pending_funding_amount");
           sessionStorage.removeItem("kizzpay_funding_checkout_closed_reference");
+          sessionStorage.removeItem("kizzpay_funding_hosted_checkout_reference");
+          sessionStorage.removeItem("kizzpay_funding_checkout_departed_reference");
+          sessionStorage.removeItem("kizzpay_funding_checkout_deadline");
         } catch {}
         clearFundingIdempotencyKey(user.uid, fundingIdempotencyFallback);
         setVerificationDetails(null);
@@ -441,8 +439,127 @@ const { user, loading } = useAuth();
     }
   }, [user, reference, releaseAbandonedFundingAttempt, refreshRecentFundingAttempts]);
 
+  const abandonCheckoutAttempt = useCallback(async (
+    targetReference: string,
+    navigateAway = false,
+  ) => {
+    if (!user || !/^kizzpay_[a-f0-9]{32}$/.test(targetReference)) return;
+    if (checkoutReturnInFlightRef.current === targetReference) return;
+    checkoutReturnInFlightRef.current = targetReference;
+    if (!navigateAway) {
+      setBusy(true);
+      setStatus("info");
+      setMessage("Checking the checkout you left...");
+    }
+    try {
+      const token = await user.getIdToken();
+      const api = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+      const response = await fetch(api + "/api/wallet-funding/abandon", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+        body: JSON.stringify({ reference: targetReference }),
+        cache: "no-store",
+        keepalive: navigateAway,
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Checkout closure could not be recorded.");
+
+      if (result.status === "abandoned" || result.checkoutAbandoned === true) {
+        if (navigateAway) {
+          try {
+            sessionStorage.removeItem("kizzpay_pending_funding_reference");
+            sessionStorage.removeItem("kizzpay_pending_funding_amount");
+            sessionStorage.removeItem("kizzpay_funding_checkout_closed_reference");
+            sessionStorage.removeItem("kizzpay_funding_checkout_deadline");
+            sessionStorage.removeItem("kizzpay_funding_hosted_checkout_reference");
+            sessionStorage.removeItem("kizzpay_funding_checkout_departed_reference");
+          } catch {}
+          clearFundingIdempotencyKey(user.uid, fundingIdempotencyFallback);
+        } else {
+          releaseAbandonedFundingAttempt(targetReference, true);
+        }
+        return;
+      }
+
+      if (result.status === "credited") {
+        if (navigateAway) {
+          try {
+            sessionStorage.removeItem("kizzpay_pending_funding_reference");
+            sessionStorage.removeItem("kizzpay_pending_funding_amount");
+            sessionStorage.removeItem("kizzpay_funding_checkout_deadline");
+            sessionStorage.removeItem("kizzpay_funding_hosted_checkout_reference");
+            sessionStorage.removeItem("kizzpay_funding_checkout_departed_reference");
+          } catch {}
+          clearFundingIdempotencyKey(user.uid, fundingIdempotencyFallback);
+        } else {
+          void verifyPayment(false, targetReference);
+        }
+        return;
+      }
+
+      if (["failed", "cancelled", "refunded", "partially_refunded"].includes(result.status)) {
+        if (!navigateAway) void verifyPayment(false, targetReference);
+        return;
+      }
+
+      if (!navigateAway) {
+        setStatus("warning");
+        setMessage("Paystack has not reported a final result yet. This attempt remains saved for reconciliation; you can check its status again.");
+      }
+    } catch {
+      if (!navigateAway) {
+        setStatus("warning");
+        setMessage("KizzPay could not record that you left checkout. Your original payment reference has been kept for safe reconciliation. You can still return to the dashboard.");
+      }
+    } finally {
+      checkoutReturnInFlightRef.current = null;
+      if (!navigateAway) {
+        setCheckoutReturnReference("");
+        setBusy(false);
+      }
+    }
+  }, [user, releaseAbandonedFundingAttempt, verifyPayment]);
+
   useEffect(() => {
-    if (!reference || checkoutClosed) return;
+    if (!checkoutReturnReference || !user) return;
+    void abandonCheckoutAttempt(checkoutReturnReference);
+  }, [checkoutReturnReference, user, abandonCheckoutAttempt]);
+
+  // Also detect browser Back when the funding page is restored from the back/forward cache.
+  useEffect(() => {
+    if (!user) return;
+    const inspectHostedCheckoutReturn = () => {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const callbackReference = params.get("reference") || params.get("trxref");
+        const callbackCancelled = params.get("cancelled") === "1";
+        if (callbackReference && !callbackCancelled) return;
+
+        const departed = sessionStorage.getItem("kizzpay_funding_checkout_departed_reference");
+        const hosted = sessionStorage.getItem("kizzpay_funding_hosted_checkout_reference");
+        const pending = sessionStorage.getItem("kizzpay_pending_funding_reference");
+        const candidate = callbackCancelled ? callbackReference : (departed || hosted);
+        if (typeof candidate !== "string" || !/^kizzpay_[a-f0-9]{32}$/.test(candidate)
+          || pending !== candidate || (!callbackCancelled && hosted !== candidate)) return;
+
+        setReference(candidate);
+        setCheckoutClosed(false);
+        setCheckoutReturnReference(candidate);
+        setStatus("info");
+        setMessage("You left Paystack checkout. KizzPay is checking the existing transaction and closing that checkout session.");
+      } catch {}
+    };
+    window.addEventListener("pageshow", inspectHostedCheckoutReturn);
+    window.addEventListener("popstate", inspectHostedCheckoutReturn);
+    inspectHostedCheckoutReturn();
+    return () => {
+      window.removeEventListener("pageshow", inspectHostedCheckoutReturn);
+      window.removeEventListener("popstate", inspectHostedCheckoutReturn);
+    };
+  }, [user]);
+
+  useEffect(() => {
+    if (!reference || checkoutClosed || checkoutReturnReference) return;
     let followUpChecks = 0;
     let poll: number | undefined;
     const runFollowUpCheck = () => {
@@ -473,24 +590,10 @@ const { user, loading } = useAuth();
       window.removeEventListener("online", runFollowUpCheck);
       document.removeEventListener("visibilitychange", runFollowUpCheck);
     };
-  }, [reference, checkoutClosed, verifyPayment]);
+  }, [reference, checkoutClosed, checkoutReturnReference, verifyPayment]);
 
   function requestLeaveFundingPage() {
-    if (reference) {
-      setShowLeaveDialog(true);
-      return;
-    }
-    router.push("/dashboard");
-  }
-
-  function confirmLeaveFundingPage() {
-    try {
-      if (reference) {
-        sessionStorage.setItem("kizzpay_pending_funding_reference", reference);
-        sessionStorage.setItem("kizzpay_pending_funding_amount", amount.replaceAll(",", ""));
-      }
-    } catch {}
-    setShowLeaveDialog(false);
+    if (reference) void abandonCheckoutAttempt(reference, true);
     router.push("/dashboard");
   }
 
@@ -561,6 +664,7 @@ const { user, loading } = useAuth();
         sessionStorage.setItem("kizzpay_pending_funding_reference", result.reference);
         sessionStorage.setItem("kizzpay_pending_funding_amount", clean);
         sessionStorage.setItem("kizzpay_funding_hosted_checkout_reference", result.reference);
+        sessionStorage.setItem("kizzpay_funding_checkout_departed_reference", result.reference);
         const deadline = getFundingCheckoutDeadline(Date.now());
         if (deadline !== null) {
           sessionStorage.setItem("kizzpay_funding_checkout_deadline", String(deadline));
@@ -680,17 +784,6 @@ const { user, loading } = useAuth();
           <div className="kp-fund-test-note"><span className="kp-fund-test-dot"/> Secure checkout · KizzPay</div>
         </section>
       </div>
-      {showLeaveDialog && <div className="kp-fund-leave-backdrop" role="presentation" onClick={() => setShowLeaveDialog(false)}>
-        <section className="kp-fund-leave-dialog" role="alertdialog" aria-modal="true" aria-labelledby="kp-fund-leave-title" aria-describedby="kp-fund-leave-description" onClick={(event) => event.stopPropagation()}>
-          <span className="kp-fund-leave-icon"><ShieldCheck size={22} /></span>
-          <h2 id="kp-fund-leave-title">Leave payment page?</h2>
-          <p id="kp-fund-leave-description">Your payment may already have been submitted. Leaving this page will not automatically cancel it. KizzPay will keep your funding request so its status can be checked safely. Your wallet is credited only after the payment is confirmed.</p>
-          <div className="kp-fund-leave-actions">
-            <button type="button" className="kp-fund-leave-stay" onClick={() => setShowLeaveDialog(false)}>Stay on page</button>
-            <button type="button" className="kp-fund-leave-confirm" onClick={confirmLeaveFundingPage}>Leave page</button>
-          </div>
-        </section>
-      </div>}
       {!reference && recentFundingAttempts.some((attempt) => attempt.status === "abandoned") && (
         <Link href="/dashboard/fund-wallet/attempts" className="kp-fund-attempts-link">
           <span>Abandoned attempts</span>

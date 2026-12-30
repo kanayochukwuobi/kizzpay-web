@@ -31,10 +31,18 @@ test("wallet funding navigates to the hosted Paystack page and does not load Inl
   assert.doesNotMatch(source, /PaystackPop|resumeTransaction|js\.paystack\.co\/v2\/inline\.js/);
 });
 
-test("returning from hosted checkout without a callback keeps the same payment pending", () => {
+test("returning from hosted checkout records abandonment and releases the funding form", () => {
   const source = readFileSync(new URL("../app/dashboard/fund-wallet/page.tsx", import.meta.url), "utf8");
-  assert.match(source, /const returnedWithoutProviderCallback =/);
-  assert.ok(source.includes("setReference(candidate)"));
-  assert.match(source, /Do not start another funding attempt until its status is confirmed/);
-  assert.doesNotMatch(source, /recordCheckoutAbandonment/);
+  assert.ok(source.includes('window.addEventListener("pageshow", inspectHostedCheckoutReturn)'));
+  assert.ok(source.includes("kizzpay_funding_checkout_departed_reference"));
+  assert.ok(source.includes("/api/wallet-funding/abandon"));
+  assert.ok(source.includes("result.checkoutAbandoned === true"));
+  assert.ok(source.includes("releaseAbandonedFundingAttempt(targetReference, true)"));
+});
+
+test("fund wallet Back action is non-blocking and returns to Dashboard", () => {
+  const source = readFileSync(new URL("../app/dashboard/fund-wallet/page.tsx", import.meta.url), "utf8");
+  assert.ok(source.includes("function requestLeaveFundingPage() {"));
+  assert.ok(source.includes('router.push("/dashboard")'));
+  assert.doesNotMatch(source, /showLeaveDialog|Leave payment page\?/);
 });
