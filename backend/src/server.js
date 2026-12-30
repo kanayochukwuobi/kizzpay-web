@@ -237,6 +237,7 @@ app.use("/api", createDataPlanPaginationRouter({
 }));
 
 app.use("/api/admin/data-plans", createDataPlanAdminRouter({
+  recordReadAccess: adminReadAccessRecorder,
   getDb: () => getFirestore(getFirebaseAdminApp()),
   requireFirebaseAuth,
   requireAdmin,
@@ -261,6 +262,7 @@ app.use("/api/admin/service-products", createServiceProductAdminRouter({
 }));
 
 app.use("/api", createGamePaginationRouter({
+  recordReadAccess: adminReadAccessRecorder,
   readCollectionPage: readCatalogueCollectionPage,
   requireFirebaseAuth,
   requireAdmin,
@@ -274,6 +276,7 @@ app.use("/api/admin", createGameAdminRouter({
 }));
 
 app.use("/api", createPromotionPaginationRouter({
+  recordReadAccess: adminReadAccessRecorder,
   readCollectionPage: readCatalogueCollectionPage,
   requireFirebaseAuth,
   requireAdmin,
@@ -287,6 +290,7 @@ app.use("/api/admin/promotions", createPromotionAdminRouter({
 }));
 
 app.use("/api", createServiceCataloguePaginationRouter({
+  recordReadAccess: adminReadAccessRecorder,
   readCollectionPage: readCatalogueCollectionPage,
   requireFirebaseAuth,
   requireAdmin,
@@ -349,6 +353,7 @@ app.use("/api", createAdminAuditOutboxRouter({
 }));
 
 app.use("/api", createAirtimeNetworkAdminPaginationRouter({
+  recordReadAccess: adminReadAccessRecorder,
   readCollectionPage: readCatalogueCollectionPage,
   requireFirebaseAuth,
   requireAdmin,

@@ -1,6 +1,7 @@
 import express from "express";
 import { randomUUID } from "node:crypto";
 import { createAdminAuditOutboxEvent } from "./adminAuditOutbox.js";
+import { safePublicUrl } from "./safePublicUrl.js";
 
 function httpError(status, message) {
   const error = new Error(message);
@@ -28,9 +29,10 @@ function validateGame(input) {
   const playerIdHint = cleanText(input?.playerIdHint, 240);
   const instructions = cleanText(input?.instructions, 2000);
   const sortOrder = Number(input?.sortOrder ?? 0);
-  if ((imageUrl && !/^https:\/\//i.test(imageUrl)) || !Number.isInteger(sortOrder) || sortOrder < 0 || sortOrder > 100000
+  const safeImageUrl = safePublicUrl(imageUrl);
+  if ((imageUrl && !safeImageUrl) || !Number.isInteger(sortOrder) || sortOrder < 0 || sortOrder > 100000
     || typeof input?.active !== "boolean") throw httpError(400, "The submitted game details are invalid.");
-  return { name, description, imageUrl, playerIdLabel, playerIdHint, instructions, active: input.active, sortOrder };
+  return { name, description, imageUrl: safeImageUrl, playerIdLabel, playerIdHint, instructions, active: input.active, sortOrder };
 }
 
 function validatePack(input) {

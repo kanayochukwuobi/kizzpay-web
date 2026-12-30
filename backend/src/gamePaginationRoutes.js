@@ -1,6 +1,7 @@
 import express from "express";
 import { createDataPlanCursorCodec } from "./dataPlanCursor.js";
 import { safePublicUrl } from "./safePublicUrl.js";
+import { createAdminReadAccessMiddleware } from "./adminReadAccessAudit.js";
 
 const GAME_PAGE_SIZE = 24;
 const PACK_PAGE_SIZE = 24;
@@ -29,10 +30,10 @@ function mapPack({ id, data = {} }) {
 }
 
 export function createGamePaginationRouter({
-  readCollectionPage, requireFirebaseAuth, requireAdmin, cursorSecret,
+  readCollectionPage, requireFirebaseAuth, requireAdmin, recordReadAccess, cursorSecret,
   gamePageSize = GAME_PAGE_SIZE, packPageSize = PACK_PAGE_SIZE, adminPageSize = ADMIN_PAGE_SIZE,
 }) {
-  if (typeof readCollectionPage !== "function" || !requireFirebaseAuth || !requireAdmin) {
+  if (typeof readCollectionPage !== "function" || !requireFirebaseAuth || !requireAdmin || typeof recordReadAccess !== "function") {
     throw new TypeError("Paginated game catalogue readers and administrator middleware are required.");
   }
   if (![gamePageSize, packPageSize, adminPageSize].every((n) => Number.isInteger(n) && n >= 1 && n <= 100)) {
@@ -41,6 +42,8 @@ export function createGamePaginationRouter({
   const codec = typeof cursorSecret === "string" && Buffer.byteLength(cursorSecret, "utf8") >= 32
     ? createDataPlanCursorCodec({ secret: cursorSecret }) : null;
   const router = express.Router();
+  const auditGamesRead = createAdminReadAccessMiddleware({ recordReadAccess, action: "admin_games_page" });
+  const auditGamePacksRead = createAdminReadAccessMiddleware({ recordReadAccess, action: "admin_game_packs_page" });
 
   async function page(req, res, { collection, scope, filters, orderBy, limit, mapper, extraScope, admin = false }) {
     if (!codec) return res.status(503).json({ error: "Game catalogue pagination is not configured." });
@@ -91,13 +94,13 @@ export function createGamePaginationRouter({
     });
   });
 
-  router.get("/admin/games/page", requireFirebaseAuth, requireAdmin, (req, res) => page(req, res, {
+  router.get("/admin/games/page", requireFirebaseAuth, requireAdmin, auditGamesRead, (req, res) => page(req, res, {
     collection: "games", scope: GAME_SCOPES.adminGames, filters: [],
     orderBy: [{ field: "__name__", direction: "asc" }],
     limit: adminPageSize, mapper: mapGame, admin: true,
   }));
 
-  router.get("/admin/game-packs/page", requireFirebaseAuth, requireAdmin, (req, res) => page(req, res, {
+  router.get("/admin/game-packs/page", requireFirebaseAuth, requireAdmin, auditGamePacksRead, (req, res) => page(req, res, {
     collection: "gamePacks", scope: GAME_SCOPES.adminPacks, filters: [],
     orderBy: [{ field: "__name__", direction: "asc" }],
     limit: adminPageSize, mapper: mapPack, admin: true,

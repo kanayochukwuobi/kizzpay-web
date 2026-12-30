@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { createAdminAuditOutboxEvent } from "./adminAuditOutbox.js";
 import { dataPlanCategoryDocumentId, normalizeDataPlanCategoryKey } from "./dataPlanCategoryModel.js";
 import { createDataPlanCursorCodec } from "./dataPlanCursor.js";
+import { createAdminReadAccessMiddleware } from "./adminReadAccessAudit.js";
 
 const ADMIN_PAGE_SIZE = 50;
 const MIGRATION_STATE_PATH = "catalogueMigrationState/dataPlanCategories";
@@ -102,9 +103,9 @@ function combineDeltas(items) {
 }
 
 export function createDataPlanAdminRouter({
-  getDb, requireFirebaseAuth, requireAdmin, readCollectionPage, readDocument, cursorSecret,
+  getDb, requireFirebaseAuth, requireAdmin, recordReadAccess, readCollectionPage, readDocument, cursorSecret,
 }) {
-  if (typeof getDb !== "function" || !requireFirebaseAuth || !requireAdmin) {
+  if (typeof getDb !== "function" || !requireFirebaseAuth || !requireAdmin || typeof recordReadAccess !== "function") {
     throw new TypeError("Firestore and administrator middleware are required.");
   }
   if (typeof readCollectionPage !== "function" || typeof readDocument !== "function") {
@@ -116,7 +117,7 @@ export function createDataPlanAdminRouter({
   const router = express.Router();
   router.use(requireFirebaseAuth, requireAdmin);
 
-  router.get("/", async (req, res) => {
+  router.get("/", createAdminReadAccessMiddleware({ recordReadAccess, action: "admin_data_plans_page" }), async (req, res) => {
     if (!cursorCodec) {
       return res.status(503).json({ error: "Admin catalogue pagination is not configured." });
     }

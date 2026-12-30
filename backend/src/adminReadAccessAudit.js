@@ -13,6 +13,12 @@ export const ADMIN_READ_ACCESS_ACTIONS = Object.freeze({
  paystack_transfer_approvals_page:{resourceType:"withdrawalRequests",path:"/api/admin/paystack-transfer-approvals"},
  admin_platform_feature_settings_page:{resourceType:"platformSettings",path:"/api/admin/platform/features"},
  admin_service_products_page:{resourceType:"serviceProducts",path:"/api/admin/service-products"},
+ admin_airtime_networks_page:{resourceType:"airtimeNetworks",path:"/api/admin/airtime-networks/page"},
+ admin_data_plans_page:{resourceType:"dataPlans",path:"/api/admin/data-plans"},
+ admin_games_page:{resourceType:"games",path:"/api/admin/games/page"},
+ admin_game_packs_page:{resourceType:"gamePacks",path:"/api/admin/game-packs/page"},
+ admin_promotions_page:{resourceType:"promotions",path:"/api/admin/promotions/page"},
+ admin_service_catalogue_page:{resourceType:"serviceCatalog",path:"/api/admin/services/page"},
 });
 const MAX_WRITE_ATTEMPTS=3;
 export function createAdminReadAccessRecorder({writeEvent,clock=Date.now,maxWriteAttempts=MAX_WRITE_ATTEMPTS,retryDelay=(ms)=>new Promise(resolve=>setTimeout(resolve,ms))}){
