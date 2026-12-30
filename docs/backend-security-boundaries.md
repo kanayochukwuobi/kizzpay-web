@@ -132,9 +132,17 @@ The admin register exposes these read-only outcomes:
 
 These checks report inconsistencies; they do not write to payment, withdrawal, ledger or wallet records.
 
-The separate payment-store `markCredited` method remains a legacy status-mutating interface. The inspected `walletFundingService.verify` path calls the atomic ledger writer instead, while store tests call `markCredited` directly. Do not treat that method as a substitute for ledger settlement. Complete a repository-wide call-site check before considering its removal.
+The register also compares each customer's aggregate `reservedMinor` with the sum of their active withdrawal requests in `reserved` or `pending` state. It validates the spend-wallet summary identity and amount fields and reports mismatches, missing/invalid summaries, malformed active requests or unavailable reads. This is an aggregate owner-level check repeated on rows in the current admin page; it does not repair, release or debit any balance.
 
-The new withdrawal-history composite indexes are present in `firestore.indexes.json`; they still require deployment and confirmation in the target Firebase project. New regression tests have been added for owner isolation, page ordering and withdrawal-ledger integrity, but have not yet been executed.
+Payment reconciliation now checks the payment record's saved `ledgerId` separately from the deterministic ledger document and journal. It can distinguish a missing saved link, a link to the wrong ID and a saved link whose expected ledger document is absent (orphaned link). A matching ledger document alone is no longer enough to show a fully reconciled payment.
+
+The separate payment-store `markCredited` method remains a legacy status-mutating interface. The inspected `walletFundingService.verify` path calls the atomic ledger writer instead. A targeted review of the main funding composition, webhook, wallet and route modules found no runtime call sites for `markCredited`; store tests still call it directly. This targeted review is not a full-repository proof, so keep the method isolated from the production funding path and verify all references before considering removal.
+
+The new withdrawal-history and reservation-history composite indexes are present in `firestore.indexes.json`; they still require deployment and confirmation in the target Firebase project. Regression tests have been added for owner isolation, newest-first history, withdrawal journal integrity, aggregate reservation consistency and payment ledger-link anomalies, but have not yet been executed.
+
+### Remaining orphan/migration concern
+
+New-owner wallet initialization checks for existing wallet-ledger records and wallet summary documents before creating zero-balance summaries. It does not check `walletPayments`, `walletFundingRequests` or `withdrawalRequests` for pre-existing financial records. If a legacy or damaged account has payment/withdrawal records but its ledger and wallet-summary documents are missing, this initialization path may create zero summaries while related financial records remain unresolved. This path was not changed; migration and reconciliation policy should account for those related collections before treating an absent ledger as proof that an account is new.
 
 ## 7. Review conclusion
 
