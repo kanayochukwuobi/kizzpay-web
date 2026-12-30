@@ -200,3 +200,22 @@ test("requires a valid fixed read time and explicit read-only adapter", async ()
     (error) => error.code === "PREFLIGHT_READ_TIME_REQUIRED",
   );
 });
+
+test("rejects a snapshot that exceeds the total page budget across collections", async () => {
+  const rows = sourceRows(Object.fromEntries(WALLET_PREFLIGHT_COLLECTIONS.map((name) => [
+    name,
+    [
+      { id: name + "-a", data: { ownerUid: "owner-a" } },
+      { id: name + "-b", data: { ownerUid: "owner-a" } },
+    ],
+  ])));
+  await assert.rejects(
+    () => collectWalletBalancePreflightSnapshot({
+      readPage: pagedAdapter(rows),
+      readTime: READ_TIME,
+      pageSize: 1,
+      maxTotalPages: 7,
+    }),
+    (error) => error.code === "PREFLIGHT_TOTAL_PAGE_LIMIT_EXCEEDED",
+  );
+});
