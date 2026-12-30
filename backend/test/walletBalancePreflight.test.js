@@ -464,6 +464,30 @@ test("does not infer zero reserved funds when a legacy summary omits reservedMin
 });
 
 
+
+test("does not classify users with legacy wallet fields as empty owners", () => {
+  for (const legacyFields of [
+    { walletBalance: 0 },
+    { legacyWallet: { balanceMinor: 0 } },
+  ]) {
+    const fixture = baseFixture();
+    fixture.collections.users.documents[0].data = { uid: OWNER, ...legacyFields };
+    fixture.collections.walletLedger.documents = [];
+    fixture.collections.walletAccounts.documents = [];
+    fixture.collections.walletPayments.documents = [];
+    fixture.collections.walletFundingRequests.documents = [];
+    fixture.collections.withdrawalRequests.documents = [];
+    fixture.collections.walletBalanceMigrations.documents = [];
+
+    const report = analyze(fixture);
+    assert.equal(report.outcome, "BLOCKED");
+    assert.ok(report.owners[0].findings.some((item) =>
+      item.code === "LEGACY_USER_WALLET_FIELDS_UNRECONCILED"));
+    assert.equal(report.owners[0].findings.some((item) =>
+      item.code === "EMPTY_WALLET_NOT_INITIALIZED"), false);
+  }
+});
+
 test("blocks an unversioned historical ledger journal instead of normalizing it", () => {
   const fixture = baseFixture();
   delete fixture.collections.walletLedger.documents[0].data.transaction.schemaVersion;
