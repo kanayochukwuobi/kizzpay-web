@@ -490,11 +490,65 @@ test("lists dead-letter webhook events and verifies their payment parent", async
     assert.equal(body.readOnly, true);
     assert.equal(body.records[0].queueState, "dead_letter");
     assert.equal(body.records[0].parentIntegrity, "matching");
+    assert.equal(body.records[0].deliveryUniquenessStatus, "unique");
     assert.equal(body.records[0].needsReview, true);
     assert.equal(body.records[0].lastErrorCode, "PAYMENT_SETTLEMENT_NOT_CONFIRMED");
     assert.equal(getReadArgs()[0], "paystackWebhookEvents");
     assert.equal(body.records[0].id.includes(eventId), false);
     assert.equal(body.records[0].reference.includes(REFERENCE), false);
+  });
+});
+
+test("flags multiple logical webhook deliveries with the same event type and reference", async () => {
+  const firstId = "8".repeat(64);
+  const secondId = "9".repeat(64);
+  const paymentId = createHash("sha256").update(REFERENCE).digest("hex");
+  const sharedEvent = {
+    eventType: "charge.success",
+    reference: REFERENCE,
+    status: "completed",
+    outcome: "credited",
+    attemptCount: 1,
+  };
+  await withApi({
+    webhookEventDocuments: [
+      { id: firstId, data: { ...sharedEvent, eventId: firstId } },
+      { id: secondId, data: { ...sharedEvent, eventId: secondId } },
+    ],
+    paymentById: new Map([[paymentId, { reference: REFERENCE, ownerUid: "customer-owner-123456" }]]),
+  }, async (base) => {
+    const body = await (await fetch(base + "/api/admin/payment-reconciliation/webhook-events/page")).json();
+    assert.equal(body.records.length, 2);
+    assert.ok(body.records.every(record => record.deliveryUniquenessStatus === "multiple_deliveries"));
+    assert.ok(body.records.every(record => record.needsReview === true));
+  });
+});
+
+test("does not treat different webhook event types for one payment as duplicate deliveries", async () => {
+  const firstId = "a".repeat(64);
+  const secondId = "b".repeat(64);
+  const paymentId = createHash("sha256").update(REFERENCE).digest("hex");
+  await withApi({
+    webhookEventDocuments: [
+      {
+        id: firstId,
+        data: {
+          eventId: firstId, eventType: "charge.success", reference: REFERENCE,
+          status: "completed", outcome: "credited", attemptCount: 1,
+        },
+      },
+      {
+        id: secondId,
+        data: {
+          eventId: secondId, eventType: "refund.processed", reference: REFERENCE,
+          status: "completed", outcome: "refund_status_recorded", attemptCount: 1,
+        },
+      },
+    ],
+    paymentById: new Map([[paymentId, { reference: REFERENCE, ownerUid: "customer-owner-123456" }]]),
+  }, async (base) => {
+    const body = await (await fetch(base + "/api/admin/payment-reconciliation/webhook-events/page")).json();
+    assert.ok(body.records.every(record => record.deliveryUniquenessStatus === "unique"));
   });
 });
 
