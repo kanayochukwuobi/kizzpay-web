@@ -25,10 +25,11 @@ function fail(message, code) {
 }
 
 function balanceParts(data, ownerUid) {
-  const reservedMinor = data.reservedMinor === undefined ? 0 : data.reservedMinor;
+  const reservedMinor = data.reservedMinor;
   if (data.ownerUid !== ownerUid || data.walletType !== "spend" || data.currency !== "NGN"
     || !Number.isSafeInteger(data.balanceMinor) || data.balanceMinor < 0
-    || !Number.isSafeInteger(reservedMinor) || reservedMinor < 0 || reservedMinor > data.balanceMinor) {
+    || !Object.hasOwn(data, "reservedMinor") || !Number.isSafeInteger(reservedMinor)
+    || reservedMinor < 0 || reservedMinor > data.balanceMinor) {
     throw fail("The stored Spend Wallet balance is invalid.", "WALLET_BALANCE_SUMMARY_INVALID");
   }
   return { balanceMinor: data.balanceMinor, reservedMinor };
