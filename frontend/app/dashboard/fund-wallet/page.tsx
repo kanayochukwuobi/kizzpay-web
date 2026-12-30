@@ -336,7 +336,9 @@ const { user, loading } = useAuth();
         setMayStartNewPayment(false);
         setPaymentHeading("Existing payment needs refund verification");
         setStatus("warning");
-        setMessage("KizzPay could not confirm whether Paystack recorded a refund for this previously credited payment. The existing wallet entry has not been changed. Verification will be retried; do not create another funding request for this reference.");
+        setMessage(result.verificationReason === "refund_history_coverage_unavailable"
+          ? "Paystack's online refund history does not cover the full age of this payment, or KizzPay could not verify its original date. The existing wallet entry has not been changed. Contact support for manual reconciliation; do not create another funding request for this reference."
+          : "KizzPay could not confirm whether Paystack recorded a refund for this previously credited payment. The existing wallet entry has not been changed. Verification will be retried; do not create another funding request for this reference.");
       } else if (result.status === "refund_pending") {
         setCheckoutActive(false);
         setCheckoutClosed(false);
