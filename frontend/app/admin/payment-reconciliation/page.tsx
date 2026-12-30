@@ -21,6 +21,9 @@ type ReconciliationRecord = {
   refundSettlementRequired: boolean;
   ledgerStatus: string;
   paymentLedgerLinkStatus: string;
+  fundingRequestLinkStatus: string;
+  paymentDocumentIdentityStatus: string;
+  paymentReferenceUniquenessStatus: string;
   ledgerId: string | null;
   classification: string;
   createdAt: string | null;
@@ -152,6 +155,9 @@ export default function AdminPaymentReconciliationPage() {
                 <b>{formatAmount(record.amountMinor, record.currency)} · {label(record.classification)}</b>
                 <span>Payment: {label(record.paymentStatus)} · Ledger: {label(record.ledgerStatus)}</span>
                 <span>Saved payment-to-ledger link: {label(record.paymentLedgerLinkStatus)}</span>
+                <span>Funding request link: {label(record.fundingRequestLinkStatus)}</span>
+                <span>Payment document identity: {label(record.paymentDocumentIdentityStatus)}</span>
+                <span>Payment reference uniqueness: {label(record.paymentReferenceUniquenessStatus)}</span>
                 {record.checkoutState === "abandoned" && (
                   <span>Checkout: abandoned · Payment outcome: {label(record.paymentStatus)}</span>
                 )}
