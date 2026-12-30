@@ -332,8 +332,10 @@ export function createServiceCatalogueAdminRouter({ getDb, requireFirebaseAuth, 
             plans.push({ service, claimRef, serviceRef, exists: true });
           } else {
             const matches = await transaction.get(matchingNameQuery(db, service.name));
-            ensureAtMostOneMatch(matches);
-            if (matches.docs?.length) {
+            if (matches.docs?.length > 1) {
+              throw httpError(409, "Multiple services with this name exist. Resolve duplicate catalogue entries before seeding.");
+            }
+            if (matches.docs?.length === 1) {
               const serviceRef = matches.docs[0].ref;
               const serviceSnapshot = await transaction.get(serviceRef);
               if (!serviceSnapshot.exists) {
