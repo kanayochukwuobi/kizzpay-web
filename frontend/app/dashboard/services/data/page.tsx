@@ -286,7 +286,7 @@ export default function MobileDataPage() {
         </section>
 
         {activePlan && <section className="kp-data-summary"><div><span>Selected plan</span><b>{activePlan.dataAmount} · {activePlan.validity}</b></div><strong>{formatNaira(activePlan.price)}</strong></section>}
-        <button className="kp-data-continue" type="button" disabled={!phoneIsValid || !selectedNetwork || selectedNetwork.status !== "active" || !activePlan}>
+        <button className="kp-data-continue" type="button" disabled>
           Continue <ChevronRight size={18} />
         </button>
         <p className="kp-data-footer-note">Purchases are not available yet.</p>

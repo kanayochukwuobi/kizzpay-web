@@ -9,6 +9,7 @@ function statusFor(error) {
     case "TRANSACTION_PIN_UNCHANGED":
       return 409;
     case "TRANSACTION_PIN_CONFIRMATION_MISMATCH":
+    case "TRANSACTION_PIN_TOO_WEAK":
     case "TRANSACTION_PIN_INVALID":
       return 400;
     case "TRANSACTION_PIN_LOCKED":

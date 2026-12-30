@@ -166,7 +166,7 @@ export default function GamesPage() {
         <section className="kp-games-panel kp-games-summary">
           <div className="kp-games-section-title"><span><ReceiptText size={23} /></span><div><h2>Order Summary</h2></div></div>
           <div className="kp-games-summary-box"><div><span>Game</span><b>{selectedGame?.name || "--"}</b></div><div><span>Player ID</span><b>{playerId || "--"}</b></div><div><span>Pack</span><b>{selectedPack?.name || "--"}</b></div><div><span>Total to pay</span><b>{selectedPack ? money(selectedPack.price, selectedPack.currency) : "--"}</b></div></div>
-          <button type="button" className="kp-games-submit" disabled={!selectedGame || !playerId.trim() || !selectedPack}><LockKeyhole size={20} /> Continue</button>
+          <button type="button" className="kp-games-submit" disabled><LockKeyhole size={20} /> Continue</button>
           <p className="kp-games-hint">Purchases are not available yet.</p>
         </section>
       </div>

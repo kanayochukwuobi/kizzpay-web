@@ -44,6 +44,27 @@ test("stores a salted PIN verifier and accepts the correct four-digit PIN", asyn
   assert.equal(await service.verifyPin({ uid: "customer-a", pin: "4826" }), true);
 });
 
+test("rejects predictable PINs when creating a new transaction PIN", async () => {
+  const service = createTransactionPinService({ db: createMemoryDb(), pepper });
+  for (const pin of ["0000", "1111", "1234", "4321", "2580", "1212", "2468"]) {
+    await assert.rejects(service.setPin({ uid: "customer-a", pin, confirmPin: pin }), {
+      code: "TRANSACTION_PIN_TOO_WEAK",
+    });
+  }
+  await service.setPin({ uid: "customer-a", pin: "4826", confirmPin: "4826" });
+});
+
+test("rejects predictable replacements while preserving verification of an existing PIN", async () => {
+  const service = createTransactionPinService({ db: createMemoryDb(), pepper });
+  await service.setPin({ uid: "customer-a", pin: "4826", confirmPin: "4826" });
+  for (const newPin of ["0000", "1234", "4321", "2580"]) {
+    await assert.rejects(service.changePin({
+      uid: "customer-a", currentPin: "4826", newPin, confirmPin: newPin,
+    }), { code: "TRANSACTION_PIN_TOO_WEAK" });
+  }
+  assert.equal(await service.verifyPin({ uid: "customer-a", pin: "4826" }), true);
+});
+
 test("rejects mismatched confirmation and duplicate PIN setup", async () => {
   const service = createTransactionPinService({ db: createMemoryDb(), pepper });
   await assert.rejects(service.setPin({ uid: "customer-a", pin: "4826", confirmPin: "4827" }), {

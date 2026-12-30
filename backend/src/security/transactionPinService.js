@@ -28,6 +28,18 @@ function assertPin(pin) {
   }
 }
 
+function assertNewPin(pin) {
+  assertPin(pin);
+  const digits = pin.split("").map(Number);
+  const repeated = digits.every((digit) => digit === digits[0]);
+  const ascending = digits.every((digit, index) => index === 0 || digit === digits[index - 1] + 1);
+  const descending = digits.every((digit, index) => index === 0 || digit === digits[index - 1] - 1);
+  const commonPatterns = new Set(["1212", "2020", "2580", "0852", "1470", "7410", "2468", "1357", "6969"]);
+  if (repeated || ascending || descending || commonPatterns.has(pin)) {
+    throw pinError("Choose a less predictable four-digit transaction PIN.", "TRANSACTION_PIN_TOO_WEAK");
+  }
+}
+
 function isValidStoredPinRecord(value) {
   if (!value || typeof value !== "object"
     || typeof value.pinSalt !== "string" || !PIN_SALT_PATTERN.test(value.pinSalt)
@@ -86,7 +98,7 @@ export function createTransactionPinService({
 
   async function setPin({ uid, pin, confirmPin }) {
     requireConfigured();
-    assertPin(pin);
+    assertNewPin(pin);
     assertPin(confirmPin);
     if (pin !== confirmPin) {
       throw pinError("The PIN entries do not match.", "TRANSACTION_PIN_CONFIRMATION_MISMATCH");
@@ -170,7 +182,7 @@ export function createTransactionPinService({
 
   async function changePin({ uid, currentPin, newPin, confirmPin }) {
     requireConfigured();
-    assertPin(newPin);
+    assertNewPin(newPin);
     assertPin(confirmPin);
     if (newPin !== confirmPin) {
       throw pinError("The new PIN entries do not match.", "TRANSACTION_PIN_CONFIRMATION_MISMATCH");
