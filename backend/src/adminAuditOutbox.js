@@ -54,9 +54,7 @@ function validateChangedFields(fields) {
     if (!validString(field, 50, SAFE_FIELD) || SENSITIVE_FIELD.test(field)) return false;
     normalized.push(field);
   }
-  const unique = [...new Set(normalized)];
-  return unique.length === normalized.length
-    && normalized.every((field, index) => index === 0 || normalized[index - 1].localeCompare(field) <= 0);
+  return new Set(normalized).size === normalized.length;
 }
 
 export function isValidAdminAuditOutboxEvent(event, { documentId } = {}) {
