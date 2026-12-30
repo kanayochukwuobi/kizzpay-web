@@ -57,7 +57,7 @@ export function createTestPaymentProvider() {
     async verify({ reference, expectedAmountMinor, expectedCurrency, expectedCustomerUid }) {
       const payment = payments.get(reference);
       if (!payment) {
-        return Object.freeze({ verified: false, status: "not_found" });
+        return Object.freeze({ verified: false, status: "not_found", domain: "test" });
       }
 
       const matches = payment.amountMinor === expectedAmountMinor
@@ -71,6 +71,7 @@ export function createTestPaymentProvider() {
         transactionId: payment.transactionId,
         amountMinor: payment.amountMinor,
         currency: payment.currency,
+        domain: "test",
       });
     },
 
@@ -116,6 +117,7 @@ export function createTestPaymentProvider() {
         status: "success",
         amountMinor: completed.amountMinor,
         currency: completed.currency,
+        domain: "test",
       });
     },
   });
