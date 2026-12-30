@@ -8,16 +8,15 @@ It is not the ordinary pre-settlement failure/reversal path. It must not reuse `
 
 This design is based on repository source inspection only. No Paystack call, wallet mutation, transfer, withdrawal, production data read, emulator settlement test or deployment was performed.
 
-## Critical current behavior
+## Terminal webhook bug found and corrected
 
-The current webhook flow has a terminal-state blind spot:
+Before this implementation:
+1. The webhook endpoint accepted signed `transfer.success`, `transfer.failed` and `transfer.reversed` events and stored the event type and withdrawal reference in the durable `paystackWebhookEvents` inbox.
+2. `paystackWebhookWorker` called `withdrawalService.reconcileTransferWebhook({ reference })` without passing the webhook event type or event ID.
+3. `reconcileTransferWebhook` returned immediately when the local request status was already `successful`, `failed` or `reversed`.
+4. A `transfer.reversed` event for a locally `successful` withdrawal could therefore be completed as `withdrawal_successful` without opening a review case.
 
-1. The webhook endpoint accepts signed `transfer.success`, `transfer.failed` and `transfer.reversed` events and stores the event type and withdrawal reference in the durable `paystackWebhookEvents` inbox.
-2. `paystackWebhookWorker` currently calls `withdrawalService.reconcileTransferWebhook({ reference })` without passing the webhook event type or event ID.
-3. `reconcileTransferWebhook` loads the withdrawal by its trusted reference. It returns immediately when the local request status is already `successful`, `failed` or `reversed`.
-4. Consequently, a `transfer.reversed` webhook for a locally `successful` withdrawal is currently completed by the worker as `withdrawal_successful`. The worker does not ask the provider to verify the reversal and does not create a review case.
-
-The terminal shortcut was corrected in the current source. The webhook worker now passes `eventType` and the stable inbox `eventId` to `reconcileTransferWebhook`. Before the terminal-state shortcut, a `transfer.reversed` event invokes `recordPostSettlementReversalSignal`. If the trusted withdrawal is locally successful, one Firestore transaction creates the deterministic case and a separate deduplicated signal receipt, or records a new distinct signal against the existing open case. The worker then completes the inbox event with `withdrawal_reversal_review_required`; it does not label it `withdrawal_successful` and does not query/credit the wallet.
+That terminal shortcut is corrected in the current source. The webhook worker now passes `eventType` and the stable inbox `eventId` to `reconcileTransferWebhook`. Before the terminal-state shortcut, a `transfer.reversed` event invokes `recordPostSettlementReversalSignal`. If the trusted withdrawal is locally successful, one Firestore transaction creates the deterministic case and a separate deduplicated signal receipt, or records a new distinct signal against the existing open case. The worker then completes the inbox event with `withdrawal_reversal_review_required`; it does not label it `withdrawal_successful` and does not query/credit the wallet.
 
 The existing transfer-approval `verify` route still returns immediately for terminal request states and is not used as the post-settlement reversal review mechanism. The new review queue is a separate bounded read-only endpoint.
 
@@ -44,7 +43,7 @@ Suggested case fields (bounded, sanitized and typed):
 - `source`: `paystack_webhook` or `admin_reverification`.
 - `firstWebhookEventId` and `lastWebhookEventId`: inbox event document IDs where available; do not store raw webhook bodies.
 - `signalCount`: bounded integer for repeated reversal signals.
-- `createdAt`, `updatedAt`, `providerVerifiedAt`, `fundsConfirmedAt`, `reviewedAt`, `compensatedAt`: server timestamps.
+- `createdAt`, `updatedAt`, `firstSignalAt`, `lastSignalAt`, `providerVerifiedAt`, `fundsConfirmedAt`, `reviewedAt`, `compensatedAt`: canonical ISO timestamps for ordered/cursor-safe queue fields, or server timestamps for future review transitions where they are not used as signed cursor values.
 - `evidence`: only normalized assertions such as provider domain, normalized status, exact-reference match, exact-amount match, currency match, recipient match and verification timestamp. Do not persist raw provider JSON, secrets or OTP data.
 - `reviewedBy`, `compensationApprovedBy`, `dispositionCode`: verified operator identity and a small allowlisted enum; no free-form sensitive narrative.
 - `compensationLedgerId` and `compensationFingerprint`: present only after a committed compensation.
