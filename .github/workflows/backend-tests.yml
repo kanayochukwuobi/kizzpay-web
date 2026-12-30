@@ -68,6 +68,7 @@ jobs:
         run: |
           node --check backend/src/server.js
           node --check backend/src/dataPlanPaginationRoutes.js
+          node --check backend/src/withdrawalReversalCaseRoutes.js
           node backend/scripts/validateFirestoreRetentionConfig.js
 
       - name: Run backend tests
