@@ -31,6 +31,7 @@ const modules = [
   { href: "/admin/cable-tv", title: "Cable TV", description: "Manage TV providers, subscription options and prices.", icon: Tv, tag: "Available" },
   { href: "/admin/electricity", title: "Electricity", description: "Manage electricity providers, meter options and prices.", icon: Zap, tag: "Available" },
   { href: "/admin/security", title: "Security activity", description: "Review rate-limit events, failed sign-ins and blocked access attempts.", icon: ShieldAlert, tag: "Super admin" },
+  { href: "/admin/paystack-resend-attempts", title: "OTP resend attempts", description: "Review immutable provider resend-attempt history and unknown outcomes.", icon: ClipboardList, tag: "Super admin" },
   { href: "#users", title: "User management", description: "A dedicated user directory and account controls.", icon: Users, tag: "Coming next", disabled: true },
   { href: "#transactions", title: "Transactions", description: "Review transaction records when payment processing is connected.", icon: WalletCards, tag: "Not connected", disabled: true },
   { href: "#reports", title: "Reports & analytics", description: "Platform performance and operational reporting.", icon: BarChart3, tag: "Coming next", disabled: true },
@@ -167,7 +168,7 @@ export default function AdminDashboardPage() {
 
           <div className="kp-portal-section-heading"><div><h2>Administration modules</h2><p>Choose an area to manage.</p></div><span><ShieldCheck size={15} /> Restricted access</span></div>
           <div className="kp-portal-module-grid">
-            {modules.filter((module) => !["/admin/security", "/admin/feature-controls", "/admin/paystack-transfers"].includes(module.href) || superAdminAccess).map((module) => {
+            {modules.filter((module) => !["/admin/security", "/admin/feature-controls", "/admin/paystack-transfers", "/admin/paystack-resend-attempts"].includes(module.href) || superAdminAccess).map((module) => {
               const Icon = module.icon;
               const content = <><span className="kp-portal-module-icon"><Icon size={21} /></span><span className="kp-portal-module-tag">{module.tag}</span><h3>{module.title}</h3><p>{module.description}</p><span className="kp-portal-module-link">{module.disabled ? "In development" : "Open module"} <ChevronRight size={16} /></span></>;
               return module.disabled

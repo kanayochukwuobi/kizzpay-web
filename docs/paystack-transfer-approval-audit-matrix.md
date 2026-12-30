@@ -24,15 +24,15 @@ The provider adapter normalizes a provider `abandoned` result to a local `failed
 |---|---|---|---|
 | `GET /admin/paystack-transfer-approvals` | Lists a bounded queue of OTP/unknown requests | Read-only | No mutation audit required |
 | `POST .../:requestId/verify` | Reads the request, verifies the same provider reference, then calls the shared reconciliation logic | May mark pending, settle successful, or release a still-reserved request as failed/reversed | Generic post-response `securityEvents` record only; no transactional outbox event for the resulting transition |
-| `POST .../:requestId/resend-otp` | Requests resend for the existing provider transfer code; on provider error, verifies the same reference before returning | Successful resend makes no local request-state change; fallback verification may transition request state | Generic post-response `securityEvents` record only; no durable attempt journal or transactional transition event |
+| `POST .../:requestId/resend-otp` | Creates an immutable attempt record before the provider call and a separate immutable result receipt afterward; unknown responses trigger same-reference verification | A successful resend makes no local withdrawal-state change; fallback verification may transition the request | Route-aware command telemetry plus the append-only `paystackTransferAttempts` / `paystackTransferAttemptResults` journal. Missing result receipt is treated as unknown |
 | `POST .../:requestId/finalize` | Claims OTP finalization, sends the submitted OTP to the provider, verifies the same reference, then releases the local lease in `finally` | Moves provider state to `otp_processing`; reconciliation may then persist pending/successful/failed/reversed | Generic post-response `securityEvents` record only; OTP lease and settlement writes have no matching outbox event |
 | Signed `transfer.success/failed/reversed` webhook | Worker passes reference, event type and stable inbox event ID to reconciliation | A `transfer.reversed` signal for locally successful withdrawal creates/finds a deterministic review case and signal receipt; pre-settlement states continue through provider verification | Inbox completes with `withdrawal_reversal_review_required` only after case intake commits; review case and signal are durable, but no shared admin outbox row or compensation exists |
 
-The route requires Firebase authentication and super-admin authorization and applies per-user rate limits to the transfer actions. The route body and OTP are not copied into the shared outbox. The generic recorder filters sensitive field names such as `otp`, but it is still a post-response record rather than a transactionally authoritative transition record.
+The route requires Firebase authentication and super-admin authorization and applies per-user rate limits to the transfer actions. Its generic `securityEvents` record distinguishes accepted, rejected and errored command requests without implying provider acceptance or settlement. Command records omit changed-field names and request-body values. The resend service additionally creates a durable intent before the provider call and a separate allowlisted outcome receipt afterward.
 
-### Generic recorder classification issue
+### Generic recorder command classification
 
-`createAdminAuditRecorder` currently classifies every successful POST as `admin_resource_created`. That is misleading for the `verify`, `resend-otp` and `finalize` command endpoints: they do not create a resource. The generic record should not be interpreted as an exact command outcome or financial-state transition. A future route-aware audit mapping should use explicit operation names and distinguish request attempts from committed state changes.
+`createAdminAuditRecorder` now classifies transfer `verify`, `resend-otp`, `finalize` and withdrawal owner approval routes as command requests rather than resource creation. It records `admin_command_accepted`, `admin_command_rejected` or `admin_command_error` and does not copy request body fields into the changed-field list. This is post-response telemetry, not proof of a provider outcome or a financial state transition.
 
 ## Authoritative Firestore transitions
 
@@ -72,6 +72,14 @@ The current worker no longer completes this case as `withdrawal_successful`. It 
 
 The first-stage correction includes event-aware handling, transactional case/signal intake, a distinct webhook outcome and a bounded super-admin-only read queue at `GET /api/admin/withdrawal-reversal-cases/page`. The queue returns an allowlisted summary and explicitly indicates that compensation is disabled. The system-actor signal is now recorded through a narrowly scoped v2 `adminAuditOutbox` event in the same transaction as the case and signal receipt; the viewer accepts v1/legacy and that fixed v2 event without exposing the source-event hash. See `docs/withdrawal-reversal-review-design.md` for the remaining evidence review, fee policy, authorization and compensation design.
 
+## OTP resend attempt journal and read-only viewer
+
+The resend service writes the `paystackTransferAttempts/{attemptId}` intent document before contacting the provider, then writes a separate create-only result receipt in `paystackTransferAttemptResults/{attemptId}`. The journal contains only the internal withdrawal request ID, generated attempt ID, authenticated super-admin UID, operation, timestamps and an allowlisted outcome. It does not store OTPs, transfer codes, external references, provider response bodies, bank details or amounts.
+
+A bounded, signed-cursor API at `GET /admin/paystack-transfer-attempts/page` is restricted to super-admins. The desktop-only page at `/admin/paystack-resend-attempts` displays the safe projection and has no mutation controls. Missing receipts and malformed result receipts are surfaced as unknown/review states; a provider acknowledgement is not evidence of SMS delivery or OTP receipt. Both journal collections are denied to browser clients by Firestore rules.
+
+There is no deployed TTL policy for these two collections. Retention must be reviewed and approved before any automated deletion is enabled. The current viewer is read-only and has no export, edit, retry or resend action.
+
 ## What is already durably audited
 
 The high-value owner-approval workflow already writes `adminAuditOutbox` rows in the same Firestore transactions as:
@@ -79,7 +87,7 @@ The high-value owner-approval workflow already writes `adminAuditOutbox` rows in
 - owner approval completed; and
 - owner approval released.
 
-Those events describe the approval workflow only. They do not mean Paystack accepted the transfer, a transfer is successful, or a wallet ledger entry was posted. The `withdrawalRequests` registry has the owner-approval actions. A separate v2 `withdrawalReversalCases.withdrawal_reversal_signal_received` event records the post-settlement webhook signal. Transfer settlement, failure, pending, pre-settlement release and OTP-finalization transitions still lack matching outbox events.
+Those events describe the approval workflow only. They do not mean Paystack accepted the transfer, a transfer is successful, or a wallet ledger entry was posted. The `withdrawalRequests` registry has the owner-approval actions. A separate v2 `withdrawalReversalCases.withdrawal_reversal_signal_received` event records the post-settlement webhook signal. Transfer settlement, failure, pending, pre-settlement release and OTP-finalization transitions now have matching transactional outbox events.
 
 ## Recommended audit design before implementation
 
@@ -129,6 +137,6 @@ A Firestore emulator test should validate the real transaction contention/rollba
 
 ## Current conclusion
 
-The owner-approval audit is already transactional. Transfer approval and settlement state transitions are not. The highest-priority authoritative gaps remain successful settlement, pre-settlement failure/reversal release, and pending/uncertain state changes. OTP claim/release and resend-attempt history are additional traceability requirements. Post-settlement reversal has a confirmed terminal-webhook blind spot: a reversal signal can be completed as `withdrawal_successful` without verification. The required correction is an idempotent review case, followed by a separately authorized and balanced compensation only after returned funds and fee treatment are confirmed. See `docs/withdrawal-reversal-review-design.md`.
+The owner-approval audit, OTP claim/release, pending/settlement/pre-settlement release transitions and OTP resend attempt journal now have transactional or create-only records. The read-only journal viewer is available only through the super-admin backend route and does not expose any provider mutation controls. No retention/TTL policy is deployed for the resend collections. Post-settlement reversal has a confirmed terminal-webhook blind spot: a reversal signal can be completed as `withdrawal_successful` without verification. The required correction is an idempotent review case, followed by a separately authorized and balanced compensation only after returned funds and fee treatment are confirmed. See `docs/withdrawal-reversal-review-design.md`.
 
 This is a source-only design review. No financial workflow or production configuration was changed or executed.

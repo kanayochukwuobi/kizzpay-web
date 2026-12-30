@@ -46,6 +46,8 @@ The reviewed rules deny browser-client access to:
 - `walletPayments`
 - `walletFundingRequests`
 - `paystackWebhookEvents`
+- `paystackTransferAttempts`
+- `paystackTransferAttemptResults`
 - `withdrawalBeneficiaries`
 - `withdrawalRequests`
 - `customerTransactionPins`
