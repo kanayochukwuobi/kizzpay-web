@@ -1,5 +1,6 @@
 import express from "express";
 import { randomUUID } from "node:crypto";
+import { createAdminAuditOutboxEvent } from "./adminAuditOutbox.js";
 
 function httpError(status, message) {
   const error = new Error(message);
@@ -55,20 +56,16 @@ function auditFields(data, type) {
 }
 
 function createAuditEvent({ eventId, action, actorUid, resourceType, resourceId, changedFields, method, timestamp }) {
-  return {
+  return createAdminAuditOutboxEvent({
     eventId,
-    category: "admin_audit",
     action,
-    outcome: "succeeded",
-    severity: "info",
     actorUid,
     resourceType,
     resourceId,
     changedFields,
     method,
     occurredAt: timestamp,
-    expiresAt: new Date(Date.parse(timestamp) + 90 * 24 * 60 * 60 * 1000),
-  };
+  });
 }
 
 function actorFromRequest(req) {
