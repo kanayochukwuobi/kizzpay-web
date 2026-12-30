@@ -142,7 +142,7 @@ export default function AdminDashboardPage() {
         {superAdminAccess && <Link href="/admin/paystack-transfers" className="kp-portal-nav-item"><Banknote size={18} /> Paystack approvals</Link>}
         {superAdminAccess && <Link href="/admin/refund-history" className="kp-portal-nav-item"><ClipboardList size={18} /> Refund history</Link>}
         {superAdminAccess && <Link href="/admin/refund-history-access" className="kp-portal-nav-item"><ClipboardList size={18} /> Refund access audit</Link>}
-        {superAdminAccess && <Link href="/admin/read-access-audit" className="kp-portal-nav-item"><ClipboardList size={18} /> Admin read-access audit</Link>
+        {superAdminAccess && <Link href="/admin/read-access-audit" className="kp-portal-nav-item"><ClipboardList size={18} /> Admin read-access audit</Link>}
         <Link href="/admin/withdrawals" className="kp-portal-nav-item"><ClipboardList size={18} /> Withdrawals</Link>
         <div className="kp-portal-nav-label">PLATFORM</div>
         <span className="kp-portal-nav-item muted"><Users size={18} /> Users <small>SOON</small></span>
