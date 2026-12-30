@@ -1,9 +1,16 @@
 import express from "express";
 import { randomUUID } from "node:crypto";
 import { createAdminAuditOutboxEvent } from "./adminAuditOutbox.js";
+import { safePublicUrl } from "./safePublicUrl.js";
 
 const STATUSES = new Set(["active", "coming_soon", "disabled"]);
 const AUDIT_SAFE_FIELDS = new Set(["name", "code", "logoUrl", "prefixes", "status", "sortOrder", "active"]);
+
+function validDocumentId(value) {
+  return typeof value === "string" && value.length > 0
+    && value !== "." && value !== ".." && !value.includes("/")
+    && !/^__.*__$/.test(value) && Buffer.byteLength(value, "utf8") <= 1500;
+}
 
 function invalid(message, status = 400) {
   const error = new Error(message);
@@ -18,14 +25,15 @@ function validateNetwork(input) {
   const prefixes = input?.prefixes;
   const status = input?.status || "active";
   const sortOrder = Number(input?.sortOrder ?? 0);
+  const safeLogoUrl = safePublicUrl(logoUrl);
   if (!name || name.length > 60 || !/^[A-Z0-9_-]{2,20}$/.test(code)
-    || logoUrl.length > 2048 || (logoUrl && !/^https:\/\//i.test(logoUrl))
+    || logoUrl.length > 2048 || (logoUrl && (!safeLogoUrl || !/^https:\/\//i.test(safeLogoUrl)))
     || !Array.isArray(prefixes) || prefixes.length > 40
     || prefixes.some((prefix) => typeof prefix !== "string" || !/^\d{3,6}$/.test(prefix))
     || !STATUSES.has(status) || !Number.isInteger(sortOrder) || sortOrder < 0 || sortOrder > 100000) {
     throw invalid("The airtime network details are invalid or incomplete.");
   }
-  return { name, code, logoUrl, prefixes: [...new Set(prefixes)], status, active: status === "active", sortOrder };
+  return { name, code, logoUrl: safeLogoUrl, prefixes: [...new Set(prefixes)], status, active: status === "active", sortOrder };
 }
 
 function changedFieldsFor(operation, network) {
@@ -60,8 +68,7 @@ export function createAirtimeNetworkAdminRouter({ getDb, requireFirebaseAuth, re
       }
 
       const suppliedId = String(req.params.networkId || "").trim();
-      if (operation !== "create"
-        && (!suppliedId || suppliedId.includes("/") || Buffer.byteLength(suppliedId, "utf8") > 1500)) {
+      if (operation !== "create" && !validDocumentId(suppliedId)) {
         throw invalid("The airtime network identifier is invalid.");
       }
 

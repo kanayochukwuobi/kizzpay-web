@@ -281,6 +281,27 @@ test("airtime network mutation rejects invalid fields, unknown status and missin
   });
 });
 
+test("airtime network writes reject credential-bearing logo URLs and invalid document IDs", async () => {
+  await withApi(async (base, state) => {
+    const unsafeLogo = await fetch(base + "/api/admin/airtime-networks", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...valid, logoUrl: "https://user:password@example.com/logo.png" }),
+    });
+    assert.equal(unsafeLogo.status, 400);
+    assert.equal(state.networks.size, 0);
+
+    const invalidId = await fetch(base + "/api/admin/airtime-networks/__reserved__", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(valid),
+    });
+    assert.equal(invalidId.status, 400);
+    assert.equal(state.networks.size, 0);
+    assert.equal(state.auditRecords.size, 0);
+  });
+});
+
 test("airtime network mutation requires authentication and a verified actor UID", async () => {
   await withApi(async (base) => {
     const unauthorized = await fetch(base + "/api/admin/airtime-networks", {
