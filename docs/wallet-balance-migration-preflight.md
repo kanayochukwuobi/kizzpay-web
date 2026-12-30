@@ -45,7 +45,7 @@ The preflight owner set must be the union of:
 - `withdrawalRequests.ownerUid`; and
 - `walletBalanceMigrations.ownerUid`.
 
-Every collection must be paginated to exhaustion. A failed query, missing page, malformed owner field, duplicate identity, or incomplete scan blocks the report from being considered complete. Orphan documents with no usable owner must be reported separately rather than silently omitted.
+Every collection must be paginated to exhaustion. A failed query, missing page, malformed owner field, duplicate identity, or incomplete scan blocks the report from being considered complete. Orphan documents with no usable owner must be reported separately rather than silently omitted. A user document with no ledger, payment, funding, withdrawal, summary or migration-marker history is classified as `EMPTY_WALLET_NOT_INITIALIZED`; it is not treated as a migrated wallet with four missing summaries.
 
 The preflight must not use a capped sample. The page size may be bounded, but the scan must continue until the source confirms there are no more documents.
 
@@ -80,7 +80,7 @@ Classify the marker as:
 - `unsupported_version`; or
 - `invalid_or_unavailable`.
 
-Block the owner when the marker is `running`, has an unsupported version, has malformed fields, or cannot be read. Do not infer that a `running` marker is stale or safe to clear from its age.
+Block the owner when the marker is `running`, has an unsupported version, has malformed fields, or cannot be read. A `complete_v1` marker must also contain a non-negative safe-integer `ledgerRecords` count and valid `completedAt` and `updatedAt` timestamps. `startedAt` is optional because the first-use empty-wallet initializer does not write it. Do not infer that a `running` marker is stale or safe to clear from its age.
 
 A `complete_v1` marker with one or more missing or invalid summary documents is also a blocker. The marker must not be treated as proof that all balances are correct.
 
@@ -133,7 +133,7 @@ Payment records in `walletPayments` are identified by SHA-256 of the payment ref
 For every payment:
 - If `ledgerId` is present, require it to equal the deterministic ledger ID for `payment:<reference>`.
 - If the payment is `credited`, require a matching ledger document, owner, idempotency key, fingerprint and balanced wallet-credit journal for the exact payment amount.
-- If a ledger exists while the payment is not in a state consistent with a posted credit, flag the record for manual review.
+- If a ledger exists while the payment is not `credited`, block the owner: the current settlement path commits the payment status and journal atomically.
 - If a credited payment has no saved ledger link, or its linked ledger is missing or mismatched, block the owner.
 - Detect duplicate references and payment document IDs that do not match the reference-derived identity.
 
@@ -148,7 +148,7 @@ Also scan funding requests in the reverse direction. A reservation with no payme
 
 Legacy payment records without an `idempotencyRequestId` are classified as `legacy_not_recorded`, not silently declared valid or invalid. They require explicit manual review and must not be silently linked to an arbitrary reservation.
 
-Refund fields such as `refundStatus`, `refundAmountMinor` and provider refund references are reconciliation evidence only. They must not be used to invent a wallet debit or to reduce the ledger-derived posted balance. Where a refund is pending, processing, needs attention, processed or partially processed and its accounting effect is not represented by an independently validated ledger journal, flag the owner for manual review. A payment status alone is not proof that the customer's wallet was debited or restored.
+Refund fields such as `refundStatus`, `refundAmountMinor` and provider refund references are reconciliation evidence only. They must not be used to invent a wallet debit or to reduce the ledger-derived posted balance. Validate the stored refund amount, NGN currency, Test Mode domain, update timestamp, optional reference and processed timestamp against the refund-store schema. A pending, processing or needs-attention refund requires manual review. A processed or partially-refunded provider refund on a payment that is already `credited` must have `refundSettlementRequired === true` and remains a manual-review item because the wallet-side accounting has no independently validated refund journal. A fully refunded payment that was never credited is represented by payment status `refunded` with `refundSettlementRequired === false`; after metadata validation this is informational and does not reduce any wallet balance. A partial refund on an uncredited payment remains manual review because the unrefunded remainder is unresolved. A failed refund attempt is informational and does not imply a wallet debit. Contradictory flags, statuses or malformed metadata block the owner. A payment status alone is not proof that the customer's wallet was debited or restored.
 
 Funding-request states such as `initializing`, `ready` and `uncertain` do not themselves change the posted wallet balance. They must be reconciled to their parent payment, but their `amountMinor` must never be counted as a wallet credit.
 
@@ -210,7 +210,7 @@ It must not clear, delete, reset, or complete a marker, and must not retry the o
 
 ## 11. Fixture-based test coverage
 
-The fixture suite in `backend/test/walletBalancePreflight.test.js` currently exercises 28 test cases covering:
+The fixture suite in `backend/test/walletBalancePreflight.test.js` currently exercises 38 test cases covering:
 
 1. A consistent snapshot is reported as `READY_FOR_MANUAL_REVIEW`, with a masked owner key and `migrationAuthorized: false`.
 2. Owner discovery includes users and owners found only in ledger, payment, funding-request, withdrawal-request, wallet-summary, and migration-marker collections.
@@ -240,6 +240,16 @@ The fixture suite in `backend/test/walletBalancePreflight.test.js` currently exe
 26. A credited payment journal whose normalized creation timestamp differs from the payment record is blocked.
 27. A non-credited payment whose saved ledger pointer has no corresponding journal is blocked.
 28. A funding-request document ID that is not a 64-character lowercase hexadecimal digest is blocked.
+29. A genuinely new owner with no financial history or marker is classified as uninitialized rather than as a migrated wallet with missing summaries.
+30. A fully refunded payment that was never credited is accepted as informational without changing the ledger-derived balance.
+31. A processed refund on a credited payment is blocked when `refundSettlementRequired` is missing or false.
+32. A failed provider refund attempt is informational and is not treated as a wallet debit.
+33. Refund metadata outside the payment store's NGN Test Mode schema is blocked.
+34. A refund settlement flag without a refund state is blocked.
+35. An uncredited partial refund with an unresolved remainder requires manual review.
+36. A processed refund without `refundProcessedAt` is blocked.
+37. A non-credited payment with an existing funding journal is blocked.
+38. A complete migration marker with an invalid ledger count or missing completion timestamps is blocked.
 
 The suite is automatically included by `backend/scripts/runUnitTests.js`, which discovers `*.test.js` files. It has not been executed in this work session. Pagination and Firestore read failures are covered separately by the collector and adapter fixture suites.
 
@@ -327,7 +337,7 @@ The new collector test file at backend/test/walletBalancePreflightCollector.test
 The adapter fixture suite at backend/test/firestoreWalletBalancePreflightSource.test.js contains seven cases: one read-only transaction covers all seven collections and multiple pages; a collection read failure aborts the result; a mismatched QuerySnapshot.readTime is rejected; a database without transaction support is rejected; and a timestamp finer than microsecond precision is rejected; an out-of-window recent timestamp and a PITR request without explicit confirmation are also rejected. These tests use a mocked database and do not contact Firestore or load credentials. They have not been executed.
 
 
-The core fixture set now consists of 28 pure-analyzer cases, 12 generic collector cases and seven mocked Firestore Admin adapter cases (47 total core cases). Timestamp-policy and fixture-only CLI coverage is listed in the later operations sections. None have been executed in this work session.
+The core fixture set now consists of 38 pure-analyzer cases, 12 generic collector cases and seven mocked Firestore Admin adapter cases (57 total core cases). Timestamp-policy and fixture-only CLI coverage is listed in the later operations sections. None have been executed in this work session.
 
 
 ## 14. Operator-selected snapshot time
@@ -365,9 +375,9 @@ This command is a local integration fixture only. It does not prove that the Fir
 
 ## 16. Updated fixture coverage
 
-The added tests increase the documented fixture-only coverage to 64 cases across five files:
+The added tests increase the documented fixture-only coverage to 74 cases across five files:
 
-- Analyzer: 28 fixture cases in `backend/test/walletBalancePreflight.test.js`.
+- Analyzer: 38 fixture cases in `backend/test/walletBalancePreflight.test.js`.
 - Collector: 12 cases in `backend/test/walletBalancePreflightCollector.test.js`, including the time-budget abort.
 - Firestore adapter: 7 mocked cases in `backend/test/firestoreWalletBalancePreflightSource.test.js`, including recent-read age and PITR confirmation.
 - Timestamp policy: 13 cases in `backend/test/walletPreflightReadTime.test.js`.
