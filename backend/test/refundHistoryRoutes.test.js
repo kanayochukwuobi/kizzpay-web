@@ -232,7 +232,8 @@ test("refund history reports legacy aggregate-only payments without inventing ch
   }, {
     paymentDocument: {
       id: paymentId,
-      data: { ...safePayment, refundRecordCount: undefined, refundProviderIds: undefined },
+      data: Object.fromEntries(Object.entries(safePayment)
+        .filter(([key]) => !["refundRecordCount", "refundProviderIds"].includes(key))),
     },
   });
 });
