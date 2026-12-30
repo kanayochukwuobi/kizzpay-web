@@ -517,6 +517,10 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
         throw new TypeError("A valid owner approval request is required.");
       }
       const ref = requestCollection.doc(requestId);
+      const eventId = randomUUID();
+      const auditRef = db.collection("adminAuditOutbox").doc(eventId);
+      const occurredAtMs = now();
+      const occurredAt = new Date(occurredAtMs).toISOString();
       return db.runTransaction(async (transaction) => {
         const snapshot = await transaction.get(ref);
         if (!snapshot.exists) throw fail("Withdrawal request was not found.", "WITHDRAWAL_NOT_FOUND");
@@ -525,14 +529,12 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           throw fail("This withdrawal is not awaiting owner approval.", "WITHDRAWAL_OWNER_APPROVAL_NOT_REQUIRED");
         }
         const claimedAt = current.ownerApprovalProcessingAt;
-        const claimedAtMs = claimedAt instanceof Date ? claimedAt.getTime()
-          : typeof claimedAt?.toMillis === "function" ? claimedAt.toMillis()
-            : typeof claimedAt === "string" ? Date.parse(claimedAt) : NaN;
+        const claimedAtMs = timestampMillis(claimedAt);
         if (current.ownerApprovalStatus === "approved") {
           if (!Number.isFinite(claimedAtMs)) {
             throw fail("This withdrawal has already been approved.", "WITHDRAWAL_OWNER_APPROVAL_NOT_REQUIRED");
           }
-          if (now() - claimedAtMs < 120_000) {
+          if (occurredAtMs - claimedAtMs < 120_000) {
             throw fail("This withdrawal approval is already being processed.", "WITHDRAWAL_OWNER_APPROVAL_IN_PROGRESS");
           }
         }
@@ -545,8 +547,8 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           id: requestId,
           ownerApprovalStatus: "approved",
           ownerApprovedBy: operatorUid.trim(),
-          ownerApprovedAt: current.ownerApprovedAt || new Date(now()).toISOString(),
-          ownerApprovalProcessingAt: new Date(now()),
+          ownerApprovedAt: current.ownerApprovedAt || occurredAt,
+          ownerApprovalProcessingAt: new Date(occurredAtMs),
         };
         transaction.update(ref, {
           ownerApprovalStatus: "approved",
@@ -554,6 +556,25 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           ownerApprovedAt: updated.ownerApprovedAt,
           ownerApprovalProcessingAt: updated.ownerApprovalProcessingAt,
           updatedAt: serverTimestamp(),
+        });
+        transaction.create(auditRef, {
+          eventId,
+          category: "admin_audit",
+          action: recovered ? "withdrawal_owner_approval_recovered" : "withdrawal_owner_approval_started",
+          outcome: "succeeded",
+          severity: "info",
+          actorUid: operatorUid.trim(),
+          resourceType: "withdrawalRequests",
+          resourceId: requestId,
+          changedFields: [
+            "ownerApprovalProcessingAt",
+            "ownerApprovalStatus",
+            "ownerApprovedAt",
+            "ownerApprovedBy",
+          ],
+          method: "POST",
+          occurredAt,
+          expiresAt: new Date(occurredAtMs + 90 * 24 * 60 * 60 * 1000),
         });
         return Object.freeze({ ...updated, ownerApprovalRecovered: recovered });
       });
@@ -564,6 +585,10 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
         throw new TypeError("A valid owner approval completion is required.");
       }
       const ref = requestCollection.doc(requestId);
+      const eventId = randomUUID();
+      const auditRef = db.collection("adminAuditOutbox").doc(eventId);
+      const occurredAtMs = now();
+      const occurredAt = new Date(occurredAtMs).toISOString();
       return db.runTransaction(async (transaction) => {
         const snapshot = await transaction.get(ref);
         if (!snapshot.exists) throw fail("Withdrawal request was not found.", "WITHDRAWAL_NOT_FOUND");
@@ -576,6 +601,20 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           ownerApprovalCompletedAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+        transaction.create(auditRef, {
+          eventId,
+          category: "admin_audit",
+          action: "withdrawal_owner_approval_completed",
+          outcome: "succeeded",
+          severity: "info",
+          actorUid: operatorUid.trim(),
+          resourceType: "withdrawalRequests",
+          resourceId: requestId,
+          changedFields: ["ownerApprovalCompletedAt", "ownerApprovalProcessingAt"],
+          method: "POST",
+          occurredAt,
+          expiresAt: new Date(occurredAtMs + 90 * 24 * 60 * 60 * 1000),
+        });
         return Object.freeze({ status: "approved" });
       });
     },
@@ -585,6 +624,10 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
         throw new TypeError("A valid owner approval release is required.");
       }
       const ref = requestCollection.doc(requestId);
+      const eventId = randomUUID();
+      const auditRef = db.collection("adminAuditOutbox").doc(eventId);
+      const occurredAtMs = now();
+      const occurredAt = new Date(occurredAtMs).toISOString();
       return db.runTransaction(async (transaction) => {
         const snapshot = await transaction.get(ref);
         if (!snapshot.exists) return Object.freeze({ released: false });
@@ -597,6 +640,25 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           ownerApprovedAt: null,
           ownerApprovalProcessingAt: null,
           updatedAt: serverTimestamp(),
+        });
+        transaction.create(auditRef, {
+          eventId,
+          category: "admin_audit",
+          action: "withdrawal_owner_approval_released",
+          outcome: "succeeded",
+          severity: "warning",
+          actorUid: operatorUid.trim(),
+          resourceType: "withdrawalRequests",
+          resourceId: requestId,
+          changedFields: [
+            "ownerApprovalProcessingAt",
+            "ownerApprovalStatus",
+            "ownerApprovedAt",
+            "ownerApprovedBy",
+          ],
+          method: "POST",
+          occurredAt,
+          expiresAt: new Date(occurredAtMs + 90 * 24 * 60 * 60 * 1000),
         });
         return Object.freeze({ released: true });
       });
