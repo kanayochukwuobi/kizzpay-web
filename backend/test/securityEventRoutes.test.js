@@ -29,7 +29,9 @@ test("security events are returned in bounded pages with only safe fields", asyn
       query = args;
       return {
         documents: [{ id: "event-1", data: {
-          category: "rate_limit", severity: "warning", statusCode: 429,
+          category: "admin_audit", action: "admin_resource_mutation_failed",
+          attemptedAction: "admin_resource_updated", outcome: "rejected",
+          severity: "warning", statusCode: 400,
           method: "GET", path: "/api/wallets", actorUid: null,
           ipHash: "hashed-value", userAgent: "browser", occurredAt: "2026-12-23T00:00:00.000Z",
           expiresAt: "private-expiry",
@@ -44,7 +46,10 @@ test("security events are returned in bounded pages with only safe fields", asyn
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("cache-control"), "no-store");
     const body = await response.json();
-    assert.equal(body.events[0].category, "rate_limit");
+    assert.equal(body.events[0].category, "admin_audit");
+    assert.equal(body.events[0].action, "admin_resource_mutation_failed");
+    assert.equal(body.events[0].attemptedAction, "admin_resource_updated");
+    assert.equal(body.events[0].outcome, "rejected");
     assert.equal(body.events[0].ipHash, "hashed-value");
     assert.equal(body.events[0].droppedPreviousWindow, 7);
     assert.equal("expiresAt" in body.events[0], false);
