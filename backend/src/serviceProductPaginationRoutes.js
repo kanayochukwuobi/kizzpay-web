@@ -40,6 +40,7 @@ function validProduct(product) {
 
 export function createServiceProductPaginationRouter({
   readCollectionPage,
+  readServiceCataloguePage = readCollectionPage,
   getDb,
   requireFirebaseAuth,
   requireSuperAdmin,
@@ -74,7 +75,7 @@ export function createServiceProductPaginationRouter({
 
     try {
       if (!admin) {
-        const serviceStatus = await inspectServiceAvailability(readCollectionPage, SERVICE_NAMES[service]);
+        const serviceStatus = await inspectServiceAvailability(readServiceCataloguePage, SERVICE_NAMES[service]);
         if (serviceStatus.inconsistent) return res.status(503).json({ error: "Service availability is temporarily unavailable." });
         if (!serviceStatus.active) return res.status(404).json({ error: "This service is currently unavailable." });
       }

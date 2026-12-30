@@ -33,6 +33,7 @@ function mapPlan(document) {
 
 export function createDataPlanPaginationRouter({
   readCollectionPage,
+  readServiceCataloguePage = readCollectionPage,
   readDocument,
   cursorSecret,
   pageSize = PAGE_SIZE,
@@ -84,7 +85,7 @@ export function createDataPlanPaginationRouter({
     }
     try {
       if (!await requireMigrationReady(res)) return;
-      const service = await inspectServiceAvailability(readCollectionPage, "Mobile Data");
+      const service = await inspectServiceAvailability(readServiceCataloguePage, "Mobile Data");
       if (service.inconsistent) return res.status(503).json({ error: "Mobile Data availability is temporarily unavailable." });
       if (!service.active) return res.status(404).json({ error: "Mobile Data is currently unavailable." });
       if (!await requireActiveNetwork(networkId, res)) return;

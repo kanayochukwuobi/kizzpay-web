@@ -222,16 +222,20 @@ app.get("/api/health", (_req, res) => {
 
 app.use("/api", createCatalogueRouter({
   projectId: FIREBASE_PROJECT_ID,
-  readCollectionPage: readCatalogueCollectionPage,
+  // Service availability is control-plane state; bypass the public page cache
+  // so administrative disable actions take effect immediately.
+  readCollectionPage: readCatalogueCollectionPageUncached,
 }));
 
 app.use("/api", createAirtimeNetworkPaginationRouter({
   readCollectionPage: readCatalogueCollectionPage,
+  readServiceCataloguePage: readCatalogueCollectionPageUncached,
   cursorSecret: process.env.CATALOGUE_CURSOR_SECRET,
 }));
 
 app.use("/api", createDataPlanPaginationRouter({
   readCollectionPage: readCatalogueCollectionPage,
+  readServiceCataloguePage: readCatalogueCollectionPageUncached,
   readDocument: readCatalogueDocument,
   cursorSecret: process.env.CATALOGUE_CURSOR_SECRET,
 }));
@@ -249,6 +253,7 @@ app.use("/api/admin/data-plans", createDataPlanAdminRouter({
 app.use("/api", createServiceProductPaginationRouter({
   recordReadAccess: adminReadAccessRecorder,
   readCollectionPage: readCatalogueCollectionPage,
+  readServiceCataloguePage: readCatalogueCollectionPageUncached,
   getDb: () => getFirestore(getFirebaseAdminApp()),
   requireFirebaseAuth,
   requireSuperAdmin,
@@ -264,6 +269,7 @@ app.use("/api/admin/service-products", createServiceProductAdminRouter({
 app.use("/api", createGamePaginationRouter({
   recordReadAccess: adminReadAccessRecorder,
   readCollectionPage: readCatalogueCollectionPage,
+  readServiceCataloguePage: readCatalogueCollectionPageUncached,
   readDocument: readCatalogueDocument,
   requireFirebaseAuth,
   requireAdmin,

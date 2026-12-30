@@ -37,7 +37,7 @@ function mapPack({ id, data = {} }) {
 }
 
 export function createGamePaginationRouter({
-  readCollectionPage, readDocument, requireFirebaseAuth, requireAdmin, recordReadAccess, cursorSecret,
+  readCollectionPage, readServiceCataloguePage = readCollectionPage, readDocument, requireFirebaseAuth, requireAdmin, recordReadAccess, cursorSecret,
   gamePageSize = GAME_PAGE_SIZE, packPageSize = PACK_PAGE_SIZE, adminPageSize = ADMIN_PAGE_SIZE,
 }) {
   if (typeof readCollectionPage !== "function" || typeof readDocument !== "function"
@@ -83,7 +83,7 @@ export function createGamePaginationRouter({
 
   router.get("/games/page", async (req, res) => {
     try {
-      const service = await inspectServiceAvailability(readCollectionPage, "Games");
+      const service = await inspectServiceAvailability(readServiceCataloguePage, "Games");
       if (service.inconsistent) return res.status(503).json({ error: "Games availability is temporarily unavailable." });
       if (!service.active) return res.status(404).json({ error: "Games are currently unavailable." });
       return page(req, res, {
