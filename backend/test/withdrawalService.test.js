@@ -526,6 +526,42 @@ test("lists only safe Paystack OTP approval details for the owner queue", async 
   assert.equal(calls.some((call) => call.method === "listOtpPendingRequests"), true);
 });
 
+test("approval verification does not race an active OTP finalization claim", async () => {
+  const { service, calls, request } = makeHarness({
+    initiatedStatus: "otp",
+    verificationStatus: "otp",
+  });
+  await service.createRequest({
+    ownerUid: "customer-a", amount: "2000.00", beneficiaryId, idempotencyKey,
+  });
+  request.providerStatus = "otp_processing";
+  request.otpFinalizationClaimId = "33333333-3333-4333-8333-333333333333";
+  request.otpFinalizationClaimedAt = new Date();
+  await assert.rejects(
+    () => service.verifyPaystackTransferApproval({ requestId }),
+    (error) => error.code === "OTP_APPROVAL_IN_PROGRESS",
+  );
+  assert.equal(calls.some((call) => call.method === "verifyTransfer"), false);
+});
+
+test("approval verification refuses malformed OTP finalization lease metadata", async () => {
+  const { service, calls, request } = makeHarness({
+    initiatedStatus: "otp",
+    verificationStatus: "otp",
+  });
+  await service.createRequest({
+    ownerUid: "customer-a", amount: "2000.00", beneficiaryId, idempotencyKey,
+  });
+  request.providerStatus = "otp_processing";
+  request.otpFinalizationClaimId = "33333333-3333-4333-8333-333333333333";
+  request.otpFinalizationClaimedAt = "not-a-timestamp";
+  await assert.rejects(
+    () => service.verifyPaystackTransferApproval({ requestId }),
+    (error) => error.code === "OTP_APPROVAL_CLAIM_STATE_INVALID",
+  );
+  assert.equal(calls.some((call) => call.method === "verifyTransfer"), false);
+});
+
 test("finalizes an OTP transfer server-side and settles only after exact Test Mode verification", async () => {
   const { service, calls, request } = makeHarness({
     initiatedStatus: "otp",

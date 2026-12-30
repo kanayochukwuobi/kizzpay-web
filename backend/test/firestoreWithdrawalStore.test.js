@@ -1167,6 +1167,67 @@ test("does not restore an OTP claim after a transfer has already settled", async
 });
 
 
+test("markPending preserves a fresh OTP finalization claim during concurrent reconciliation", async () => {
+  const { store, beneficiary } = await setup();
+  const reserved = await store.reserve(reservation({ beneficiaryId: beneficiary.id }));
+  await store.markPending({
+    ownerUid: "customer-a",
+    requestId: reserved.request.id,
+    providerStatus: "otp",
+    transferCode: "TRF_test12345",
+  });
+  const claimed = await store.claimOtpFinalization({
+    requestId: reserved.request.id,
+    operatorUid: "configured-super-admin",
+  });
+  const reconciled = await store.markPending({
+    ownerUid: "customer-a",
+    requestId: reserved.request.id,
+    providerStatus: "otp",
+    verificationReason: "approval_required",
+  });
+  assert.deepEqual(reconciled, { status: "pending", claimPreserved: true });
+  const request = await store.getRequestForAdmin(reserved.request.id);
+  assert.equal(request.providerStatus, "otp_processing");
+  assert.equal(request.otpFinalizationClaimId, claimed.otpFinalizationClaimId);
+  await assert.rejects(
+    () => store.claimOtpFinalization({
+      requestId: reserved.request.id,
+      operatorUid: "second-super-admin",
+    }),
+    (error) => error.code === "OTP_APPROVAL_IN_PROGRESS",
+  );
+});
+
+test("markPending fails closed when an OTP finalization claim is malformed", async () => {
+  const { store, beneficiary, documents } = await setup();
+  const reserved = await store.reserve(reservation({ beneficiaryId: beneficiary.id }));
+  await store.markPending({
+    ownerUid: "customer-a",
+    requestId: reserved.request.id,
+    providerStatus: "otp",
+    transferCode: "TRF_test12345",
+  });
+  const requestPath = "withdrawalRequests/" + reserved.request.id;
+  documents.set(requestPath, {
+    ...documents.get(requestPath),
+    providerStatus: "otp_processing",
+    otpFinalizationClaimId: "malformed",
+    otpFinalizationClaimedAt: "not-a-timestamp",
+  });
+  await assert.rejects(
+    () => store.markPending({
+      ownerUid: "customer-a",
+      requestId: reserved.request.id,
+      providerStatus: "otp",
+    }),
+    (error) => error.code === "OTP_APPROVAL_CLAIM_STATE_INVALID",
+  );
+  const request = await store.getRequestForAdmin(reserved.request.id);
+  assert.equal(request.providerStatus, "otp_processing");
+  assert.equal(request.otpFinalizationClaimId, "malformed");
+});
+
 test("makes abandoned OTP finalization claims visible again after the lease expires", async () => {
   const { store, documents, beneficiary } = await setup();
   const reserved = await store.reserve(reservation({ beneficiaryId: beneficiary.id }));

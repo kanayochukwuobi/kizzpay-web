@@ -383,6 +383,67 @@ test("real Firestore OTP resend leases serialize concurrent resend and finalizat
 });
 
 
+test("real Firestore reconciliation preserves an active OTP finalization claim", {
+  skip: !process.env.FIRESTORE_EMULATOR_HOST,
+}, async () => {
+  const ownerUid = "emulator-otp-preserve-" + randomUUID();
+  const migrationRef = db.collection("walletBalanceMigrations")
+    .doc(buildWalletBalanceMigrationDocumentId(ownerUid));
+  const balanceRef = db.collection("walletAccounts")
+    .doc(buildWalletBalanceDocumentId(ownerUid, "spend", "NGN"));
+  await migrationRef.create({ ownerUid, status: "complete", version: 1 });
+  await balanceRef.create({
+    ownerUid, walletType: "spend", currency: "NGN",
+    balanceMinor: 50000, reservedMinor: 0,
+  });
+  const beneficiary = await withdrawalStore.saveBeneficiary({
+    ownerUid,
+    recipientCode: "RCP_" + randomUUID().replaceAll("-", ""),
+    recipientId: 12345678,
+    bankCode: "057",
+    bankName: "Zenith Bank",
+    accountName: "Synthetic OTP Preserve Test",
+    accountNumberLast4: "0001",
+  });
+  const reserved = await withdrawalStore.reserve({
+    ownerUid,
+    beneficiaryId: beneficiary.id,
+    idempotencyKey: "otp-finalize-preserve-" + randomUUID(),
+    amountMinor: 20000,
+    feeMinor: 2000,
+    transferAmountMinor: 18000,
+    minimumMinor: 10000,
+  });
+  await withdrawalStore.markPending({
+    ownerUid,
+    requestId: reserved.request.id,
+    providerStatus: "otp",
+    transferCode: "TRF_" + randomUUID().replaceAll("-", ""),
+  });
+  const claim = await withdrawalStore.claimOtpFinalization({
+    requestId: reserved.request.id,
+    operatorUid: "emulator-super-admin",
+  });
+  const marked = await withdrawalStore.markPending({
+    ownerUid,
+    requestId: reserved.request.id,
+    providerStatus: "otp",
+    verificationReason: "approval_required",
+  });
+  assert.deepEqual(marked, { status: "pending", claimPreserved: true });
+  const stored = await withdrawalStore.getRequestForAdmin(reserved.request.id);
+  assert.equal(stored.providerStatus, "otp_processing");
+  assert.equal(stored.otpFinalizationClaimId, claim.otpFinalizationClaimId);
+  await assert.rejects(
+    () => withdrawalStore.claimOtpFinalization({
+      requestId: reserved.request.id,
+      operatorUid: "emulator-second-super-admin",
+    }),
+    (error) => error.code === "OTP_APPROVAL_IN_PROGRESS",
+  );
+});
+
+
 test("real Firestore fences release to the exact OTP finalization claim", {
   skip: !process.env.FIRESTORE_EMULATOR_HOST,
 }, async () => {

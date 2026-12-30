@@ -1217,6 +1217,23 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
         if (current.status === "successful" || ["failed", "reversed"].includes(current.status)) {
           return Object.freeze({ status: current.status });
         }
+        if (current.providerStatus === "otp_processing") {
+          const claimStartedAtMs = timestampMillis(current.otpFinalizationClaimedAt);
+          const currentTimeMs = now();
+          if (!validUuid(current.otpFinalizationClaimId)
+            || !Number.isSafeInteger(currentTimeMs) || !Number.isFinite(claimStartedAtMs)
+            || claimStartedAtMs > currentTimeMs) {
+            throw fail(
+              "The existing OTP approval claim has invalid lease data. Keep the request on hold for manual review.",
+              "OTP_APPROVAL_CLAIM_STATE_INVALID",
+            );
+          }
+          if (currentTimeMs - claimStartedAtMs < 120_000) {
+            // A webhook or separate status read must not clear an active
+            // finalization claim while its provider command may still be running.
+            return Object.freeze({ status: "pending", claimPreserved: true });
+          }
+        }
         const safeStatus = ["pending", "otp", "success", "unknown"].includes(providerStatus)
           ? providerStatus : "unknown";
         const meaningfulTransition = current.status !== "pending"

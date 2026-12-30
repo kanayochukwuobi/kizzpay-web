@@ -686,6 +686,25 @@ export function createWithdrawalService({
         const reconciled = await reconcileStaleOtpResend(requestId, request);
         return reconciled.checked;
       }
+      if (request.providerStatus === "otp_processing") {
+        const claimStartedAtMs = timestampMillis(request.otpFinalizationClaimedAt);
+        const currentTime = now();
+        const currentTimeMs = currentTime instanceof Date ? currentTime.getTime()
+          : typeof currentTime === "number" ? currentTime : Date.parse(currentTime);
+        if (!Number.isFinite(claimStartedAtMs) || !Number.isFinite(currentTimeMs)
+          || claimStartedAtMs > currentTimeMs) {
+          throw serviceError(
+            "The existing OTP approval claim has invalid lease data. Keep the request on hold for manual review.",
+            "OTP_APPROVAL_CLAIM_STATE_INVALID",
+          );
+        }
+        if (currentTimeMs - claimStartedAtMs < 120_000) {
+          throw serviceError(
+            "An OTP approval is still being processed. Check its status after the active claim expires.",
+            "OTP_APPROVAL_IN_PROGRESS",
+          );
+        }
+      }
       try {
         return await verifyAndSettle(request.ownerUid, request);
       } catch (error) {
