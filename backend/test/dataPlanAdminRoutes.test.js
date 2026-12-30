@@ -85,3 +85,113 @@ test("admin data-plan list rejects malformed or expired cursors", async () => {
     assert.equal(response.status, 400);
   });
 });
+
+function createMutationDb({ failOutbox = false } = {}) {
+  const committed = [];
+  const refs = {
+    "catalogueMigrationState/dataPlanCategories": { path: "catalogueMigrationState/dataPlanCategories", id: "dataPlanCategories" },
+    "airtimeNetworks/network-1": { path: "airtimeNetworks/network-1", id: "network-1" },
+  };
+  const makeRef = (collection, id) => ({ id, path: collection + "/" + id });
+  const db = {
+    committed,
+    doc(path) {
+      return refs[path] || { path, id: path.split("/").at(-1) };
+    },
+    collection(name) {
+      return {
+        doc(id) {
+          return makeRef(name, id || (name === "dataPlans" ? "generated-plan-1" : "generated-id"));
+        },
+      };
+    },
+    async runTransaction(callback) {
+      const staged = [];
+      const tx = {
+        async get(ref) {
+          if (ref.path === "catalogueMigrationState/dataPlanCategories") {
+            return { exists: true, data: () => ({ status: "ready", version: 1 }) };
+          }
+          if (ref.path === "airtimeNetworks/network-1") {
+            return { exists: true, data: () => ({ name: "Network One", code: "N1" }) };
+          }
+          return { exists: false, data: () => ({}) };
+        },
+        set(ref, data, options) { staged.push({ kind: "set", path: ref.path, data, options }); },
+        delete(ref) { staged.push({ kind: "delete", path: ref.path }); },
+        create(ref, data) {
+          if (failOutbox && ref.path.startsWith("adminAuditOutbox/")) {
+            throw new Error("synthetic outbox failure");
+          }
+          staged.push({ kind: "create", path: ref.path, data });
+        },
+      };
+      const result = await callback(tx);
+      committed.push(...staged);
+      return result;
+    },
+  };
+  return db;
+}
+
+async function withMutationApi(db, run) {
+  const app = express();
+  app.use(express.json());
+  app.use("/api", (req, _res, next) => {
+    req.firebaseUser = { uid: "synthetic-admin-uid" };
+    next();
+  });
+  const { createAdminAuditRecorder } = await import("../src/adminAuditRecorder.js");
+  app.use("/api", createAdminAuditRecorder({ writeEvent: async () => {} }));
+  app.use("/api/admin/data-plans", createDataPlanAdminRouter({
+    getDb: () => db,
+    requireFirebaseAuth: (_req, _res, next) => next(),
+    requireAdmin: (_req, _res, next) => next(),
+    readCollectionPage: async () => ({ documents: [], hasMore: false, nextCursor: null }),
+    readDocument: async () => ({ data: { status: "ready", version: 1 } }),
+    cursorSecret: SECRET,
+  }));
+  const server = createServer(app);
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try { await run("http://127.0.0.1:" + server.address().port); }
+  finally { await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())); }
+}
+
+test("data-plan creation commits the plan and its masked-field audit outbox row together", async () => {
+  const db = createMutationDb();
+  await withMutationApi(db, async (base) => {
+    const response = await fetch(base + "/api/admin/data-plans/", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        name: "Starter", networkId: "network-1", dataAmount: "1GB", validity: "30 days",
+        categoryLabel: "Basic", price: 500, email: "not-recorded@example.invalid",
+      }),
+    });
+    assert.equal(response.status, 201);
+    const planWrite = db.committed.find((item) => item.path === "dataPlans/generated-plan-1");
+    const auditWrite = db.committed.find((item) => item.path.startsWith("adminAuditOutbox/"));
+    assert.ok(planWrite);
+    assert.ok(auditWrite);
+    assert.equal(auditWrite.data.resourceId, "generated-plan-1");
+    assert.equal(auditWrite.data.actorUid, "synthetic-admin-uid");
+    assert.deepEqual(auditWrite.data.changedFields, ["categoryLabel", "dataAmount", "name", "networkId", "price", "validity"]);
+    assert.equal(JSON.stringify(auditWrite.data).includes("not-recorded@example.invalid"), false);
+  });
+});
+
+test("data-plan mutation does not commit catalogue writes when its audit outbox write fails", async () => {
+  const db = createMutationDb({ failOutbox: true });
+  await withMutationApi(db, async (base) => {
+    const response = await fetch(base + "/api/admin/data-plans/", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        name: "Starter", networkId: "network-1", dataAmount: "1GB", validity: "30 days",
+        categoryLabel: "Basic", price: 500,
+      }),
+    });
+    assert.equal(response.status, 500);
+    assert.equal(db.committed.length, 0);
+  });
+});
