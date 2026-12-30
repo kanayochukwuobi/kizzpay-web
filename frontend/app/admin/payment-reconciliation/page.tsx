@@ -42,6 +42,25 @@ type FundingRequestReconciliationRecord = {
   createdAt: string | null;
 };
 
+type WebhookEventReconciliationRecord = {
+  id: string;
+  eventType: string;
+  reference: string;
+  status: string;
+  queueState: string;
+  outcome: string | null;
+  parentIntegrity: string;
+  parentKind: string;
+  attemptCount: number | null;
+  lastErrorCode: string | null;
+  receivedAt: string | null;
+  lastAttemptAt: string | null;
+  completedAt: string | null;
+  failedAt: string | null;
+  nextAttemptAt: number | null;
+  needsReview: boolean;
+};
+
 function formatAmount(amountMinor: number | null, currency: string) {
   if (amountMinor === null || currency !== "NGN") return "Amount unavailable";
   return new Intl.NumberFormat("en-NG", {
@@ -64,9 +83,13 @@ export default function AdminPaymentReconciliationPage() {
   const [fundingRequestRecords, setFundingRequestRecords] = useState<FundingRequestReconciliationRecord[]>([]);
   const [fundingRequestNextCursor, setFundingRequestNextCursor] = useState<string | null>(null);
   const [fundingRequestHasMore, setFundingRequestHasMore] = useState(false);
+  const [webhookEventRecords, setWebhookEventRecords] = useState<WebhookEventReconciliationRecord[]>([]);
+  const [webhookEventNextCursor, setWebhookEventNextCursor] = useState<string | null>(null);
+  const [webhookEventHasMore, setWebhookEventHasMore] = useState(false);
   const [checking, setChecking] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadingFundingRequestsMore, setLoadingFundingRequestsMore] = useState(false);
+  const [loadingWebhookEventsMore, setLoadingWebhookEventsMore] = useState(false);
   const [notice, setNotice] = useState("");
 
   const requestPage = useCallback(async (cursor?: string) => {
@@ -111,10 +134,32 @@ export default function AdminPaymentReconciliationPage() {
     return result;
   }, [user, router]);
 
+  const requestWebhookEventPage = useCallback(async (cursor?: string) => {
+    if (!user) throw new Error("Your administrator session has expired. Sign in again.");
+    const token = await user.getIdToken();
+    const base = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+    const query = cursor ? "?cursor=" + encodeURIComponent(cursor) : "";
+    const response = await fetch(base + "/api/admin/payment-reconciliation/webhook-events/page" + query, {
+      headers: { Authorization: "Bearer " + token },
+      cache: "no-store",
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      if (response.status === 403) {
+        router.replace("/admin");
+        throw new Error("Webhook event reconciliation is restricted to authorized super administrators.");
+      }
+      if (response.status === 401) router.replace("/admin/login");
+      throw new Error(result.error || "Webhook event reconciliation could not be loaded.");
+    }
+    return result;
+  }, [user, router]);
+
   const loadFirstPage = useCallback(async () => {
-    const [result, fundingRequestResult] = await Promise.all([
+    const [result, fundingRequestResult, webhookEventResult] = await Promise.all([
       requestPage(),
       requestFundingRequestPage(),
+      requestWebhookEventPage(),
     ]);
     setRecords(Array.isArray(result.records) ? result.records as ReconciliationRecord[] : []);
     setNextCursor(typeof result.nextCursor === "string" ? result.nextCursor : null);
@@ -124,7 +169,12 @@ export default function AdminPaymentReconciliationPage() {
     setFundingRequestNextCursor(typeof fundingRequestResult.nextCursor === "string"
       ? fundingRequestResult.nextCursor : null);
     setFundingRequestHasMore(fundingRequestResult.hasMore === true);
-  }, [requestPage, requestFundingRequestPage]);
+    setWebhookEventRecords(Array.isArray(webhookEventResult.records)
+      ? webhookEventResult.records as WebhookEventReconciliationRecord[] : []);
+    setWebhookEventNextCursor(typeof webhookEventResult.nextCursor === "string"
+      ? webhookEventResult.nextCursor : null);
+    setWebhookEventHasMore(webhookEventResult.hasMore === true);
+  }, [requestPage, requestFundingRequestPage, requestWebhookEventPage]);
 
   const loadMore = useCallback(async () => {
     if (!nextCursor || loadingMore) return;
@@ -166,6 +216,27 @@ export default function AdminPaymentReconciliationPage() {
       setLoadingFundingRequestsMore(false);
     }
   }, [fundingRequestNextCursor, loadingFundingRequestsMore, requestFundingRequestPage]);
+
+  const loadMoreWebhookEvents = useCallback(async () => {
+    if (!webhookEventNextCursor || loadingWebhookEventsMore) return;
+    setLoadingWebhookEventsMore(true);
+    try {
+      const result = await requestWebhookEventPage(webhookEventNextCursor);
+      setWebhookEventRecords((current) => {
+        const known = new Set(current.map((record) => record.id));
+        const incoming = Array.isArray(result.records)
+          ? result.records as WebhookEventReconciliationRecord[] : [];
+        return [...current, ...incoming.filter((record) => !known.has(record.id))];
+      });
+      setWebhookEventNextCursor(typeof result.nextCursor === "string" ? result.nextCursor : null);
+      setWebhookEventHasMore(result.hasMore === true);
+      setNotice("");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not load more webhook events.");
+    } finally {
+      setLoadingWebhookEventsMore(false);
+    }
+  }, [webhookEventNextCursor, loadingWebhookEventsMore, requestWebhookEventPage]);
 
   useEffect(() => {
     let cancelled = false;
@@ -279,6 +350,39 @@ export default function AdminPaymentReconciliationPage() {
           {fundingRequestHasMore && <div style={{ display: "flex", justifyContent: "center", paddingTop: 16 }}>
             <button type="button" className="kp-portal-secondary" onClick={loadMoreFundingRequests} disabled={loadingFundingRequestsMore}>
               {loadingFundingRequestsMore ? "Loading..." : "Load older reservations"}
+            </button>
+          </div>}
+        </section>
+
+        <section className="kp-portal-panel">
+          <div className="kp-portal-panel-heading">
+            <div>
+              <h2>Webhook event inbox</h2>
+              <p>Read-only queue health, parent-record checks and retry history. Signed payloads and worker lease tokens are never displayed.</p>
+            </div>
+          </div>
+          {webhookEventRecords.length === 0 ? (
+            <p className="kp-portal-empty">No retained webhook events were found in this page.</p>
+          ) : webhookEventRecords.map((record) => (
+            <article className="kp-portal-promo-row" key={record.id}>
+              <div className="kp-portal-promo-placeholder"><ShieldCheck size={20} /></div>
+              <div className="kp-portal-promo-copy">
+                <b>{record.eventType} · {label(record.queueState)}</b>
+                <span>Queue: {label(record.status)} · Parent: {record.parentKind} / {label(record.parentIntegrity)}</span>
+                {record.outcome && <span>Worker outcome: {label(record.outcome)}</span>}
+                <span>Attempts: {record.attemptCount ?? "Unavailable"} · Reference: {record.reference}</span>
+                {record.lastErrorCode && <span>Last error: {label(record.lastErrorCode)}</span>}
+                <span>{record.receivedAt ? "Received " + new Date(record.receivedAt).toLocaleString() : "Receipt time unavailable"}</span>
+                {record.failedAt && <span>{"Failed " + new Date(record.failedAt).toLocaleString()}</span>}
+                {record.completedAt && <span>{"Completed " + new Date(record.completedAt).toLocaleString()}</span>}
+                {record.lastAttemptAt && <span>Last attempt " + new Date(record.lastAttemptAt).toLocaleString()</span>}
+              </div>
+              <span className="kp-portal-status">{record.needsReview ? "review" : "recorded"}</span>
+            </article>
+          ))}
+          {webhookEventHasMore && <div style={{ display: "flex", justifyContent: "center", paddingTop: 16 }}>
+            <button type="button" className="kp-portal-secondary" onClick={loadMoreWebhookEvents} disabled={loadingWebhookEventsMore}>
+              {loadingWebhookEventsMore ? "Loading..." : "Load older webhook events"}
             </button>
           </div>}
         </section>
