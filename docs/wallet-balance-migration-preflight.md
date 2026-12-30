@@ -359,12 +359,12 @@ This command is a local integration fixture only. It does not prove that the Fir
 
 ## 16. Updated fixture coverage
 
-The added tests increase the documented fixture-only coverage to 56 cases across five files:
+The added tests increase the documented fixture-only coverage to 59 cases across five files:
 
 - Analyzer: 23 fixture cases in `backend/test/walletBalancePreflight.test.js`.
 - Collector: 12 cases in `backend/test/walletBalancePreflightCollector.test.js`, including the time-budget abort.
 - Firestore adapter: 7 mocked cases in `backend/test/firestoreWalletBalancePreflightSource.test.js`, including recent-read age and PITR confirmation.
-- Timestamp policy: 10 cases in `backend/test/walletPreflightReadTime.test.js`.
+- Timestamp policy: 13 cases in `backend/test/walletPreflightReadTime.test.js`.
 - CLI integration: 4 cases in `backend/test/walletBalancePreflightCli.test.js`.
 
 These are authored test cases, not verified passing tests. They have not been executed in this work session.
