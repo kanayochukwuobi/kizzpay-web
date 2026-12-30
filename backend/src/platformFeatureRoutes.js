@@ -37,11 +37,32 @@ export function createPlatformFeatureRouter({ getDb, requireFirebaseAuth, requir
   router.get("/platform/features", async (_req, res) => {
     try {
       const snapshot = await getDb().collection("platformSettings").doc("features").get();
-      return res.set("Cache-Control", "no-store").json(getFeatureSettings(snapshot));
+      const settings = getFeatureSettings(snapshot);
+      // Public clients need customer-facing availability and pricing only.
+      // Internal withdrawal risk thresholds are deliberately excluded.
+      return res.set("Cache-Control", "no-store").json({
+        walletComingSoon: settings.walletComingSoon,
+        walletStatus: settings.walletStatus,
+        withdrawalEnabled: settings.withdrawalEnabled,
+        withdrawalFeeMinor: settings.withdrawalFeeMinor,
+        withdrawalMinimumMinor: settings.withdrawalMinimumMinor,
+      });
     } catch (error) {
       console.error("Platform feature settings read failed:", error?.code || "read_failed");
       return res.status(503).set("Cache-Control", "no-store").json({
         error: "Platform settings are temporarily unavailable.",
+      });
+    }
+  });
+
+  router.get("/admin/platform/features", requireFirebaseAuth, requireSuperAdmin, async (_req, res) => {
+    try {
+      const snapshot = await getDb().collection("platformSettings").doc("features").get();
+      return res.set("Cache-Control", "no-store").json(getFeatureSettings(snapshot));
+    } catch (error) {
+      console.error("Admin platform feature settings read failed:", error?.code || "read_failed");
+      return res.status(503).set("Cache-Control", "no-store").json({
+        error: "Admin platform settings are temporarily unavailable.",
       });
     }
   });
