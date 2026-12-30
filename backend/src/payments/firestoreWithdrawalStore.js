@@ -852,6 +852,18 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
             "OTP_RESEND_IN_PROGRESS",
           );
         }
+        if (current.otpResendOutcomeUnknown === true) {
+          throw fail(
+            "The previous OTP resend outcome is unknown. Further resend requests are blocked to avoid duplicate notifications. Use an OTP already received or request manual review.",
+            "TRANSFER_OTP_RESEND_RECONCILIATION_REQUIRED",
+          );
+        }
+        if (current.otpResendOutcomeUnknown != null && typeof current.otpResendOutcomeUnknown !== "boolean") {
+          throw fail(
+            "The stored OTP resend outcome requires manual review.",
+            "OTP_RESEND_OUTCOME_STATE_INVALID",
+          );
+        }
 
         const resendWindowStartedAtMs = timestampMillis(current.otpResendWindowStartedAt);
         let nextWindowStartedAt = startedAt;
@@ -963,14 +975,19 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
         }
 
         let released = false;
-        if (requestSnapshot.exists && requestSnapshot.data()?.otpResendAttemptId === attemptId) {
-          transaction.update(requestRef, {
-            otpResendAttemptId: null,
-            otpResendAttemptStartedAt: null,
-            otpResendAttemptOperatorUid: null,
-            updatedAt: serverTimestamp(),
-          });
-          released = true;
+        if (requestSnapshot.exists) {
+          const currentRequest = requestSnapshot.data() || {};
+          const updates = { updatedAt: serverTimestamp() };
+          if (outcome === "provider_outcome_unknown") {
+            updates.otpResendOutcomeUnknown = true;
+          }
+          if (currentRequest.otpResendAttemptId === attemptId) {
+            updates.otpResendAttemptId = null;
+            updates.otpResendAttemptStartedAt = null;
+            updates.otpResendAttemptOperatorUid = null;
+            released = true;
+          }
+          transaction.update(requestRef, updates);
         }
         return Object.freeze({ recorded: true, duplicate: receiptSnapshot.exists, released });
       });
@@ -1019,6 +1036,7 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           );
         }
 
+        let recoveredOutcome = "provider_outcome_unknown";
         if (!receiptSnapshot.exists) {
           transaction.create(receiptRef, {
             schemaVersion: 1,
@@ -1026,7 +1044,7 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
             requestId,
             actorUid: attempt.actorUid,
             operation: "otp_resend",
-            outcome: "provider_outcome_unknown",
+            outcome: recoveredOutcome,
             completedAt: recoveredAt,
           });
         } else {
@@ -1042,15 +1060,17 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
             || !Number.isFinite(timestampMillis(receipt.completedAt))) {
             throw fail("The interrupted OTP resend has an invalid result receipt.", "OTP_RESEND_RECEIPT_CONFLICT");
           }
+          recoveredOutcome = receipt.outcome;
         }
 
         transaction.update(requestRef, {
+          ...(recoveredOutcome === "provider_outcome_unknown" ? { otpResendOutcomeUnknown: true } : {}),
           otpResendAttemptId: null,
           otpResendAttemptStartedAt: null,
           otpResendAttemptOperatorUid: null,
           updatedAt: serverTimestamp(),
         });
-        return Object.freeze({ recovered: true, outcome: "provider_outcome_unknown" });
+        return Object.freeze({ recovered: true, outcome: recoveredOutcome });
       });
     },
 

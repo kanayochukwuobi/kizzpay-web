@@ -1004,6 +1004,47 @@ test("OTP resend journal uses allowlisted intent and result documents with a tra
   assert.notEqual(nextAttempt.attemptId, attempt.attemptId);
 });
 
+test("unknown OTP resend outcome permanently blocks another resend but does not retain the active lease", async () => {
+  const { store, documents, beneficiary } = await setup();
+  const reserved = await store.reserve(reservation({ beneficiaryId: beneficiary.id }));
+  await store.markPending({
+    ownerUid: "customer-a",
+    requestId: reserved.request.id,
+    providerStatus: "otp",
+    transferCode: "TRF_test12345",
+  });
+  const attempt = await store.beginOtpResendAttempt({
+    requestId: reserved.request.id,
+    operatorUid: "configured-super-admin",
+  });
+  const completed = await store.completeOtpResendAttempt({
+    requestId: reserved.request.id,
+    operatorUid: "configured-super-admin",
+    attemptId: attempt.attemptId,
+    outcome: "provider_outcome_unknown",
+  });
+  assert.equal(completed.released, true);
+  const request = await store.getRequestForAdmin(reserved.request.id);
+  assert.equal(request.otpResendAttemptId, null);
+  assert.equal(request.otpResendOutcomeUnknown, true);
+  assert.equal(
+    documents.get("paystackTransferAttemptResults/" + attempt.attemptId).outcome,
+    "provider_outcome_unknown",
+  );
+  await assert.rejects(
+    () => store.beginOtpResendAttempt({
+      requestId: reserved.request.id,
+      operatorUid: "configured-super-admin",
+    }),
+    (error) => error.code === "TRANSFER_OTP_RESEND_RECONCILIATION_REQUIRED",
+  );
+  const claim = await store.claimOtpFinalization({
+    requestId: reserved.request.id,
+    operatorUid: "configured-super-admin",
+  });
+  assert.equal(claim.providerStatus, "otp_processing");
+});
+
 test("OTP resend limit is persisted transactionally for each request and resets after ten minutes", async () => {
   let clock = Date.parse("2026-12-30T12:00:00.000Z");
   const { store, beneficiary } = await setup({ now: () => clock });
@@ -1071,6 +1112,14 @@ test("stale OTP resend recovery writes an unknown receipt before releasing its l
   const request = await store.getRequestForAdmin(reserved.request.id);
   assert.equal(request.otpResendAttemptId, null);
   assert.equal(request.otpResendAttemptStartedAt, null);
+  assert.equal(request.otpResendOutcomeUnknown, true);
+  await assert.rejects(
+    () => store.beginOtpResendAttempt({
+      requestId: reserved.request.id,
+      operatorUid: "configured-super-admin",
+    }),
+    (error) => error.code === "TRANSFER_OTP_RESEND_RECONCILIATION_REQUIRED",
+  );
 });
 
 test("does not restore an OTP claim after a transfer has already settled", async () => {

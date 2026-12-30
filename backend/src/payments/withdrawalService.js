@@ -78,6 +78,7 @@ function safeApprovalView(request) {
     currency: "NGN",
     status: request.status,
     providerStatus: request.providerStatus || "unknown",
+    otpResendOutcomeUnknown: request.otpResendOutcomeUnknown === true,
     beneficiary: Object.freeze({
       bankName: request.bankName,
       accountName: request.accountName,
@@ -712,7 +713,7 @@ export function createWithdrawalService({
         // both a stale-lease recovery and a second provider resend.
         return Object.freeze({
           ...reconciled.checked,
-          message: "The previous OTP resend was reconciled. Review the transfer status before requesting another OTP separately.",
+          message: "The previous OTP resend outcome is unknown. Further resends are blocked to avoid duplicates; use an OTP already received or request manual review.",
         });
       }
       if (!request || request.status !== "pending" || request.providerStatus !== "otp"
@@ -785,8 +786,8 @@ export function createWithdrawalService({
       }
       if (checked.status !== "pending") return checked;
       throw serviceError(
-        "Paystack did not acknowledge the OTP resend. The same transfer was checked; refresh its status before trying again.",
-        "TRANSFER_OTP_RESEND_FAILED",
+        "The OTP resend outcome remains unknown. Further resend requests are blocked to avoid duplicate notifications. Use an OTP already received or request manual review.",
+        "TRANSFER_OTP_RESEND_RECONCILIATION_REQUIRED",
       );
     },
 

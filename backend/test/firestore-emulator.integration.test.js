@@ -367,6 +367,19 @@ test("real Firestore OTP resend leases serialize concurrent resend and finalizat
   assert.equal(recoveredReceipt.data().outcome, "provider_outcome_unknown");
   const afterRecovery = await withdrawalStore.getRequestForAdmin(reserved.request.id);
   assert.equal(afterRecovery.otpResendAttemptId, null);
+  assert.equal(afterRecovery.otpResendOutcomeUnknown, true);
+  await assert.rejects(
+    () => withdrawalStore.beginOtpResendAttempt({
+      requestId: reserved.request.id,
+      operatorUid: "emulator-super-admin-after-recovery",
+    }),
+    (error) => error.code === "TRANSFER_OTP_RESEND_RECONCILIATION_REQUIRED",
+  );
+  const finalizationClaim = await withdrawalStore.claimOtpFinalization({
+    requestId: reserved.request.id,
+    operatorUid: "emulator-super-admin-finalize-after-unknown",
+  });
+  assert.equal(finalizationClaim.providerStatus, "otp_processing");
 });
 
 

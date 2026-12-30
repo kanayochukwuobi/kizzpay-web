@@ -186,6 +186,11 @@ function makeHarness({
       if (request.otpResendAttemptId) {
         throw Object.assign(new Error("OTP resend in progress"), { code: "OTP_RESEND_IN_PROGRESS" });
       }
+      if (request.otpResendOutcomeUnknown === true) {
+        throw Object.assign(new Error("OTP resend outcome is unknown"), {
+          code: "TRANSFER_OTP_RESEND_RECONCILIATION_REQUIRED",
+        });
+      }
       if (request.status !== "pending" || request.providerStatus !== "otp") {
         throw Object.assign(new Error("OTP not pending"), { code: "WITHDRAWAL_OTP_NOT_PENDING" });
       }
@@ -197,6 +202,7 @@ function makeHarness({
     },
     async completeOtpResendAttempt(input) {
       calls.push({ method: "completeOtpResendAttempt", input });
+      if (input.outcome === "provider_outcome_unknown") request.otpResendOutcomeUnknown = true;
       if (request.otpResendAttemptId === input.attemptId) {
         request.otpResendAttemptId = null;
         request.otpResendAttemptStartedAt = null;
@@ -206,6 +212,7 @@ function makeHarness({
     },
     async recoverOtpResendAttempt(input) {
       calls.push({ method: "recoverOtpResendAttempt", input });
+      request.otpResendOutcomeUnknown = true;
       if (request.otpResendAttemptId === input.attemptId) {
         request.otpResendAttemptId = null;
         request.otpResendAttemptStartedAt = null;
@@ -597,7 +604,7 @@ test("OTP resend requires an authenticated operator before creating an attempt",
   assert.equal(calls.some((call) => call.method === "resendTransferOtp"), false);
 });
 
-test("unknown OTP resend responses verify the exact same transfer before recording an unknown receipt", async () => {
+test("unknown OTP resend responses verify the exact same transfer and permanently block another resend", async () => {
   const { service, calls } = makeHarness({
     initiatedStatus: "otp", verificationStatus: "otp", resendError: new Error("response interrupted"),
   });
@@ -606,13 +613,19 @@ test("unknown OTP resend responses verify the exact same transfer before recordi
   });
   await assert.rejects(
     () => service.resendPaystackTransferOtp({ requestId, operatorUid: "configured-super-admin" }),
-    (error) => error.code === "TRANSFER_OTP_RESEND_FAILED",
+    (error) => error.code === "TRANSFER_OTP_RESEND_RECONCILIATION_REQUIRED",
   );
   const verify = calls.find((call) => call.method === "verifyTransfer");
   const receipt = calls.find((call) => call.method === "completeOtpResendAttempt");
   assert.ok(verify);
   assert.equal(receipt.input.outcome, "provider_outcome_unknown");
   assert.ok(calls.indexOf(verify) < calls.indexOf(receipt));
+  assert.equal(request.otpResendOutcomeUnknown, true);
+  await assert.rejects(
+    () => service.resendPaystackTransferOtp({ requestId, operatorUid: "configured-super-admin" }),
+    (error) => error.code === "TRANSFER_OTP_RESEND_RECONCILIATION_REQUIRED",
+  );
+  assert.equal(calls.filter((call) => call.method === "resendTransferOtp").length, 1);
 });
 
 test("interrupted OTP resend stays locked when same-reference verification is unavailable", async () => {
@@ -650,19 +663,21 @@ test("a stale OTP resend is recovered separately from a new provider command", a
   const verifyIndex = calls.findIndex((call) => call.method === "verifyTransfer");
   const recoverIndex = calls.findIndex((call) => call.method === "recoverOtpResendAttempt");
   assert.equal(recovered.status, "pending");
-  assert.match(recovered.message, /requesting another OTP separately/i);
+  assert.match(recovered.message, /further resends are blocked/i);
   assert.ok(verifyIndex >= 0 && verifyIndex < recoverIndex);
   assert.equal(calls.some((call) => call.method === "beginOtpResendAttempt"), false);
   assert.equal(calls.some((call) => call.method === "resendTransferOtp"), false);
   assert.equal(request.otpResendAttemptId, null);
+  assert.equal(request.otpResendOutcomeUnknown, true);
 
-  // A second explicit command can start a fresh attempt after recovery.
-  const resent = await service.resendPaystackTransferOtp({
-    requestId, operatorUid: "configured-super-admin",
-  });
-  assert.equal(resent.status, "pending");
-  assert.equal(calls.filter((call) => call.method === "beginOtpResendAttempt").length, 1);
-  assert.equal(calls.filter((call) => call.method === "resendTransferOtp").length, 1);
+  // Recovery records uncertainty; a later explicit command still cannot resend.
+  await assert.rejects(
+    () => service.resendPaystackTransferOtp({
+      requestId, operatorUid: "configured-super-admin",
+    }),
+    (error) => error.code === "TRANSFER_OTP_RESEND_RECONCILIATION_REQUIRED",
+  );
+  assert.equal(calls.filter((call) => call.method === "resendTransferOtp").length, 0);
 });
 
 test("a different or missing approval request cannot be finalized", async () => {
