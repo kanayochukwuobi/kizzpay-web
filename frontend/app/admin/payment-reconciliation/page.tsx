@@ -375,7 +375,7 @@ export default function AdminPaymentReconciliationPage() {
                 <span>{record.receivedAt ? "Received " + new Date(record.receivedAt).toLocaleString() : "Receipt time unavailable"}</span>
                 {record.failedAt && <span>{"Failed " + new Date(record.failedAt).toLocaleString()}</span>}
                 {record.completedAt && <span>{"Completed " + new Date(record.completedAt).toLocaleString()}</span>}
-                {record.lastAttemptAt && <span>Last attempt " + new Date(record.lastAttemptAt).toLocaleString()</span>}
+                {record.lastAttemptAt && <span>{"Last attempt " + new Date(record.lastAttemptAt).toLocaleString()}</span>}
               </div>
               <span className="kp-portal-status">{record.needsReview ? "review" : "recorded"}</span>
             </article>
