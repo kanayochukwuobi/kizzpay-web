@@ -133,6 +133,35 @@ test("worker logs a sanitized diagnostic for Firestore polling failures", async 
 
 
 
+test("worker retries a refund webhook when the provider refund lookup has not observed it yet", async () => {
+  const refundEvent = {
+    id: "8".repeat(64),
+    eventType: "refund.failed",
+    reference: event.reference,
+    attemptCount: 1,
+  };
+  const calls = { completed: [], rescheduled: [] };
+  const worker = createPaystackWebhookWorker({
+    eventStore: {
+      async listDue() { return [refundEvent]; },
+      async claim(id, leaseToken) { return { claimed: true, event: { ...refundEvent, leaseToken } }; },
+      async complete(id, leaseToken, outcome) { calls.completed.push(outcome); return { status: "completed" }; },
+      async reschedule(id, leaseToken, options) { calls.rescheduled.push(options); return { status: "scheduled" }; },
+    },
+    paymentStore: { async get() { return { ownerUid: "trusted-owner" }; } },
+    fundingService: {
+      async verify() {
+        // A refund event exists, but the provider's query still reports no refund record.
+        return { status: "credited", credited: true, refundStatus: null };
+      },
+    },
+  });
+  const result = await worker.runOnce();
+  assert.equal(result.rescheduled, 1);
+  assert.deepEqual(calls.completed, []);
+  assert.equal(calls.rescheduled[0].errorCode, "REFUND_STATUS_NOT_CONFIRMED");
+});
+
 test("worker completes refund notifications after recording the refund status", async () => {
   const refundEvent = { id: "9".repeat(64), eventType: "refund.pending", reference: event.reference, attemptCount: 1 };
   const completed = [];

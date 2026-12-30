@@ -132,6 +132,16 @@ export function createPaystackWebhookWorker({
         ownerUid: payment.ownerUid,
         reference: event.reference,
       });
+      if (typeof event.eventType === "string" && event.eventType.startsWith("refund.")
+        && result?.status === "credited"
+        && (result.refundStatus == null || result.refundStatus === "none")) {
+        const retry = await eventStore.reschedule(event.id, leaseToken, {
+          delayMs: retryDelay(event.attemptCount, baseDelayMs, maxDelayMs),
+          maxAttempts,
+          errorCode: "REFUND_STATUS_NOT_CONFIRMED",
+        });
+        return retry.status === "failed" ? "failed" : "rescheduled";
+      }
       if (result?.refundStatus === "failed") {
         await eventStore.complete(event.id, leaseToken, "refund_status_recorded");
         return "completed";
