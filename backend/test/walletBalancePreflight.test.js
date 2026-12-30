@@ -6,7 +6,6 @@ import {
   buildWalletBalanceDocumentId,
   buildWalletBalanceMigrationDocumentId,
 } from "../src/wallet/walletBalanceIds.js";
-import { buildLedgerDocumentId } from "../src/wallet/firestoreLedgerStore.js";
 import { analyzeWalletBalancePreflight } from "../src/wallet/walletBalancePreflight.js";
 
 const OWNER = "preflight-customer-a";
@@ -14,6 +13,7 @@ const CREATED_AT = "2026-12-29T10:00:00.000Z";
 const PAYMENT_REFERENCE = "kizzpay_" + "a".repeat(32);
 const FUNDING_REQUEST_ID = "funding-request-a";
 const hash = (value) => createHash("sha256").update(value).digest("hex");
+const buildLedgerDocumentId = (ownerUid, idempotencyKey) => hash(ownerUid.trim() + "\0" + idempotencyKey.trim());
 
 function collection(documents = [], complete = true) {
   return { complete, documents };
