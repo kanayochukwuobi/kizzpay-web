@@ -187,9 +187,62 @@ test("worker reconciles transfer outcomes with Paystack before completing the we
     maxDelayMs: 10_000,
   });
   const result = await worker.runOnce();
-  assert.deepEqual(calls.reconciled, [{ reference: transferEvent.reference }]);
+  assert.deepEqual(calls.reconciled, [{
+    reference: transferEvent.reference,
+    eventType: "transfer.success",
+    eventId: transferEvent.id,
+  }]);
   assert.equal(result.completed, 1);
   assert.equal(calls.completed[0].outcome, "withdrawal_successful");
+  assert.equal(calls.rescheduled.length, 0);
+});
+
+
+test("worker records a post-settlement reversal review case before completing the inbox event", async () => {
+  const transferEvent = {
+    id: "c".repeat(64),
+    eventType: "transfer.reversed",
+    reference: "kizzpay_wd_" + "b".repeat(32),
+    attemptCount: 1,
+  };
+  const calls = { reconciled: [], completed: [], rescheduled: [] };
+  const worker = createPaystackWebhookWorker({
+    eventStore: {
+      async listDue() { return [transferEvent]; },
+      async claim(eventId, leaseToken) {
+        return { claimed: true, event: { ...transferEvent, leaseToken } };
+      },
+      async complete(eventId, leaseToken, outcome) {
+        calls.completed.push({ eventId, leaseToken, outcome });
+        return { status: "completed" };
+      },
+      async reschedule(eventId, leaseToken, options) {
+        calls.rescheduled.push(options);
+        return { status: "scheduled" };
+      },
+    },
+    paymentStore: { async get() { throw new Error("transfer events must not query wallet top-ups"); } },
+    fundingService: { async verify() { throw new Error("transfer events must not verify wallet top-ups"); } },
+    withdrawalService: {
+      async reconcileTransferWebhook(input) {
+        calls.reconciled.push(input);
+        return {
+          found: true,
+          status: "reversal_review_required",
+          caseId: "d".repeat(64),
+        };
+      },
+    },
+  });
+
+  const result = await worker.runOnce();
+  assert.deepEqual(calls.reconciled, [{
+    reference: transferEvent.reference,
+    eventType: "transfer.reversed",
+    eventId: transferEvent.id,
+  }]);
+  assert.equal(result.completed, 1);
+  assert.equal(calls.completed[0].outcome, "withdrawal_reversal_review_required");
   assert.equal(calls.rescheduled.length, 0);
 });
 
