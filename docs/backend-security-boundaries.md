@@ -175,6 +175,14 @@ A source review of `backend/scripts/backfillWalletBalances.js` found additional 
 **Do not run this script against a live or production dataset until these issues have been addressed and covered by migration-specific tests.** A safe migration design must first reconcile historical ledger journals and payment/request links, preserve or independently verify each active withdrawal reservation, detect missing-parent records, and refuse ambiguous owners before writing a running/completed marker or replacing summaries. The script was only inspected; it was not executed or modified in this review.
 
 
+### Read-only migration preflight specification
+
+Added `docs/wallet-balance-migration-preflight.md` as a separate, read-only design specification. It defines exhaustive owner discovery, complete pagination, deterministic ledger identity and fingerprint checks, posted-balance comparisons, funding/payment parent-link checks, refund ambiguity handling, withdrawal journal verification, and exact comparison of active `reserved`/`pending` request totals with Spend Wallet `reservedMinor`.
+
+The source review also found that the existing backfill's owner discovery omits `walletPayments`, `walletFundingRequests`, `withdrawalRequests`, `walletAccounts` and `walletBalanceMigrations`. This can leave owners and orphan financial records outside the migration loop. The specification requires an owner union across those collections and `users`, full pagination, fail-closed reads and masked reporting.
+
+The document defines a human-review-only outcome and recovery handling for `running` markers. It does not authorize any migration. The existing balance-writing backfill remains unchanged and must not be run against live or production data. No production data was read, changed or deployed as part of this source-level review.
+
 ## 7. Review conclusion
 
 No direct admin-route authorization bypass or broad client Firestore-rule allowance was identified in the reviewed files.
