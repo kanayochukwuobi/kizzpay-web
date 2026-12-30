@@ -172,6 +172,8 @@ A source review of `backend/scripts/backfillWalletBalances.js` found additional 
 - The existing-summary conflict check compares `balanceMinor` but does not validate or preserve `reservedMinor`. The final summary writes omit `reservedMinor`, so an existing active withdrawal reservation can be lost when the summaries are replaced.
 - It does not reconstruct or compare active withdrawal reservations against request records before marking migration complete.
 
+The runtime read paths are now fail-closed for this legacy shape: the customer wallet reader and withdrawal reservation validator require an explicit `reservedMinor` field. The wallet API responds with its existing support-review `503` response for an invalid/missing summary, while the withdrawal store rejects a reservation attempt. The admin withdrawal integrity reader classifies a missing field as an invalid wallet summary. This prevents the previous zero-default from being used to calculate available funds; it does not restore or infer any historical reservation value.
+
 **Do not run this script against a live or production dataset until these issues have been addressed and covered by migration-specific tests.** A safe migration design must first reconcile historical ledger journals and payment/request links, preserve or independently verify each active withdrawal reservation, detect missing-parent records, and refuse ambiguous owners before writing a running/completed marker or replacing summaries. The script was only inspected; it was not executed or modified in this review.
 
 
