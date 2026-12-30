@@ -54,8 +54,8 @@ async function withApi({ documents = [], fundingRequestDocuments = [], webhookEv
               limit(maximum) {
                 return {
                   async get() {
-                    const matching = name === "walletPayments"
-                      ? Math.min(maximum, duplicateReferenceCounts.get(value) ?? 1)
+                    const matching = name === "walletPayments" && duplicateReferenceCounts.has(value)
+                      ? duplicateReferenceCounts.get(value)
                       : [...records.values()].filter((item) => item.reference === value).length;
                     return { docs: Array.from({ length: Math.min(maximum, matching) }, (_, index) => ({ id: "match-" + index })) };
                   },
@@ -323,11 +323,13 @@ test("detects duplicate payment references stored in more than one payment docum
 
 test("marks a payment reference unique when only one payment document contains it", async () => {
   const ownerUid = "customer-owner-123456";
+  const paymentId = createHash("sha256").update(REFERENCE).digest("hex");
   await withApi({
     documents: [{
-      id: createHash("sha256").update(REFERENCE).digest("hex"),
+      id: paymentId,
       data: { reference: REFERENCE, ownerUid, amountMinor: 25000, currency: "NGN", status: "pending" },
     }],
+    paymentById: new Map([[paymentId, { reference: REFERENCE, ownerUid }]]),
   }, async (base) => {
     const body = await (await fetch(base + "/api/admin/payment-reconciliation/page")).json();
     assert.equal(body.records[0].paymentReferenceUniquenessStatus, "unique");
