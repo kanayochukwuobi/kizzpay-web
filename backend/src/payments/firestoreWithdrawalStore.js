@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { createAdminAuditOutboxEvent } from "../adminAuditOutbox.js";
 import { createLedgerTransaction } from "../wallet/ledgerModel.js";
 import { buildWalletBalanceDocumentId, buildWalletBalanceMigrationDocumentId } from "../wallet/walletBalanceIds.js";
 import { buildLedgerDocumentId } from "../wallet/firestoreLedgerStore.js";
@@ -557,12 +558,9 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           ownerApprovalProcessingAt: updated.ownerApprovalProcessingAt,
           updatedAt: serverTimestamp(),
         });
-        transaction.create(auditRef, {
+        transaction.create(auditRef, createAdminAuditOutboxEvent({
           eventId,
-          category: "admin_audit",
           action: recovered ? "withdrawal_owner_approval_recovered" : "withdrawal_owner_approval_started",
-          outcome: "succeeded",
-          severity: "info",
           actorUid: operatorUid.trim(),
           resourceType: "withdrawalRequests",
           resourceId: requestId,
@@ -574,8 +572,7 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           ],
           method: "POST",
           occurredAt,
-          expiresAt: new Date(occurredAtMs + 90 * 24 * 60 * 60 * 1000),
-        });
+        }));
         return Object.freeze({ ...updated, ownerApprovalRecovered: recovered });
       });
     },
@@ -601,20 +598,16 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           ownerApprovalCompletedAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-        transaction.create(auditRef, {
+        transaction.create(auditRef, createAdminAuditOutboxEvent({
           eventId,
-          category: "admin_audit",
           action: "withdrawal_owner_approval_completed",
-          outcome: "succeeded",
-          severity: "info",
           actorUid: operatorUid.trim(),
           resourceType: "withdrawalRequests",
           resourceId: requestId,
           changedFields: ["ownerApprovalCompletedAt", "ownerApprovalProcessingAt"],
           method: "POST",
           occurredAt,
-          expiresAt: new Date(occurredAtMs + 90 * 24 * 60 * 60 * 1000),
-        });
+        }));
         return Object.freeze({ status: "approved" });
       });
     },
@@ -641,12 +634,9 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           ownerApprovalProcessingAt: null,
           updatedAt: serverTimestamp(),
         });
-        transaction.create(auditRef, {
+        transaction.create(auditRef, createAdminAuditOutboxEvent({
           eventId,
-          category: "admin_audit",
           action: "withdrawal_owner_approval_released",
-          outcome: "succeeded",
-          severity: "warning",
           actorUid: operatorUid.trim(),
           resourceType: "withdrawalRequests",
           resourceId: requestId,
@@ -658,8 +648,8 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           ],
           method: "POST",
           occurredAt,
-          expiresAt: new Date(occurredAtMs + 90 * 24 * 60 * 60 * 1000),
-        });
+          severity: "warning",
+        }));
         return Object.freeze({ released: true });
       });
     },
