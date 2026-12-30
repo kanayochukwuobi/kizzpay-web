@@ -25,6 +25,8 @@ const WALLET_DEFINITIONS = Object.freeze([
 const ACTIVE_WITHDRAWAL_STATUSES = new Set(["reserved", "pending"]);
 const KNOWN_WITHDRAWAL_STATUSES = new Set(["reserved", "pending", "successful", "failed", "reversed"]);
 const KNOWN_FUNDING_REQUEST_STATUSES = new Set(["initializing", "ready", "uncertain"]);
+const KNOWN_REFUND_STATUSES = new Set(["pending", "processing", "needs_attention", "failed", "processed", "partially_refunded"]);
+const NO_REFUND_STATUSES = new Set(["none", "not_applicable", "not_required"]);
 const KNOWN_PAYMENT_STATUSES = new Set([
   "pending", "processing", "failed", "abandoned", "cancelled",
   "initialization_failed", "credited", "refunded", "partially_refunded",
@@ -163,6 +165,109 @@ function ledgerMatchesExpected(ledger, expected, ownerUid, expectedId) {
     || canonicalJson(ledger.transaction) !== canonicalJson(expected)
     || !timestampIsValid(ledger.postedAt)) return false;
   return true;
+}
+
+
+function inspectRefundState(payment, issues) {
+  const hasRefundStatus = Object.hasOwn(payment, "refundStatus") && payment.refundStatus != null;
+  const refundMetadataFields = [
+    "refundAmountMinor", "refundReference", "refundCurrency", "refundDomain",
+    "refundUpdatedAt", "refundProcessedAt",
+  ];
+  const hasRefundMetadata = refundMetadataFields.some((field) => Object.hasOwn(payment, field));
+  const settlementRequired = payment.refundSettlementRequired;
+
+  if (settlementRequired !== undefined && typeof settlementRequired !== "boolean") {
+    addIssue(issues, "REFUND_SETTLEMENT_FLAG_INVALID", "BLOCKED", "walletPayments");
+    return;
+  }
+
+  if (!hasRefundStatus) {
+    if (settlementRequired === true || hasRefundMetadata
+      || ["refunded", "partially_refunded"].includes(payment.status)) {
+      addIssue(issues, "REFUND_METADATA_WITHOUT_STATUS", "BLOCKED", "walletPayments");
+    }
+    return;
+  }
+
+  if (typeof payment.refundStatus !== "string" || !payment.refundStatus.trim()) {
+    addIssue(issues, "REFUND_STATUS_INVALID", "BLOCKED", "walletPayments");
+    return;
+  }
+
+  const refundStatus = payment.refundStatus;
+  if (NO_REFUND_STATUSES.has(refundStatus)) {
+    if (settlementRequired === true) {
+      addIssue(issues, "REFUND_SETTLEMENT_FLAG_WITHOUT_REFUND", "BLOCKED", "walletPayments");
+    }
+    if (hasRefundMetadata) {
+      addIssue(issues, "REFUND_METADATA_WITH_NO_REFUND_STATUS", "BLOCKED", "walletPayments");
+    }
+    return;
+  }
+
+  if (!KNOWN_REFUND_STATUSES.has(refundStatus)) {
+    addIssue(issues, "REFUND_STATUS_UNKNOWN", "MANUAL_REVIEW_REQUIRED", "walletPayments");
+    return;
+  }
+
+  if (!validMinor(payment.refundAmountMinor, true)
+    || payment.refundCurrency !== "NGN"
+    || payment.refundDomain !== "test"
+    || !timestampIsValid(payment.refundUpdatedAt)
+    || (payment.refundReference != null
+      && (typeof payment.refundReference !== "string"
+        || !/^[A-Za-z0-9_-]{8,64}$/.test(payment.refundReference)))) {
+    addIssue(issues, "REFUND_METADATA_INVALID", "BLOCKED", "walletPayments");
+    return;
+  }
+
+  if (["processed", "partially_refunded"].includes(refundStatus)
+    && !timestampIsValid(payment.refundProcessedAt)) {
+    addIssue(issues, "REFUND_PROCESSED_TIMESTAMP_INVALID", "BLOCKED", "walletPayments");
+    return;
+  }
+
+  if (["pending", "processing", "needs_attention"].includes(refundStatus)) {
+    if (["refunded", "partially_refunded"].includes(payment.status)
+      || settlementRequired === true) {
+      addIssue(issues, "REFUND_PENDING_STATE_CONFLICT", "BLOCKED", "walletPayments");
+      return;
+    }
+    addIssue(issues, "REFUND_ACCOUNTING_REQUIRES_MANUAL_REVIEW", "MANUAL_REVIEW_REQUIRED", "walletPayments");
+    return;
+  }
+
+  if (refundStatus === "failed") {
+    if (["refunded", "partially_refunded"].includes(payment.status)
+      || settlementRequired === true) {
+      addIssue(issues, "REFUND_FAILED_STATE_CONFLICT", "BLOCKED", "walletPayments");
+      return;
+    }
+    addIssue(issues, "REFUND_ATTEMPT_FAILED_NO_POSTED_WALLET_EFFECT", "INFO", "walletPayments");
+    return;
+  }
+
+  const expectedUncreditedStatus = refundStatus === "processed" ? "refunded" : "partially_refunded";
+  if (payment.status === "credited") {
+    if (settlementRequired !== true) {
+      addIssue(issues, "CREDITED_REFUND_SETTLEMENT_FLAG_MISSING", "BLOCKED", "walletPayments");
+      return;
+    }
+    addIssue(issues, "REFUND_ACCOUNTING_REQUIRES_MANUAL_REVIEW", "MANUAL_REVIEW_REQUIRED", "walletPayments");
+    return;
+  }
+
+  if (payment.status !== expectedUncreditedStatus || settlementRequired !== false) {
+    addIssue(issues, "REFUND_PAYMENT_STATE_MISMATCH", "BLOCKED", "walletPayments");
+    return;
+  }
+
+  if (refundStatus === "partially_refunded") {
+    addIssue(issues, "PARTIAL_REFUND_REMAINDER_REQUIRES_MANUAL_REVIEW", "MANUAL_REVIEW_REQUIRED", "walletPayments");
+  } else {
+    addIssue(issues, "PROVIDER_REFUNDED_UNCREDITED_PAYMENT", "INFO", "walletPayments");
+  }
 }
 
 /**
@@ -328,36 +433,48 @@ export function analyzeWalletBalancePreflight(input) {
     }
 
     const summaries = records("walletAccounts");
+    const markerRows = records("walletBalanceMigrations");
+    const paymentRows = records("walletPayments");
+    const fundingRows = records("walletFundingRequests");
+    const withdrawalRows = records("withdrawalRequests");
+    const hasFinancialHistory = ownerLedgers.length > 0 || summaries.length > 0
+      || markerRows.length > 0 || paymentRows.length > 0
+      || fundingRows.length > 0 || withdrawalRows.length > 0;
+    const emptyUninitializedOwner = incompleteCollections.length === 0 && !hasFinancialHistory;
     const summaryById = new Map(summaries.map((row) => [row.id, row]));
     const expectedSummaryIds = new Set();
 
-    for (const [walletType, currency] of WALLET_DEFINITIONS) {
-      const key = walletKey(walletType, currency);
-      const expectedId = buildWalletBalanceDocumentId(ownerUid, walletType, currency);
-      expectedSummaryIds.add(expectedId);
-      const row = summaryById.get(expectedId);
-      if (!row) {
-        addIssue(issues, "WALLET_SUMMARY_MISSING", "BLOCKED", "walletAccounts");
-        continue;
-      }
-      const summary = row.data;
-      if (summary.ownerUid !== ownerUid || summary.walletType !== walletType || summary.currency !== currency
-        || !validMinor(summary.balanceMinor, true)) {
-        addIssue(issues, "WALLET_SUMMARY_IDENTITY_OR_BALANCE_INVALID", "BLOCKED", "walletAccounts");
-        continue;
-      }
-      const reservedMinor = summary.reservedMinor === undefined ? 0 : summary.reservedMinor;
-      if (summary.reservedMinor === undefined) {
-        addIssue(issues, "RESERVED_MINOR_FIELD_ABSENT", "INFO", "walletAccounts");
-      }
-      if (!validMinor(reservedMinor, true) || reservedMinor > summary.balanceMinor) {
-        addIssue(issues, "WALLET_SUMMARY_RESERVATION_INVALID", "BLOCKED", "walletAccounts");
-      }
-      if (walletType !== "spend" && reservedMinor !== 0) {
-        addIssue(issues, "SAVINGS_WALLET_HAS_RESERVATION", "BLOCKED", "walletAccounts");
-      }
-      if (summary.balanceMinor !== calculatedBalances.get(key)) {
-        addIssue(issues, "LEDGER_AND_SUMMARY_BALANCE_MISMATCH", "BLOCKED", "walletAccounts");
+    if (emptyUninitializedOwner) {
+      addIssue(issues, "EMPTY_WALLET_NOT_INITIALIZED", "INFO", "walletBalanceMigrations");
+    } else {
+      for (const [walletType, currency] of WALLET_DEFINITIONS) {
+        const key = walletKey(walletType, currency);
+        const expectedId = buildWalletBalanceDocumentId(ownerUid, walletType, currency);
+        expectedSummaryIds.add(expectedId);
+        const row = summaryById.get(expectedId);
+        if (!row) {
+          addIssue(issues, "WALLET_SUMMARY_MISSING", "BLOCKED", "walletAccounts");
+          continue;
+        }
+        const summary = row.data;
+        if (summary.ownerUid !== ownerUid || summary.walletType !== walletType || summary.currency !== currency
+          || !validMinor(summary.balanceMinor, true)) {
+          addIssue(issues, "WALLET_SUMMARY_IDENTITY_OR_BALANCE_INVALID", "BLOCKED", "walletAccounts");
+          continue;
+        }
+        const reservedMinor = summary.reservedMinor === undefined ? 0 : summary.reservedMinor;
+        if (summary.reservedMinor === undefined) {
+          addIssue(issues, "RESERVED_MINOR_FIELD_ABSENT", "INFO", "walletAccounts");
+        }
+        if (!validMinor(reservedMinor, true) || reservedMinor > summary.balanceMinor) {
+          addIssue(issues, "WALLET_SUMMARY_RESERVATION_INVALID", "BLOCKED", "walletAccounts");
+        }
+        if (walletType !== "spend" && reservedMinor !== 0) {
+          addIssue(issues, "SAVINGS_WALLET_HAS_RESERVATION", "BLOCKED", "walletAccounts");
+        }
+        if (summary.balanceMinor !== calculatedBalances.get(key)) {
+          addIssue(issues, "LEDGER_AND_SUMMARY_BALANCE_MISMATCH", "BLOCKED", "walletAccounts");
+        }
       }
     }
 
@@ -367,13 +484,14 @@ export function analyzeWalletBalancePreflight(input) {
       }
     }
 
-    const markerRows = records("walletBalanceMigrations");
     if (markerRows.length > 1) {
       addIssue(issues, "DUPLICATE_MIGRATION_MARKERS", "BLOCKED", "walletBalanceMigrations");
     }
     if (markerRows.length === 0) {
-      if (summaries.length > 0) {
+      if (!emptyUninitializedOwner && summaries.length > 0) {
         addIssue(issues, "SUMMARIES_PRESENT_WITHOUT_MIGRATION_MARKER", "MANUAL_REVIEW_REQUIRED", "walletBalanceMigrations");
+      } else if (!emptyUninitializedOwner) {
+        addIssue(issues, "MIGRATION_MARKER_MISSING_WITH_FINANCIAL_HISTORY", "MANUAL_REVIEW_REQUIRED", "walletBalanceMigrations");
       }
     } else {
       const marker = markerRows[0];
@@ -383,6 +501,11 @@ export function analyzeWalletBalancePreflight(input) {
       } else if (marker.data.status === "running") {
         addIssue(issues, "MIGRATION_MARKER_STUCK_OR_IN_PROGRESS", "BLOCKED", "walletBalanceMigrations");
       } else if (marker.data.status === "complete" && marker.data.version === 1) {
+        if (!validMinor(marker.data.ledgerRecords, true)
+          || !timestampIsValid(marker.data.completedAt)
+          || !timestampIsValid(marker.data.updatedAt)) {
+          addIssue(issues, "MIGRATION_MARKER_COMPLETION_METADATA_INVALID", "BLOCKED", "walletBalanceMigrations");
+        }
         // A complete marker is only one input; the ledger and all summaries were checked above.
       } else if (marker.data.status === "complete" && marker.data.version !== 1) {
         addIssue(issues, "MIGRATION_MARKER_UNSUPPORTED_VERSION", "BLOCKED", "walletBalanceMigrations");
@@ -391,9 +514,6 @@ export function analyzeWalletBalancePreflight(input) {
       }
     }
 
-    const paymentRows = records("walletPayments");
-    const fundingRows = records("walletFundingRequests");
-    const withdrawalRows = records("withdrawalRequests");
     const paymentsByReference = new Map();
     const fundingById = new Map(fundingRows.map((row) => [row.id, row]));
     const fundingByReference = new Map();
@@ -425,7 +545,7 @@ export function analyzeWalletBalancePreflight(input) {
           addIssue(issues, "CREDITED_PAYMENT_LEDGER_MISSING_OR_MISMATCHED", "BLOCKED", "walletPayments");
         }
       } else if (expectedLedger) {
-        addIssue(issues, "PAYMENT_HAS_LEDGER_WITHOUT_CREDITED_STATUS", "MANUAL_REVIEW_REQUIRED", "walletPayments");
+        addIssue(issues, "PAYMENT_HAS_LEDGER_WITHOUT_CREDITED_STATUS", "BLOCKED", "walletPayments");
       }
 
       if (payment.idempotencyRequestId) {
@@ -449,11 +569,7 @@ export function analyzeWalletBalancePreflight(input) {
         addIssue(issues, "LEGACY_PAYMENT_WITHOUT_FUNDING_REQUEST_LINK", "MANUAL_REVIEW_REQUIRED", "walletPayments");
       }
 
-      const refundStatus = typeof payment.refundStatus === "string" ? payment.refundStatus : "";
-      if ((refundStatus && !["none", "not_applicable", "not_required"].includes(refundStatus))
-        || ["refunded", "partially_refunded"].includes(payment.status)) {
-        addIssue(issues, "REFUND_ACCOUNTING_REQUIRES_MANUAL_REVIEW", "MANUAL_REVIEW_REQUIRED", "walletPayments");
-      }
+      inspectRefundState(payment, issues);
     }
 
     for (const [reference, matching] of paymentsByReference) {
