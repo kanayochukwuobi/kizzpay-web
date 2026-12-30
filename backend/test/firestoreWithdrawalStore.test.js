@@ -11,7 +11,7 @@ import {
 
 function makeFakeFirestore({
   ownerUid = "customer-a", balanceMinor = 100000, reservedMinor = 0, includeReservedMinor = true,
-  userRecord = null, failAuditOutbox = false,
+  userRecord = null, failAuditOutbox = false, failReversalCaseCreate = false,
 } = {}) {
   const documents = new Map();
   const walletId = buildWalletBalanceDocumentId(ownerUid, "spend", "NGN");
@@ -47,18 +47,11 @@ function makeFakeFirestore({
           const filters = [[field, operator, expected]];
           let sortField = null;
           let sortDirection = "asc";
+          let maxRows = null;
           const query = {
-            where(nextField, nextOperator, nextExpected) {
-              if (!["==", "in"].includes(nextOperator)) throw new Error("Unsupported fake query operator");
-              filters.push([nextField, nextOperator, nextExpected]);
-              return query;
-            },
-            orderBy(nextField, direction = "asc") {
-              sortField = nextField;
-              sortDirection = direction;
-              return query;
-            },
-            async get() {
+            __fakeQuery: true,
+            collectionName: name,
+            runQuery() {
               let entries = [...documents.entries()]
                 .filter(([entryPath, value]) => entryPath.startsWith(name + "/")
                   && filters.every(([filterField, filterOperator, filterValue]) =>
@@ -74,19 +67,27 @@ function makeFakeFirestore({
                   return sortDirection === "desc" ? -comparison : comparison;
                 });
               }
-              const docs = entries.map(([entryPath, value]) => ({
+              const limited = maxRows === null ? entries : entries.slice(0, maxRows);
+              const docs = limited.map(([entryPath, value]) => ({
                 id: entryPath.split("/").at(-1),
                 data: () => structuredClone(value),
               }));
               return { docs, empty: docs.length === 0 };
             },
+            where(nextField, nextOperator, nextExpected) {
+              if (!["==", "in"].includes(nextOperator)) throw new Error("Unsupported fake query operator");
+              filters.push([nextField, nextOperator, nextExpected]);
+              return query;
+            },
+            orderBy(nextField, direction = "asc") {
+              sortField = nextField;
+              sortDirection = direction;
+              return query;
+            },
+            async get() { return query.runQuery(); },
             limit(count) {
-              return {
-                async get() {
-                  const result = await query.get();
-                  return { docs: result.docs.slice(0, count), empty: result.docs.length === 0 };
-                },
-              };
+              maxRows = count;
+              return query;
             },
           };
           return query;
@@ -132,11 +133,17 @@ function makeFakeFirestore({
       const updates = [];
       const transaction = {
         async get(ref) {
+          if (ref?.__fakeQuery === true && typeof ref.runQuery === "function") {
+            return ref.runQuery();
+          }
           return snapshotFor(ref.path, documents.get(ref.path));
         },
         create(ref, value) {
           if (failAuditOutbox && ref.path.startsWith("adminAuditOutbox/")) {
             throw new Error("synthetic audit outbox failure");
+          }
+          if (failReversalCaseCreate && ref.path.startsWith("withdrawalReversalCases/")) {
+            throw new Error("synthetic reversal case write failure");
           }
           if (documents.has(ref.path) || creates.some((item) => item.path === ref.path)) {
             const error = new Error("Document already exists");
@@ -413,6 +420,107 @@ test("refuses to release a successful transfer as if it were a failed one", asyn
   assert.equal(documents.get(walletPath).reservedMinor, 0);
 });
 
+
+
+
+async function settleSyntheticWithdrawal(store, beneficiary, overrides = {}) {
+  const reserved = await store.reserve(reservation({
+    beneficiaryId: beneficiary.id,
+    ...overrides,
+  }));
+  await store.settleSuccess({
+    ownerUid: "customer-a",
+    requestId: reserved.request.id,
+    providerVerified: true,
+    providerDomain: "test",
+    verifiedReference: reserved.request.reference,
+    verifiedAmountMinor: reserved.request.transferAmountMinor,
+    verifiedCurrency: "NGN",
+    verifiedRecipientCode: "RCP_test12345",
+    transferCode: "TRF_test12345",
+  });
+  return reserved.request;
+}
+
+test("post-settlement reversal signals create one review case without changing wallet or original ledger", async () => {
+  const { store, documents, walletPath, beneficiary } = await setup();
+  const request = await settleSyntheticWithdrawal(store, beneficiary);
+  const ledgerPath = "walletLedger/" + request.ledgerId;
+  const originalLedger = structuredClone(documents.get(ledgerPath));
+  const originalWallet = structuredClone(documents.get(walletPath));
+  const eventId = "a".repeat(64);
+
+  const first = await store.recordPostSettlementReversalSignal({
+    reference: request.reference,
+    eventId,
+  });
+
+  assert.deepEqual(first, {
+    found: true,
+    matched: true,
+    duplicate: false,
+    caseId: request.id,
+    status: "review_required",
+  });
+  const caseRecord = documents.get("withdrawalReversalCases/" + request.id);
+  assert.equal(caseRecord.status, "review_required");
+  assert.equal(caseRecord.providerEventType, "transfer.reversed");
+  assert.equal(caseRecord.signalCount, 1);
+  assert.equal(caseRecord.originalSettlementLedgerPresent, true);
+  assert.equal(documents.has("withdrawalReversalSignals/" + createHash("sha256")
+    .update(request.id + "\0" + eventId).digest("hex")), true);
+  assert.deepEqual(documents.get(walletPath), originalWallet);
+  assert.deepEqual(documents.get(ledgerPath), originalLedger);
+  assert.equal((await store.getRequest("customer-a", request.id)).status, "successful");
+
+  const duplicate = await store.recordPostSettlementReversalSignal({
+    reference: request.reference,
+    eventId,
+  });
+  assert.equal(duplicate.duplicate, true);
+  assert.equal(documents.get("withdrawalReversalCases/" + request.id).signalCount, 1);
+
+  const second = await store.recordPostSettlementReversalSignal({
+    reference: request.reference,
+    eventId: "b".repeat(64),
+  });
+  assert.equal(second.status, "review_required");
+  assert.equal(documents.get("withdrawalReversalCases/" + request.id).signalCount, 2);
+  assert.deepEqual(documents.get(walletPath), originalWallet);
+  assert.deepEqual(documents.get(ledgerPath), originalLedger);
+});
+
+test("post-settlement reversal signal does not open a case for an unsettled request", async () => {
+  const { store, documents, beneficiary } = await setup();
+  const reserved = await store.reserve(reservation({ beneficiaryId: beneficiary.id }));
+  const result = await store.recordPostSettlementReversalSignal({
+    reference: reserved.request.reference,
+    eventId: "c".repeat(64),
+  });
+  assert.deepEqual(result, {
+    found: true,
+    matched: false,
+    requestStatus: "reserved",
+  });
+  assert.equal(documents.has("withdrawalReversalCases/" + reserved.request.id), false);
+  assert.equal((await store.getRequest("customer-a", reserved.request.id)).status, "reserved");
+});
+
+test("post-settlement reversal case and signal write are atomic", async () => {
+  const { store, documents, beneficiary } = await setup({ failReversalCaseCreate: true });
+  const request = await settleSyntheticWithdrawal(store, beneficiary);
+  const before = structuredClone(documents.get("walletAccounts/" + "spend_NGN"));
+  await assert.rejects(
+    store.recordPostSettlementReversalSignal({
+      reference: request.reference,
+      eventId: "d".repeat(64),
+    }),
+    /synthetic reversal case write failure/,
+  );
+  assert.equal(documents.has("withdrawalReversalCases/" + request.id), false);
+  assert.equal([...documents.keys()].some(path => path.startsWith("withdrawalReversalSignals/")), false);
+  assert.deepEqual(documents.get("walletAccounts/" + "spend_NGN"), before);
+});
 
 test("lists pending OTP requests without exposing them to customers or exposing transfer secrets in approval summaries", async () => {
   const { store, beneficiary } = await setup();
