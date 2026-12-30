@@ -1,5 +1,6 @@
 import express from "express";
 import { randomUUID } from "node:crypto";
+import { createAdminAuditOutboxEvent } from "./adminAuditOutbox.js";
 
 function httpError(status, message) {
   const error = new Error(message);
@@ -162,20 +163,16 @@ export function createPlatformFeatureRouter({ getDb, requireFirebaseAuth, requir
           updatedAt: timestamp,
           updatedBy: actorUid,
         }, { merge: true });
-        transaction.create(auditRef, {
+        transaction.create(auditRef, createAdminAuditOutboxEvent({
           eventId: auditEventId,
-          category: "admin_audit",
           action: "platform_feature_settings_updated",
-          outcome: "succeeded",
-          severity: "info",
           actorUid,
           resourceType: "platformSettings",
           resourceId: "features",
-          changedFields: Object.keys(body).filter((key) => ALLOWED_KEYS.has(key)).sort(),
+          changedFields: Object.keys(body).filter((key) => ALLOWED_KEYS.has(key)),
           method: "PUT",
           occurredAt: timestamp,
-          expiresAt: new Date(Date.parse(timestamp) + 90 * 24 * 60 * 60 * 1000),
-        });
+        }));
         return merged;
       });
 
