@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import {
   createAdminAuditOutboxEvent,
   createWithdrawalReversalAuditOutboxEvent,
+  createWithdrawalServiceAuditOutboxEvent,
 } from "../adminAuditOutbox.js";
 import { createLedgerTransaction } from "../wallet/ledgerModel.js";
 import { buildWalletBalanceDocumentId, buildWalletBalanceMigrationDocumentId } from "../wallet/walletBalanceIds.js";
@@ -824,6 +825,9 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
         throw new TypeError("A valid transfer approval request is required.");
       }
       const ref = requestCollection.doc(requestId);
+      const eventId = randomUUID();
+      const auditRef = db.collection("adminAuditOutbox").doc(eventId);
+      const occurredAt = new Date(now()).toISOString();
       return db.runTransaction(async (transaction) => {
         const snapshot = await transaction.get(ref);
         if (!snapshot.exists) {
@@ -843,6 +847,7 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           && now() - claimedAtMs < 120_000) {
           throw fail("Another approval attempt is already being processed.", "OTP_APPROVAL_IN_PROGRESS");
         }
+        const recovered = current.providerStatus === "otp_processing";
         const claimed = {
           ...current,
           id: requestId,
@@ -856,6 +861,19 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           otpFinalizationOperatorUid: claimed.otpFinalizationOperatorUid,
           updatedAt: serverTimestamp(),
         });
+        transaction.create(auditRef, createAdminAuditOutboxEvent({
+          eventId,
+          action: recovered
+            ? "withdrawal_otp_finalization_recovered"
+            : "withdrawal_otp_finalization_claimed",
+          actorUid: operatorUid.trim(),
+          resourceType: "withdrawalRequests",
+          resourceId: requestId,
+          changedFields: ["providerStatus", "updatedAt"],
+          method: "POST",
+          occurredAt,
+          severity: recovered ? "warning" : "info",
+        }));
         return Object.freeze(claimed);
       });
     },
@@ -865,6 +883,9 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
         throw new TypeError("A valid transfer approval release is required.");
       }
       const ref = requestCollection.doc(requestId);
+      const eventId = randomUUID();
+      const auditRef = db.collection("adminAuditOutbox").doc(eventId);
+      const occurredAt = new Date(now()).toISOString();
       return db.runTransaction(async (transaction) => {
         const snapshot = await transaction.get(ref);
         if (!snapshot.exists || snapshot.data()?.ownerUid !== ownerUid.trim()) {
@@ -880,6 +901,21 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           otpFinalizationOperatorUid: null,
           updatedAt: serverTimestamp(),
         });
+        const operatorUid = validOwner(current.otpFinalizationOperatorUid)
+          ? current.otpFinalizationOperatorUid.trim() : null;
+        const auditEvent = operatorUid
+          ? createAdminAuditOutboxEvent({
+            eventId, action: "withdrawal_otp_finalization_released",
+            actorUid: operatorUid, resourceType: "withdrawalRequests",
+            resourceId: requestId, changedFields: ["providerStatus", "updatedAt"],
+            method: "POST", occurredAt, severity: "warning",
+          })
+          : createWithdrawalServiceAuditOutboxEvent({
+            eventId, action: "withdrawal_otp_finalization_released",
+            resourceId: requestId, changedFields: ["providerStatus", "updatedAt"],
+            occurredAt, severity: "warning",
+          });
+        transaction.create(auditRef, auditEvent);
         return Object.freeze({ released: true });
       });
     },
@@ -895,6 +931,9 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
         throw new TypeError("A valid withdrawal request and provider verification summary are required.");
       }
       const ref = requestCollection.doc(requestId);
+      const eventId = randomUUID();
+      const auditRef = db.collection("adminAuditOutbox").doc(eventId);
+      const occurredAt = new Date(now()).toISOString();
       return db.runTransaction(async (transaction) => {
         const snapshot = await transaction.get(ref);
         if (!snapshot.exists || snapshot.data()?.ownerUid !== ownerUid.trim()) {
@@ -906,6 +945,9 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
         }
         const safeStatus = ["pending", "otp", "success", "unknown"].includes(providerStatus)
           ? providerStatus : "unknown";
+        const meaningfulTransition = current.status !== "pending"
+          || current.providerStatus !== safeStatus
+          || current.providerVerificationReason !== verificationReason;
         transaction.update(ref, {
           status: "pending",
           providerStatus: safeStatus,
@@ -916,6 +958,14 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           otpFinalizationOperatorUid: null,
           updatedAt: serverTimestamp(),
         });
+        if (meaningfulTransition) {
+          transaction.create(auditRef, createWithdrawalServiceAuditOutboxEvent({
+            eventId, action: "withdrawal_marked_pending",
+            resourceId: requestId,
+            changedFields: ["providerStatus", "providerVerificationReason", "status"],
+            occurredAt, severity: "warning",
+          }));
+        }
         return Object.freeze({ status: "pending" });
       });
     },
@@ -966,6 +1016,9 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
         currency: "NGN", createdAt: initial.createdAt, entries,
       });
       const fingerprint = hash(JSON.stringify(ledgerRecord));
+      const auditEventId = randomUUID();
+      const auditRef = db.collection("adminAuditOutbox").doc(auditEventId);
+      const auditOccurredAt = new Date(now()).toISOString();
 
       return db.runTransaction(async (transaction) => {
         const [requestSnapshot, ledgerSnapshot, migrationSnapshot, balanceSnapshot] = await Promise.all([
@@ -1019,6 +1072,13 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           otpFinalizationOperatorUid: null,
           ledgerId, settledAt: serverTimestamp(), updatedAt: serverTimestamp(),
         });
+        transaction.create(auditRef, createWithdrawalServiceAuditOutboxEvent({
+          eventId: auditEventId,
+          action: "withdrawal_settled",
+          resourceId: requestId,
+          changedFields: ["ledgerId", "providerStatus", "settledAt", "status"],
+          occurredAt: auditOccurredAt,
+        }));
         return Object.freeze({
           status: "settled",
           request: withdrawalView(requestId, {
@@ -1037,6 +1097,9 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
       const requestRef = requestCollection.doc(requestId);
       const balanceRef = db.collection("walletAccounts")
         .doc(buildWalletBalanceDocumentId(normalizedOwner, "spend", "NGN"));
+      const auditEventId = randomUUID();
+      const auditRef = db.collection("adminAuditOutbox").doc(auditEventId);
+      const auditOccurredAt = new Date(now()).toISOString();
       return db.runTransaction(async (transaction) => {
         const [requestSnapshot, balanceSnapshot] = await Promise.all([
           transaction.get(requestRef), transaction.get(balanceRef),
@@ -1069,6 +1132,16 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           reservedMinor: wallet.reservedMinor - current.amountMinor, updatedAt: serverTimestamp(),
         });
         transaction.update(requestRef, updated);
+        transaction.create(auditRef, createWithdrawalServiceAuditOutboxEvent({
+          eventId: auditEventId,
+          action: providerStatus === "reversed"
+            ? "withdrawal_pre_settlement_reversal_released"
+            : "withdrawal_failed_reservation_released",
+          resourceId: requestId,
+          changedFields: ["providerStatus", "status"],
+          occurredAt: auditOccurredAt,
+          severity: "warning",
+        }));
         return Object.freeze({
           status: providerStatus,
           request: withdrawalView(requestId, { ...current, ...updated }),

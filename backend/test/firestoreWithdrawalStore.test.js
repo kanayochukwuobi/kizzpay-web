@@ -397,6 +397,103 @@ test("releases a failed transfer reservation once without debiting the wallet", 
   assert.equal(wallet.balanceMinor, 100000);
   assert.equal(wallet.reservedMinor, 0);
   assert.equal(documents.get("withdrawalRequests/" + reserved.request.id).status, "failed");
+  const releaseEvents = [...documents.values()]
+    .filter((item) => item?.action === "withdrawal_failed_reservation_released");
+  assert.equal(releaseEvents.length, 1);
+  assert.equal(releaseEvents[0].schemaVersion, 2);
+  assert.equal(releaseEvents[0].actorSystem, "withdrawal_service");
+  assert.deepEqual(releaseEvents[0].changedFields, ["providerStatus", "status"]);
+  assert.equal(Object.hasOwn(releaseEvents[0], "amountMinor"), false);
+});
+
+test("rolls back pending-state, OTP-claim and OTP-release transitions when their audit write fails", async () => {
+  const pendingSetup = await setup();
+  const pendingRequest = await pendingSetup.store.reserve(reservation({ beneficiaryId: pendingSetup.beneficiary.id }));
+  pendingSetup.setFailAuditOutbox(true);
+  await assert.rejects(pendingSetup.store.markPending({
+    ownerUid: "customer-a",
+    requestId: pendingRequest.request.id,
+    providerStatus: "otp",
+    transferCode: "TRF_test12345",
+  }), /synthetic audit outbox failure/);
+  assert.equal((await pendingSetup.store.getRequest("customer-a", pendingRequest.request.id)).status, "reserved");
+  assert.equal([...pendingSetup.documents.keys()].some((path) => path.startsWith("adminAuditOutbox/")), false);
+
+  const claimSetup = await setup();
+  const claimRequest = await claimSetup.store.reserve(reservation({ beneficiaryId: claimSetup.beneficiary.id }));
+  await claimSetup.store.markPending({
+    ownerUid: "customer-a",
+    requestId: claimRequest.request.id,
+    providerStatus: "otp",
+    transferCode: "TRF_test12345",
+  });
+  claimSetup.setFailAuditOutbox(true);
+  await assert.rejects(claimSetup.store.claimOtpFinalization({
+    requestId: claimRequest.request.id,
+    operatorUid: "configured-super-admin",
+  }), /synthetic audit outbox failure/);
+  const afterClaimFailure = await claimSetup.store.getRequest("customer-a", claimRequest.request.id);
+  assert.equal(afterClaimFailure.providerStatus, "otp");
+  assert.equal(afterClaimFailure.otpFinalizationOperatorUid, undefined);
+  assert.equal([...claimSetup.documents.values()].some((item) =>
+    item?.action === "withdrawal_otp_finalization_claimed"), false);
+
+  const releaseSetup = await setup();
+  const releaseRequest = await releaseSetup.store.reserve(reservation({ beneficiaryId: releaseSetup.beneficiary.id }));
+  await releaseSetup.store.markPending({
+    ownerUid: "customer-a",
+    requestId: releaseRequest.request.id,
+    providerStatus: "otp",
+    transferCode: "TRF_test12345",
+  });
+  await releaseSetup.store.claimOtpFinalization({
+    requestId: releaseRequest.request.id,
+    operatorUid: "configured-super-admin",
+  });
+  releaseSetup.setFailAuditOutbox(true);
+  await assert.rejects(releaseSetup.store.releaseOtpFinalization({
+    ownerUid: "customer-a",
+    requestId: releaseRequest.request.id,
+    restoreOtp: true,
+  }), /synthetic audit outbox failure/);
+  const afterReleaseFailure = await releaseSetup.store.getRequest("customer-a", releaseRequest.request.id);
+  assert.equal(afterReleaseFailure.providerStatus, "otp_processing");
+  assert.equal(afterReleaseFailure.otpFinalizationOperatorUid, "configured-super-admin");
+});
+
+test("rolls back settlement and reservation release when their audit write fails", async () => {
+  const settlementSetup = await setup();
+  const settlementRequest = await settlementSetup.store.reserve(reservation({ beneficiaryId: settlementSetup.beneficiary.id }));
+  settlementSetup.setFailAuditOutbox(true);
+  await assert.rejects(settlementSetup.store.settleSuccess({
+    ownerUid: "customer-a",
+    requestId: settlementRequest.request.id,
+    providerVerified: true,
+    providerDomain: "test",
+    verifiedReference: settlementRequest.request.reference,
+    verifiedAmountMinor: 18000,
+    verifiedCurrency: "NGN",
+    verifiedRecipientCode: "RCP_test12345",
+  }), /synthetic audit outbox failure/);
+  assert.equal((await settlementSetup.store.getRequest("customer-a", settlementRequest.request.id)).status, "reserved");
+  assert.equal(settlementSetup.documents.get(settlementSetup.walletPath).balanceMinor, 100000);
+  assert.equal(settlementSetup.documents.get(settlementSetup.walletPath).reservedMinor, 20000);
+  assert.equal(settlementSetup.documents.has("walletLedger/" + buildLedgerDocumentId("customer-a", "withdrawal:" + settlementRequest.request.id)), false);
+  assert.equal([...settlementSetup.documents.values()].some((item) =>
+    item?.action === "withdrawal_settled"), false);
+
+  const releaseSetup = await setup();
+  const releaseRequest = await releaseSetup.store.reserve(reservation({ beneficiaryId: releaseSetup.beneficiary.id }));
+  releaseSetup.setFailAuditOutbox(true);
+  await assert.rejects(releaseSetup.store.releaseReservation({
+    ownerUid: "customer-a",
+    requestId: releaseRequest.request.id,
+    providerStatus: "failed",
+  }), /synthetic audit outbox failure/);
+  assert.equal((await releaseSetup.store.getRequest("customer-a", releaseRequest.request.id)).status, "reserved");
+  assert.equal(releaseSetup.documents.get(releaseSetup.walletPath).reservedMinor, 20000);
+  assert.equal([...releaseSetup.documents.values()].some((item) =>
+    item?.action === "withdrawal_failed_reservation_released"), false);
 });
 
 test("refuses to release a successful transfer as if it were a failed one", async () => {
@@ -763,6 +860,19 @@ test("claims a transfer OTP once and releases the claim without writing the OTP"
     providerStatus: "otp",
     transferCode: "TRF_test12345",
   });
+  await store.markPending({
+    ownerUid: "customer-a",
+    requestId: reserved.request.id,
+    providerStatus: "otp",
+    transferCode: "TRF_test12345",
+  });
+  const pendingAuditEvents = [...documents.values()]
+    .filter((item) => item?.action === "withdrawal_marked_pending");
+  assert.equal(pendingAuditEvents.length, 1);
+  assert.equal(pendingAuditEvents[0].schemaVersion, 2);
+  assert.equal(pendingAuditEvents[0].actorSystem, "withdrawal_service");
+  assert.equal(Object.hasOwn(pendingAuditEvents[0], "providerTransferCode"), false);
+  assert.equal(Object.hasOwn(pendingAuditEvents[0], "providerReportedAmountMinor"), false);
 
   const claimed = await store.claimOtpFinalization({
     requestId: reserved.request.id,
@@ -771,6 +881,12 @@ test("claims a transfer OTP once and releases the claim without writing the OTP"
   assert.equal(claimed.providerStatus, "otp_processing");
   assert.equal(claimed.otpFinalizationOperatorUid, "configured-super-admin");
   assert.equal(Object.hasOwn(claimed, "otp"), false);
+  const claimAudit = [...documents.values()]
+    .find((item) => item?.action === "withdrawal_otp_finalization_claimed");
+  assert.equal(claimAudit.schemaVersion, 1);
+  assert.equal(claimAudit.actorUid, "configured-super-admin");
+  assert.deepEqual(claimAudit.changedFields, ["providerStatus", "updatedAt"]);
+  assert.equal(Object.hasOwn(claimAudit, "otp"), false);
   await assert.rejects(
     () => store.claimOtpFinalization({
       requestId: reserved.request.id,
@@ -790,6 +906,11 @@ test("claims a transfer OTP once and releases the claim without writing the OTP"
   assert.equal(request.otpFinalizationClaimedAt, null);
   assert.equal(request.otpFinalizationOperatorUid, null);
   assert.equal(Object.hasOwn(documents.get("withdrawalRequests/" + reserved.request.id), "otp"), false);
+  const releaseAudit = [...documents.values()]
+    .find((item) => item?.action === "withdrawal_otp_finalization_released");
+  assert.equal(releaseAudit.schemaVersion, 1);
+  assert.equal(releaseAudit.actorUid, "configured-super-admin");
+  assert.equal(Object.hasOwn(releaseAudit, "otp"), false);
 });
 
 test("does not restore an OTP claim after a transfer has already settled", async () => {
@@ -816,6 +937,14 @@ test("does not restore an OTP claim after a transfer has already settled", async
     verifiedRecipientCode: "RCP_test12345",
     transferCode: "TRF_test12345",
   });
+  const settlementAuditEvents = [...documents.values()]
+    .filter((item) => item?.action === "withdrawal_settled");
+  assert.equal(settlementAuditEvents.length, 1);
+  assert.equal(settlementAuditEvents[0].schemaVersion, 2);
+  assert.equal(settlementAuditEvents[0].actorSystem, "withdrawal_service");
+  assert.deepEqual(settlementAuditEvents[0].changedFields,
+    ["ledgerId", "providerStatus", "settledAt", "status"]);
+  assert.equal(Object.hasOwn(settlementAuditEvents[0], "amountMinor"), false);
   const released = await store.releaseOtpFinalization({
     ownerUid: "customer-a",
     requestId: reserved.request.id,

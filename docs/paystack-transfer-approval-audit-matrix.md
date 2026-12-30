@@ -41,11 +41,11 @@ The route requires Firebase authentication and super-admin authorization and app
 - `claimOtpFinalization` transactionally verifies that the request is pending and OTP-eligible, then changes `providerStatus` to `otp_processing` and stores the operator UID and claim time.
 - A recent claim blocks another attempt; stale claims can be recovered after the two-minute guard.
 - `releaseOtpFinalization` clears the claim and restores `otp` (or `unknown` when requested) only while the request remains pending and in `otp_processing`.
-- Neither transaction creates an `adminAuditOutbox` event. These are operator-attributable workflow transitions, although the lease itself is transient rather than evidence of provider approval.
+- Both transitions now create schema-v1 administrator outbox rows in the same Firestore transaction. The event records the verified operator UID, internal request ID and safe changed-field names only. A legacy claim without a valid persisted operator UID uses the explicitly identified `withdrawal_service` v2 event for release rather than inventing a human actor.
 
 ### Pending/uncertain result
 
-`markPending` updates the request to local `pending`, records a normalized provider status and safe verification reason, stores a bounded provider-reported amount when available, and clears the OTP claim. It does not change the wallet balance or reservation. There is no outbox event.
+`markPending` updates the request to local `pending`, records a normalized provider status and safe verification reason, stores a bounded provider-reported amount when available, and clears the OTP claim. It does not change the wallet balance or reservation. A schema-v2 `withdrawal_service` event is now written in the same transaction when the local/provider status or safe verification reason meaningfully changes; identical repeated checks do not create another event.
 
 This path covers ordinary provider-pending responses, verification mismatches, provider/network errors and interrupted OTP finalization. The code intentionally keeps the amount reserved while the provider result is uncertain. Repeated verification can rewrite the pending record; an audit design should avoid emitting indistinguishable duplicate transition events when no meaningful state changed.
 
@@ -58,11 +58,11 @@ This path covers ordinary provider-pending responses, verification mismatches, p
 3. Decreases the reserved balance.
 4. Changes the withdrawal request to `successful` and records its ledger ID and settlement timestamp.
 
-The transaction checks for an existing settlement and validates the ledger fingerprint on an idempotent replay. This transaction currently creates **no** `adminAuditOutbox` event. An audit row should be created in the same transaction as the ledger, balance and request updates, and only for the first committed settlement. A replay that returns `already_settled` must not create a duplicate settlement event.
+The transaction checks for an existing settlement and validates the ledger fingerprint on an idempotent replay. A schema-v2 `withdrawal_settled` event is now created in the same transaction as the ledger, balance and request updates, and only for the first committed settlement. A replay that returns `already_settled` does not create a duplicate settlement event.
 
 ### Explicit failure or reversal before settlement
 
-`releaseReservation` accepts only `failed` or `reversed`. For a still-`reserved` or `pending` withdrawal, one transaction decreases the reserved balance and changes the request to the matching terminal status. Replays of an already failed/reversed request return its current status. This transaction currently creates **no** `adminAuditOutbox` event.
+`releaseReservation` accepts only `failed` or `reversed`. For a still-`reserved` or `pending` withdrawal, one transaction decreases the reserved balance and changes the request to the matching terminal status. Replays of an already failed/reversed request return its current status. The first committed release now writes a schema-v2 system event in the same transaction. Replays of an already failed/reversed request do not create another event.
 
 A successful withdrawal cannot use the pre-settlement `releaseReservation` path. That store method explicitly rejects a successful request with `WITHDRAWAL_REVERSAL_REVIEW_REQUIRED`. The webhook terminal shortcut has now been corrected: `reconcileTransferWebhook` receives `eventType` and `eventId` and handles `transfer.reversed` before the ordinary terminal-state return. For a locally successful request, the Firestore store creates or finds an idempotent review case and a deduplicated signal receipt; it does not call `releaseReservation`, change the withdrawal, or mutate the wallet.
 

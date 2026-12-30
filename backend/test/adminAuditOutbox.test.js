@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   createAdminAuditOutboxEvent,
   createWithdrawalReversalAuditOutboxEvent,
+  createWithdrawalServiceAuditOutboxEvent,
   isValidAdminAuditOutboxEvent,
 } from "../src/adminAuditOutbox.js";
 
@@ -114,6 +115,34 @@ test("system audit v2 identifies the webhook worker without fabricating an admin
     { ...event, actorUid: "pretend-human" },
     { ...event, rawPayload: "must-not-be-stored" },
     { ...event, changedFields: ["accountNumberLast4"] },
+  ]) {
+    assert.equal(isValidAdminAuditOutboxEvent(invalid, { documentId: EVENT_ID }), false);
+  }
+});
+
+test("withdrawal-service schema v2 records only registered internal transitions", () => {
+  const event = createWithdrawalServiceAuditOutboxEvent({
+    eventId: EVENT_ID,
+    action: "withdrawal_settled",
+    resourceId: "b".repeat(64),
+    changedFields: ["status", "ledgerId", "settledAt", "providerStatus"],
+    occurredAt: OCCURRED_AT,
+  });
+  assert.equal(event.schemaVersion, 2);
+  assert.equal(event.actorType, "system");
+  assert.equal(event.actorSystem, "withdrawal_service");
+  assert.equal(event.action, "withdrawal_settled");
+  assert.equal(event.resourceType, "withdrawalRequests");
+  assert.equal(Object.hasOwn(event, "actorUid"), false);
+  assert.equal(Object.hasOwn(event, "sourceEventId"), false);
+  assert.equal(isValidAdminAuditOutboxEvent(event, { documentId: EVENT_ID }), true);
+  for (const invalid of [
+    { ...event, actorSystem: "paystack_webhook_worker" },
+    { ...event, action: "withdrawal_reversal_signal_received" },
+    { ...event, action: "withdrawal_owner_approval_started" },
+    { ...event, changedFields: ["providerTransferCode"] },
+    { ...event, changedFields: ["amountMinor"] },
+    { ...event, sourceEventId: "a".repeat(64) },
   ]) {
     assert.equal(isValidAdminAuditOutboxEvent(invalid, { documentId: EVENT_ID }), false);
   }
