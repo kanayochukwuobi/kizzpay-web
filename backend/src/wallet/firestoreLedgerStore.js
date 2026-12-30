@@ -188,8 +188,9 @@ export function createFirestoreLedgerStore({ db, serverTimestamp }) {
             error.code = "WALLET_BALANCE_SUMMARY_INVALID";
             throw error;
           }
-          const reservedMinor = current.reservedMinor === undefined ? 0 : current.reservedMinor;
-          if (!Number.isSafeInteger(reservedMinor) || reservedMinor < 0 || reservedMinor > current.balanceMinor) {
+          const reservedMinor = current.reservedMinor;
+          if (!Object.hasOwn(current, "reservedMinor") || !Number.isSafeInteger(reservedMinor)
+            || reservedMinor < 0 || reservedMinor > current.balanceMinor) {
             const error = new Error("The stored wallet reservation is invalid.");
             error.code = "WALLET_BALANCE_SUMMARY_INVALID";
             throw error;
