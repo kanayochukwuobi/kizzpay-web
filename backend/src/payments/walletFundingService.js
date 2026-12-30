@@ -4,8 +4,9 @@ import { parseAmountToMinorUnits } from "../wallet/walletModel.js";
 
 const PAYMENT_CURRENCY = "NGN";
 
-// Paystack's refund-list endpoint only exposes the last 1,099 days of history.
-const PAYSTACK_REFUND_HISTORY_WINDOW_MS = 1_099 * 24 * 60 * 60 * 1000;
+// Paystack documents a three-year refund-list history window. Use 1,095 days
+// as a conservative bound so leap-year edge dates never claim unseen history.
+const PAYSTACK_REFUND_HISTORY_WINDOW_MS = 1_095 * 24 * 60 * 60 * 1000;
 
 function hasCompleteRefundHistoryWindow(createdAt, now) {
   if (typeof createdAt !== "string") return false;
