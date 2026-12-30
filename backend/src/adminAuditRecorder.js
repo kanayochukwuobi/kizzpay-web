@@ -45,6 +45,9 @@ export function createAdminAuditRecorder({
     }
 
     res.once("finish", () => {
+      // Transactional audit rows already committed by the mutation route must
+      // not be duplicated by this legacy post-response recorder.
+      if (req.adminAuditDurable === true) return;
       const succeeded = res.statusCode >= 200 && res.statusCode < 300;
       const failed = res.statusCode >= 400;
       if (!succeeded && !failed) return;
