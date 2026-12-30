@@ -1,0 +1,132 @@
+# Paystack transfer approval and settlement audit matrix
+
+## Scope and method
+
+This document maps the existing source-level transfer approval and withdrawal settlement paths. It is a static review of the application routes, service, Firestore store, provider adapter, webhook inbox/worker and shared audit-event contract. No provider request, transfer, withdrawal, wallet mutation, settlement test, production-data read or Firestore deployment was performed for this review.
+
+The workflow is restricted by the repository to Paystack Test Mode. That provider restriction does not remove the need to distinguish an operator action, a provider response and a locally committed financial state transition.
+
+## State layers that must not be conflated
+
+| Layer | Representative states | Meaning |
+|---|---|---|
+| Local withdrawal request | `reserved`, `pending`, `successful`, `failed`, `reversed` | KizzPay's authoritative withdrawal lifecycle and reservation/settlement state |
+| Provider status | `null`, `pending`, `otp`, `otp_processing`, `success`, `failed`, `reversed`, `unknown` | The latest normalized provider/verification state; it does not alone prove local settlement |
+| Owner approval | `pending_owner`, `approved` plus processing/completion timestamps | Approval gate for high-value withdrawals |
+| OTP finalization lease | `otp_processing` plus claimant UID and claim timestamp | A short-lived in-progress lock; it is not an approved or settled transfer |
+| Webhook inbox | `pending`, `completed`, `failed` | Delivery/retry state for a signed provider event; it is not the withdrawal's settlement state |
+
+The provider adapter normalizes a provider `abandoned` result to a local `failed` result. For mismatched environment, reference, amount, currency or recipient details, it returns a pending/unverified result rather than accepting provider success.
+
+## Endpoint and worker map
+
+| Entry point | Current behavior | Persistent state effect | Current audit coverage |
+|---|---|---|---|
+| `GET /admin/paystack-transfer-approvals` | Lists a bounded queue of OTP/unknown requests | Read-only | No mutation audit required |
+| `POST .../:requestId/verify` | Reads the request, verifies the same provider reference, then calls the shared reconciliation logic | May mark pending, settle successful, or release a still-reserved request as failed/reversed | Generic post-response `securityEvents` record only; no transactional outbox event for the resulting transition |
+| `POST .../:requestId/resend-otp` | Requests resend for the existing provider transfer code; on provider error, verifies the same reference before returning | Successful resend makes no local request-state change; fallback verification may transition request state | Generic post-response `securityEvents` record only; no durable attempt journal or transactional transition event |
+| `POST .../:requestId/finalize` | Claims OTP finalization, sends the submitted OTP to the provider, verifies the same reference, then releases the local lease in `finally` | Moves provider state to `otp_processing`; reconciliation may then persist pending/successful/failed/reversed | Generic post-response `securityEvents` record only; OTP lease and settlement writes have no matching outbox event |
+| Signed `transfer.success/failed/reversed` webhook | Enqueues a signed event; worker reconciles the trusted withdrawal by reference | Uses the same `verifyAndSettle` service path | Durable webhook inbox event exists, but the authoritative withdrawal state/ledger transition does not write an admin outbox event |
+
+The route requires Firebase authentication and super-admin authorization and applies per-user rate limits to the transfer actions. The route body and OTP are not copied into the shared outbox. The generic recorder filters sensitive field names such as `otp`, but it is still a post-response record rather than a transactionally authoritative transition record.
+
+### Generic recorder classification issue
+
+`createAdminAuditRecorder` currently classifies every successful POST as `admin_resource_created`. That is misleading for the `verify`, `resend-otp` and `finalize` command endpoints: they do not create a resource. The generic record should not be interpreted as an exact command outcome or financial-state transition. A future route-aware audit mapping should use explicit operation names and distinguish request attempts from committed state changes.
+
+## Authoritative Firestore transitions
+
+### OTP finalization claim and release
+
+- `claimOtpFinalization` transactionally verifies that the request is pending and OTP-eligible, then changes `providerStatus` to `otp_processing` and stores the operator UID and claim time.
+- A recent claim blocks another attempt; stale claims can be recovered after the two-minute guard.
+- `releaseOtpFinalization` clears the claim and restores `otp` (or `unknown` when requested) only while the request remains pending and in `otp_processing`.
+- Neither transaction creates an `adminAuditOutbox` event. These are operator-attributable workflow transitions, although the lease itself is transient rather than evidence of provider approval.
+
+### Pending/uncertain result
+
+`markPending` updates the request to local `pending`, records a normalized provider status and safe verification reason, stores a bounded provider-reported amount when available, and clears the OTP claim. It does not change the wallet balance or reservation. There is no outbox event.
+
+This path covers ordinary provider-pending responses, verification mismatches, provider/network errors and interrupted OTP finalization. The code intentionally keeps the amount reserved while the provider result is uncertain. Repeated verification can rewrite the pending record; an audit design should avoid emitting indistinguishable duplicate transition events when no meaningful state changed.
+
+### Confirmed successful settlement
+
+`settleSuccess` performs the authoritative settlement in one Firestore transaction. It validates the exact Test Mode provider domain, reference, amount, currency and recipient against the stored withdrawal. It then:
+
+1. Creates the idempotent `walletLedger` withdrawal entry.
+2. Decreases the wallet balance.
+3. Decreases the reserved balance.
+4. Changes the withdrawal request to `successful` and records its ledger ID and settlement timestamp.
+
+The transaction checks for an existing settlement and validates the ledger fingerprint on an idempotent replay. This transaction currently creates **no** `adminAuditOutbox` event. An audit row should be created in the same transaction as the ledger, balance and request updates, and only for the first committed settlement. A replay that returns `already_settled` must not create a duplicate settlement event.
+
+### Explicit failure or reversal before settlement
+
+`releaseReservation` accepts only `failed` or `reversed`. For a still-`reserved` or `pending` withdrawal, one transaction decreases the reserved balance and changes the request to the matching terminal status. Replays of an already failed/reversed request return its current status. This transaction currently creates **no** `adminAuditOutbox` event.
+
+A successful withdrawal cannot use this path. If a later provider verification reports reversal after local status is already `successful`, the store throws `WITHDRAWAL_REVERSAL_REVIEW_REQUIRED`. This is the correct separation from a pre-settlement reservation release, but a dedicated post-settlement reversal-review/reconciliation workflow is not present in the reviewed source.
+
+### Webhook retry consequence for post-settlement reversal
+
+The webhook worker completes transfer events only after reconciliation returns a terminal `successful`, `failed` or `reversed` status. A reversal for an already-successful withdrawal hits the explicit review-required error; the worker catches it and reschedules the webhook event with backoff. The current worker has a bounded maximum-attempt policy, after which the inbox event becomes failed. That retry state is not itself a customer refund/reversal or a compensating ledger entry. This case needs a visible, separately owned review queue so the event does not end only as a failed webhook retry.
+
+## What is already durably audited
+
+The high-value owner-approval workflow already writes `adminAuditOutbox` rows in the same Firestore transactions as:
+- owner approval started or stale approval recovered;
+- owner approval completed; and
+- owner approval released.
+
+Those events describe the approval workflow only. They do not mean Paystack accepted the transfer, a transfer is successful, or a wallet ledger entry was posted. The outbox action registry currently has these owner-approval actions for `withdrawalRequests`, but no transfer settlement, failure, reversal, pending or OTP-finalization actions.
+
+## Recommended audit design before implementation
+
+### 1. Keep authoritative state-transition events in the same transaction
+
+Extend the explicit `withdrawalRequests` action registry and use shared event construction for committed transitions such as:
+- `withdrawal_transfer_marked_pending` — emit only when the normalized state/reason meaningfully changes, not on an unchanged polling refresh.
+- `withdrawal_transfer_settled` — create beside the first ledger/balance/request settlement transaction.
+- `withdrawal_transfer_failed` — create beside the reservation release and request failure transition.
+- `withdrawal_transfer_reversed_before_settlement` — create beside the reservation release for a reversal while the withdrawal remains reserved/pending.
+- `withdrawal_otp_finalization_claimed` and `withdrawal_otp_finalization_released` — if the project decides that operator attempt leases belong in the durable audit history, append them in the same transactions as those lease changes and include the operator UID.
+
+The event action must express the transition; do not infer provider success from an HTTP status or from `outcome: succeeded` alone. The current shared builder hardcodes `outcome: succeeded` and schema version 1. Before adding terminal failure/reversal events, explicitly define whether `outcome` means “the Firestore transition/audit write committed” or “the provider operation succeeded.” If that ambiguity cannot be made safe and unambiguous within version 1, introduce a versioned schema change with a separate enumerated transition result.
+
+### 2. Treat provider commands as attempts, not atomic Firestore transitions
+
+OTP resend and OTP finalization call an external provider, so Firestore cannot atomically commit the remote provider action. Use a durable attempt/journal record with a generated attempt ID:
+- write the attempt intent and actor before the provider call;
+- record a bounded result classification after the call;
+- preserve an `unknown` result when a response is interrupted and reconcile the same provider reference before another attempt;
+- never persist the OTP, provider transfer code, API credential or raw provider response.
+
+Verification is a provider read, but its resulting local state change must still be audited in the `markPending`, `settleSuccess` or `releaseReservation` transaction. Keep generic request-attempt telemetry separate from those authoritative state-change records.
+
+### 3. Add an explicit post-settlement reversal process
+
+A reversal after local settlement must not decrement the reservation a second time or reuse the pre-settlement `releaseReservation` path. It needs a separately authorized review/compensation process with verified provider evidence, an idempotent compensating ledger entry, matching balance updates, and an outbox event in the same Firestore transaction. A raw `transfer.reversed` webhook or provider status alone must not silently credit or debit the wallet.
+
+### 4. Keep audit payloads minimal
+
+Use the internal withdrawal request document ID as `resourceId`. Retain only the verified operator UID (when applicable), action, severity, HTTP method, timestamp, and allowlisted field names. Do not copy external references, amounts, account numbers, recipient codes, transfer codes, OTPs, secrets, raw webhook bodies, provider response payloads or customer profile details into the audit outbox. The state transition itself remains in the authoritative withdrawal/ledger records.
+
+### 5. Required synthetic validation before any future merge
+
+Tests should use fake Firestore transactions and synthetic provider responses only. They should prove:
+- outbox-write failure rolls back each matching local transition (pending, settlement, failure/reversal, OTP claim/release);
+- the first successful settlement creates one ledger, one wallet update and one settlement audit event atomically;
+- idempotent settlement replay creates no extra ledger or audit event;
+- failure/reversal before settlement releases the reservation once and emits one event;
+- post-settlement reversal enters an explicit review state and never reuses the pre-settlement release path;
+- an OTP claim is attributed to the correct super-admin and a stale lease cannot cause a duplicate provider initiation;
+- resend/finalize interrupted responses remain `unknown` until the same reference is reconciled;
+- no OTP, transfer code, provider secret, bank/account detail, amount or raw provider payload appears in audit records;
+- webhook duplicate delivery, expired lease, max-attempt exhaustion and post-settlement reversal remain distinguishable.
+
+A Firestore emulator test should validate the real transaction contention/rollback behavior for the non-provider store transactions. Do not use live provider calls or real financial records for these tests.
+
+## Current conclusion
+
+The owner-approval audit is already transactional. The transfer approval and settlement state transitions are not. The highest-priority authoritative gaps are successful settlement, pre-settlement failure/reversal release, and pending/uncertain state changes. OTP claim/release and resend-attempt history are additional traceability requirements. Post-settlement reversal is a separate functional/reconciliation gap, not merely an audit omission.
+
+This is a source-only design review. No financial workflow or production configuration was changed or executed.
