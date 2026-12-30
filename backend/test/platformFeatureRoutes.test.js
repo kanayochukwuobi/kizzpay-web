@@ -41,7 +41,7 @@ async function withApi({ owner = false } = {}, run) {
   }
 }
 
-test("platform feature status defaults to locked and is publicly readable", async () => {
+test("public platform feature status exposes customer settings but not internal risk thresholds", async () => {
   await withApi({}, async (base) => {
     const response = await fetch(base + "/api/platform/features");
     assert.equal(response.status, 200);
@@ -51,9 +51,6 @@ test("platform feature status defaults to locked and is publicly readable", asyn
       withdrawalEnabled: false,
       withdrawalFeeMinor: 0,
       withdrawalMinimumMinor: 100000,
-      withdrawalMonitorThresholdMinor: 10000000,
-      withdrawalOwnerApprovalThresholdMinor: 50000000,
-      withdrawalCriticalThresholdMinor: 100000000,
     });
   });
 });
@@ -236,5 +233,47 @@ test("risk thresholds must be valid and ordered", async () => {
     });
     assert.equal(response.status, 400);
     assert.deepEqual(stored, {});
+  });
+});
+
+
+test("public platform settings do not disclose stored internal risk thresholds", async () => {
+  await withApi({}, async (base, stored) => {
+    stored.withdrawalMonitorThresholdMinor = 12000000;
+    stored.withdrawalOwnerApprovalThresholdMinor = 60000000;
+    stored.withdrawalCriticalThresholdMinor = 120000000;
+    const response = await fetch(base + "/api/platform/features");
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    assert.equal("withdrawalMonitorThresholdMinor" in data, false);
+    assert.equal("withdrawalOwnerApprovalThresholdMinor" in data, false);
+    assert.equal("withdrawalCriticalThresholdMinor" in data, false);
+  });
+});
+
+test("internal platform risk thresholds require super-admin authorization", async () => {
+  await withApi({ owner: false }, async (base) => {
+    const unauthenticated = await fetch(base + "/api/admin/platform/features");
+    assert.equal(unauthenticated.status, 401);
+    const ordinaryAdmin = await fetch(base + "/api/admin/platform/features", {
+      headers: { Authorization: "Bearer test-token" },
+    });
+    assert.equal(ordinaryAdmin.status, 403);
+  });
+});
+
+test("the authorized owner can read internal platform risk thresholds", async () => {
+  await withApi({ owner: true }, async (base, stored) => {
+    stored.withdrawalMonitorThresholdMinor = 12000000;
+    stored.withdrawalOwnerApprovalThresholdMinor = 60000000;
+    stored.withdrawalCriticalThresholdMinor = 120000000;
+    const response = await fetch(base + "/api/admin/platform/features", {
+      headers: { Authorization: "Bearer test-token" },
+    });
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    assert.equal(data.withdrawalMonitorThresholdMinor, 12000000);
+    assert.equal(data.withdrawalOwnerApprovalThresholdMinor, 60000000);
+    assert.equal(data.withdrawalCriticalThresholdMinor, 120000000);
   });
 });
