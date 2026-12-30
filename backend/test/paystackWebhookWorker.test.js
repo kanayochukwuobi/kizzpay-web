@@ -150,9 +150,15 @@ test("worker retries a refund webhook when the provider refund lookup has not ob
     },
     paymentStore: { async get() { return { ownerUid: "trusted-owner" }; } },
     fundingService: {
-      async verify() {
-        // A refund event exists, but the provider's query still reports no refund record.
-        return { status: "credited", credited: true, refundStatus: null };
+      async verify(input) {
+        assert.equal(input.requireRefundObservation, true);
+        // An older failed status is stored, but the current provider lookup has no record.
+        return {
+          status: "credited",
+          credited: true,
+          refundStatus: "failed",
+          refundObservationStatus: "none",
+        };
       },
     },
   });

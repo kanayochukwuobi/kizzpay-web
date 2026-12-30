@@ -203,7 +203,7 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
       });
     },
 
-    async verify({ ownerUid, reference }) {
+    async verify({ ownerUid, reference, requireRefundObservation = false }) {
       if (typeof ownerUid !== "string" || !ownerUid.trim()) {
         throw new TypeError("An authenticated wallet owner is required.");
       }
@@ -295,6 +295,12 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
         } catch {
           return refundLookupUnavailable();
         }
+      }
+      if (requireRefundObservation === true && refundCheck?.status === "none") {
+        // A refund webhook must not be completed from a stale locally stored
+        // refund status when the current provider lookup has no matching record.
+        const current = await currentPaymentResult(reference, payment.ownerUid);
+        return Object.freeze({ ...current, refundObservationStatus: "none" });
       }
       if (refundCheck && refundCheck.status !== "none") {
         if (typeof paymentStore.markRefundStatus !== "function") {

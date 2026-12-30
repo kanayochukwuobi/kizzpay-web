@@ -128,13 +128,13 @@ export function createPaystackWebhookWorker({
         return "ignored";
       }
 
+      const isRefundEvent = typeof event.eventType === "string" && event.eventType.startsWith("refund.");
       const result = await fundingService.verify({
         ownerUid: payment.ownerUid,
         reference: event.reference,
+        ...(isRefundEvent ? { requireRefundObservation: true } : {}),
       });
-      if (typeof event.eventType === "string" && event.eventType.startsWith("refund.")
-        && result?.status === "credited"
-        && (result.refundStatus == null || result.refundStatus === "none")) {
+      if (isRefundEvent && result?.refundObservationStatus === "none") {
         const retry = await eventStore.reschedule(event.id, leaseToken, {
           delayMs: retryDelay(event.attemptCount, baseDelayMs, maxDelayMs),
           maxAttempts,
