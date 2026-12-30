@@ -8,7 +8,11 @@ const SECRET = "test-only-game-catalogue-cursor-secret-32-bytes";
 async function withApi({ readCollectionPage = async () => ({ documents: [], hasMore: false, nextCursor: null }), readDocument = async (path) => path === "games/g1" ? { id: "g1", data: { active: true } } : null, servicePage = { documents: [{ id: "games-service", data: { name: "Games", status: "active" } }], hasMore: false, nextCursor: null }, cursorSecret = SECRET, pageSize = 2, recordReadAccess = async () => {} } = {}, run) {
   const app = express();
   app.use("/api", createGamePaginationRouter({
-    readCollectionPage, readDocument, cursorSecret, recordReadAccess, gamePageSize: pageSize, packPageSize: pageSize, adminPageSize: pageSize,
+    readCollectionPage: async (collection, options) => {
+      if (collection === "serviceCatalog") return servicePage;
+      return readCollectionPage(collection, options);
+    },
+    readDocument, cursorSecret, recordReadAccess, gamePageSize: pageSize, packPageSize: pageSize, adminPageSize: pageSize,
     requireFirebaseAuth: (_req, _res, next) => next(),
     requireAdmin: (_req, _res, next) => next(),
   }));

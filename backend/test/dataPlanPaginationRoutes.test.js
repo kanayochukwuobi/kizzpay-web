@@ -19,7 +19,11 @@ async function withApi({
 } = {}, run) {
   const app = express();
   app.use("/api", createDataPlanPaginationRouter({
-    readCollectionPage, readDocument, cursorSecret, pageSize,
+    readCollectionPage: async (collection, options) => {
+      if (collection === "serviceCatalog") return servicePage;
+      return readCollectionPage(collection, options);
+    },
+    readDocument, cursorSecret, pageSize,
   }));
   const server = createServer(app);
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));

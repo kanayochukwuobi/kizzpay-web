@@ -19,7 +19,17 @@ async function withApi({
 } = {}, run) {
   const app = express();
   app.use("/api", createServiceProductPaginationRouter({
-    readCollectionPage, getDb,
+    readCollectionPage: async (collection, options) => {
+      if (collection === "serviceCatalog") {
+        const serviceName = options?.filters?.[0]?.[2];
+        const allowed = new Set(["Gift Cards", "Foreign Numbers", "Cable TV", "Electricity"]);
+        if (!allowed.has(serviceName)) return { documents: [], hasMore: false, nextCursor: null };
+        const record = { id: serviceName.toLowerCase().replace(/[^a-z0-9]+/g, "-"), data: { name: serviceName, status: serviceStatus } };
+        return { documents: duplicateService ? [record, { ...record, id: record.id + "-duplicate" }] : [record], hasMore: false, nextCursor: null };
+      }
+      return readCollectionPage(collection, options);
+    },
+    getDb,
     requireFirebaseAuth: (_req, _res, next) => next(),
     requireSuperAdmin: (_req, res, next) => superAdmin ? next() : res.status(403).json({ error: "Super administrator access is required." }),
     recordReadAccess,
