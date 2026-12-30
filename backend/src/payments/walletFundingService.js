@@ -279,6 +279,8 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
               ? result.amountMinor : payment.amountMinor,
             expectedCurrency: payment.currency,
           });
+          const providerRefundUpdatedAtMs = typeof refundCheck?.refundProviderUpdatedAt === "string"
+            ? Date.parse(refundCheck.refundProviderUpdatedAt) : Number.NaN;
           if (!refundCheck || !["none", "failed", "pending", "processing", "needs_attention",
             "processed", "partially_refunded"].includes(refundCheck.status)
             || refundCheck.domain !== "test" || refundCheck.currency !== payment.currency
@@ -286,8 +288,9 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
             || refundCheck.refundAmountMinor < 0
             || refundCheck.refundAmountMinor > (Number.isSafeInteger(result.amountMinor)
               ? result.amountMinor : payment.amountMinor)
-            || (refundCheck.status === "none" && refundCheck.refundAmountMinor !== 0)) {
-            return refundLookupUnavailable();
+            || (refundCheck.status === "none" && refundCheck.refundAmountMinor !== 0)
+            || (refundCheck.status !== "none" && !Number.isFinite(providerRefundUpdatedAtMs))) {
+            return refundLookupUnavailable("refund_observation_version_unavailable");
           }
         } catch {
           return refundLookupUnavailable();

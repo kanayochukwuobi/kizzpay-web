@@ -437,8 +437,17 @@ export function createPaystackTestProvider({ secretKey, callbackUrl, fetchImpl =
           || !supportedRefundStatuses.has(status)) {
           throw providerError("PAYMENT_PROVIDER_RESPONSE_INVALID");
         }
+        const providerTimestampValue = item.updatedAt ?? item.updated_at
+          ?? item.createdAt ?? item.created_at;
+        const providerTimestampMs = typeof providerTimestampValue === "string"
+          ? Date.parse(providerTimestampValue) : Number.NaN;
         seenRefundIds.add(item.id);
-        return { ...item, status };
+        return {
+          ...item,
+          status,
+          providerUpdatedAt: Number.isFinite(providerTimestampMs)
+            ? new Date(providerTimestampMs).toISOString() : null,
+        };
       });
       const processed = refunds.filter((item) => String(item.status).toLowerCase() === "processed");
       const active = refunds.filter((item) => ["pending", "processing", "needs-attention"].includes(String(item.status).toLowerCase()));
@@ -458,11 +467,11 @@ export function createPaystackTestProvider({ secretKey, callbackUrl, fetchImpl =
       if (!Number.isSafeInteger(refundAmountMinor) || refundAmountMinor > expectedAmountMinor) {
         throw providerError("PAYMENT_PROVIDER_RESPONSE_INVALID");
       }
-      const latest = [...refunds].sort((a, b) => {
-        const dateA = Date.parse(a.updatedAt || a.createdAt || "") || 0;
-        const dateB = Date.parse(b.updatedAt || b.createdAt || "") || 0;
-        return dateB - dateA;
-      })[0] || null;
+      const allRefundVersionsAvailable = refunds.every((item) => item.providerUpdatedAt !== null);
+      const latest = allRefundVersionsAvailable
+        ? [...refunds].sort((a, b) =>
+          Date.parse(b.providerUpdatedAt) - Date.parse(a.providerUpdatedAt))[0] || null
+        : null;
       const status = active.some((item) => String(item.status).toLowerCase() === "needs-attention") ? "needs_attention"
         : active.some((item) => String(item.status).toLowerCase() === "processing") ? "processing"
           : active.length ? "pending"
@@ -475,6 +484,7 @@ export function createPaystackTestProvider({ secretKey, callbackUrl, fetchImpl =
         processedAmountMinor,
         refundReference: latest && typeof latest.reference === "string"
           && /^[A-Za-z0-9_-]{8,64}$/.test(latest.reference) ? latest.reference : null,
+        refundProviderUpdatedAt: latest?.providerUpdatedAt || null,
         refundCount: refunds.length,
         domain: "test",
         currency: expectedCurrency,

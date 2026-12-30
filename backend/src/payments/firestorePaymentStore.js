@@ -405,6 +405,12 @@ export function createFirestorePaymentStore({ db, serverTimestamp }) {
         && (typeof refund.refundReference !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(refund.refundReference))) {
         throw new TypeError("The refund reference is invalid.");
       }
+      const providerUpdatedAtMs = typeof refund.refundProviderUpdatedAt === "string"
+        ? Date.parse(refund.refundProviderUpdatedAt) : Number.NaN;
+      if (!Number.isFinite(providerUpdatedAtMs)) {
+        throw new TypeError("A valid provider refund update timestamp is required.");
+      }
+      const providerUpdatedAt = new Date(providerUpdatedAtMs).toISOString();
       const ref = collection.doc(paymentDocumentId(reference));
       return db.runTransaction(async (transaction) => {
         const snapshot = await transaction.get(ref);
@@ -414,14 +420,29 @@ export function createFirestorePaymentStore({ db, serverTimestamp }) {
           throw error;
         }
         const payment = snapshot.data();
-        if (["processed", "partially_refunded"].includes(payment.refundStatus)
-          && !["processed", "partially_refunded"].includes(refund.status)) {
+        if (payment.refundProviderUpdatedAt !== null && payment.refundProviderUpdatedAt !== undefined) {
+          const existingProviderUpdatedAtMs = typeof payment.refundProviderUpdatedAt === "string"
+            ? Date.parse(payment.refundProviderUpdatedAt) : Number.NaN;
+          if (!Number.isFinite(existingProviderUpdatedAtMs)) {
+            const error = new Error("The saved refund observation version is invalid.");
+            error.code = "PAYMENT_REFUND_VERSION_INVALID";
+            throw error;
+          }
+          if (providerUpdatedAtMs <= existingProviderUpdatedAtMs) {
+            return Object.freeze({ status: "unchanged", refundStatus: payment.refundStatus || null,
+              staleObservation: providerUpdatedAtMs < existingProviderUpdatedAtMs });
+          }
+        }
+        // A fully processed refund is terminal for the original transaction.
+        // A partial refund is not: a later, newer refund attempt may be pending.
+        if (payment.refundStatus === "processed" && refund.status !== "processed") {
           return Object.freeze({ status: "unchanged", refundStatus: payment.refundStatus });
         }
         const patch = {
           refundStatus: refund.status,
           refundAmountMinor: refund.refundAmountMinor,
           refundReference: refund.refundReference || null,
+          refundProviderUpdatedAt: providerUpdatedAt,
           refundCurrency: "NGN",
           refundDomain: "test",
           refundUpdatedAt: serverTimestamp(),
