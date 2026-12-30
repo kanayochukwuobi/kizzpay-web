@@ -5,10 +5,10 @@ import { createServer } from "node:http";
 import { createGamePaginationRouter } from "../src/gamePaginationRoutes.js";
 
 const SECRET = "test-only-game-catalogue-cursor-secret-32-bytes";
-async function withApi({ readCollectionPage = async () => ({ documents: [], hasMore: false, nextCursor: null }), cursorSecret = SECRET, pageSize = 2, recordReadAccess = async () => {} } = {}, run) {
+async function withApi({ readCollectionPage = async () => ({ documents: [], hasMore: false, nextCursor: null }), readDocument = async (path) => path === "games/g1" ? { id: "g1", data: { active: true } } : null, cursorSecret = SECRET, pageSize = 2, recordReadAccess = async () => {} } = {}, run) {
   const app = express();
   app.use("/api", createGamePaginationRouter({
-    readCollectionPage, cursorSecret, recordReadAccess, gamePageSize: pageSize, packPageSize: pageSize, adminPageSize: pageSize,
+    readCollectionPage, readDocument, cursorSecret, recordReadAccess, gamePageSize: pageSize, packPageSize: pageSize, adminPageSize: pageSize,
     requireFirebaseAuth: (_req, _res, next) => next(),
     requireAdmin: (_req, _res, next) => next(),
   }));
