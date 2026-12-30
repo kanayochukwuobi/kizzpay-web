@@ -49,6 +49,8 @@ test("builder rejects malformed IDs, actors, resource identity and action names"
     { resourceType: "bad/type" },
     { resourceId: "bad/path" },
     { action: "UPPER_CASE" },
+    { action: "unregistered_admin_action" },
+    { action: "promotion_created", resourceType: "dataPlans" },
     { method: "GET" },
   ]) {
     assert.throws(() => create(overrides), TypeError);
