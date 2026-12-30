@@ -13,6 +13,7 @@ function statusFor(error) {
     case "TRANSACTION_PIN_LOCKED":
       return 429;
     case "TRANSACTION_PIN_SERVICE_UNAVAILABLE":
+    case "TRANSACTION_PIN_RECORD_INVALID":
       return 503;
     default:
       return error instanceof TypeError ? 400 : 500;
