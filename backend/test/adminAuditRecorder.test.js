@@ -40,6 +40,18 @@ async function withApi({ writeEvent, clock = () => 1_800_000_000_000, maxWriteAt
     req.firebaseUser = { uid: "trusted-admin-uid" };
     res.status(500).json({ error: "internal" });
   });
+  app.post("/api/admin/paystack-transfer-approvals/:requestId/:operation", (req, res) => {
+    req.firebaseUser = { uid: "trusted-admin-uid" };
+    const requestedStatus = Number(req.query.status);
+    const status = [202, 400, 409, 500, 503].includes(requestedStatus) ? requestedStatus : 200;
+    res.status(status).json({ ok: true });
+  });
+  app.post("/api/admin/withdrawals/:requestId/approve", (req, res) => {
+    req.firebaseUser = { uid: "trusted-admin-uid" };
+    const requestedStatus = Number(req.query.status);
+    const status = [202, 400, 409, 500, 503].includes(requestedStatus) ? requestedStatus : 200;
+    res.status(status).json({ ok: true });
+  });
   const server = createServer(app);
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   try { await run("http://127.0.0.1:" + server.address().port); }
@@ -184,3 +196,70 @@ test("classifies authenticated server-side admin mutation failures as errors", a
     assert.equal(events[0].statusCode, 500);
   });
 });
+
+test("records Paystack verify, resend and finalize POSTs as command attempts, not resource creates", async () => {
+  const events = [];
+  const requestId = "e".repeat(64);
+  const commandCases = [
+    ["verify", 200, "paystack_transfer_verify"],
+    ["resend-otp", 200, "paystack_transfer_otp_resend"],
+    ["finalize", 202, "paystack_transfer_otp_finalize"],
+  ];
+  await withApi({ writeEvent: async (event) => events.push(event) }, async (base) => {
+    for (const [command, status] of commandCases) {
+      const response = await fetch(
+        base + "/api/admin/paystack-transfer-approvals/" + requestId + "/" + command + "?status=" + status,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            otp: "123456",
+            paymentReference: "must-not-be-logged",
+            providerPayload: "must-not-be-logged",
+          }),
+        },
+      );
+      assert.equal(response.status, status);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(events.length, 3);
+    for (let index = 0; index < commandCases.length; index += 1) {
+      const [, status, attemptedAction] = commandCases[index];
+      assert.equal(events[index].action, "admin_command_accepted");
+      assert.equal(events[index].attemptedAction, attemptedAction);
+      assert.equal(events[index].outcome, "accepted");
+      assert.equal(events[index].statusCode, status);
+      assert.equal(events[index].resourceType, "paystack-transfer-approvals");
+      assert.equal(events[index].resourceId, requestId);
+      assert.deepEqual(events[index].changedFields, []);
+      assert.equal(JSON.stringify(events[index]).includes("123456"), false);
+      assert.equal(JSON.stringify(events[index]).includes("must-not-be-logged"), false);
+    }
+  });
+});
+
+test("records rejected and errored withdrawal commands without calling them resource creation", async () => {
+  const events = [];
+  const requestId = "f".repeat(64);
+  await withApi({ writeEvent: async (event) => events.push(event) }, async (base) => {
+    const rejected = await fetch(
+      base + "/api/admin/withdrawals/" + requestId + "/approve?status=409",
+      { method: "POST" },
+    );
+    const failed = await fetch(
+      base + "/api/admin/paystack-transfer-approvals/" + requestId + "/verify?status=503",
+      { method: "POST" },
+    );
+    assert.equal(rejected.status, 409);
+    assert.equal(failed.status, 503);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(events.length, 2);
+    assert.equal(events[0].action, "admin_command_rejected");
+    assert.equal(events[0].attemptedAction, "withdrawal_owner_approval");
+    assert.equal(events[0].outcome, "rejected");
+    assert.equal(events[1].action, "admin_command_error");
+    assert.equal(events[1].attemptedAction, "paystack_transfer_verify");
+    assert.equal(events[1].outcome, "error");
+  });
+});
+

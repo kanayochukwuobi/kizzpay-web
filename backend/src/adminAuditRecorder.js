@@ -10,6 +10,27 @@ function actionFor(method) {
   return "admin_resource_updated";
 }
 
+const COMMAND_ACTIONS = new Map([
+  ["paystack-transfer-approvals", new Map([
+    ["verify", "paystack_transfer_verify"],
+    ["resend-otp", "paystack_transfer_otp_resend"],
+    ["finalize", "paystack_transfer_otp_finalize"],
+  ])],
+  ["withdrawals", new Map([
+    ["approve", "withdrawal_owner_approval"],
+  ])],
+]);
+
+function commandForPath(method, path) {
+  if (method !== "POST") return null;
+  const segments = String(path || "").split("?")[0].split("/").filter(Boolean);
+  const adminIndex = segments.indexOf("admin");
+  if (adminIndex < 0) return null;
+  const resourceType = segments[adminIndex + 1] || "";
+  const commandName = segments[adminIndex + 3] || "";
+  return COMMAND_ACTIONS.get(resourceType)?.get(commandName) || null;
+}
+
 function resourceFromPath(path) {
   const segments = String(path || "").split("?")[0].split("/").filter(Boolean);
   const adminIndex = segments.indexOf("admin");
@@ -66,7 +87,17 @@ export function createAdminAuditRecorder({
       const ip = String(req.ip || req.socket?.remoteAddress || "unknown").slice(0, 128);
       const ipHash = typeof hashSecret === "string" && Buffer.byteLength(hashSecret, "utf8") >= 32
         ? createHmac("sha256", hashSecret).update(ip).digest("hex") : null;
-      const changedFields = Object.keys(req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : {})
+      const requestMethod = String(req.method || "UNKNOWN").toUpperCase();
+      const commandAction = commandForPath(requestMethod, path);
+      const attemptedAction = commandAction || actionFor(requestMethod);
+      const action = succeeded
+        ? (commandAction ? "admin_command_accepted" : actionFor(requestMethod))
+        : commandAction
+          ? (res.statusCode >= 500 ? "admin_command_error" : "admin_command_rejected")
+          : "admin_resource_mutation_failed";
+      const changedFields = commandAction ? [] : Object.keys(
+        req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : {},
+      )
         .filter((field) => /^[a-zA-Z][a-zA-Z0-9_]{0,49}$/.test(field) && !SENSITIVE_FIELD.test(field))
         .slice(0, 30)
         .sort();
@@ -74,9 +105,9 @@ export function createAdminAuditRecorder({
       const event = {
         eventId: randomUUID(),
         category: "admin_audit",
-        action: succeeded ? actionFor(String(req.method).toUpperCase()) : "admin_resource_mutation_failed",
-        attemptedAction: actionFor(String(req.method).toUpperCase()),
-        outcome: succeeded ? "succeeded" : (res.statusCode >= 500 ? "error" : "rejected"),
+        action,
+        attemptedAction,
+        outcome: succeeded ? (commandAction ? "accepted" : "succeeded") : (res.statusCode >= 500 ? "error" : "rejected"),
         severity: succeeded ? "info" : (res.statusCode >= 500 ? "error" : "warning"),
         statusCode: res.statusCode,
         method: String(req.method || "UNKNOWN").slice(0, 12),
