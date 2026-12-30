@@ -70,6 +70,11 @@ These rules do not constrain Firebase Admin SDK access. Backend routes must cont
 
 A source review cannot establish whether any secret has ever been committed historically, whether current deployment values are strong, or whether Firebase IAM permissions are least-privilege. Those require repository secret scanning and deployment-side review.
 
+
+### Transaction PIN record integrity
+
+Transaction PIN records are validated before status is reported or verification proceeds. The backend checks the salt format, canonical 64-byte derived hash, failed-attempt counter and lock timestamp. Malformed or incomplete records fail closed with a service-unavailable response and require support review; they are not treated as an unset PIN or as an incorrect customer attempt. The same validation is repeated inside the verification transaction to detect corrupted or changed state. Regression coverage has been added for malformed salts, hashes and lockout fields. These tests are authored but have not been executed.
+
 ## 4. Deployment-dependent risks requiring verification
 
 ### Trusted proxy and client IP handling
