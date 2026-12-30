@@ -35,6 +35,84 @@ after(async () => {
   if (app) await deleteApp(app);
 });
 
+test("real Firestore keeps independent refund IDs idempotent across concurrent observers", {
+  skip: !process.env.FIRESTORE_EMULATOR_HOST,
+}, async () => {
+  const ownerUid = "emulator-refund-owner-" + randomUUID();
+  const reference = "kizzpay_" + randomUUID().replaceAll("-", "");
+  const transactionId = 987654321;
+  const transactionAmountMinor = 25000;
+  const secondStore = createFirestorePaymentStore({ db, serverTimestamp: FieldValue.serverTimestamp });
+  await paymentStore.create({
+    reference, ownerUid, amountMinor: transactionAmountMinor, currency: "NGN",
+    status: "pending", createdAt: new Date().toISOString(),
+  });
+  await paymentStore.markCredited(reference, ownerUid, "emulator-refund-ledger-" + randomUUID());
+
+  const observation = {
+    status: "pending", transactionId, transactionAmountMinor, refundCount: 2,
+    refundAmountMinor: 12000, processedAmountMinor: 7000,
+    refundReference: "refund_pending_702", refundProviderUpdatedAt: "2026-12-30T10:05:00.000Z",
+    currency: "NGN", domain: "test",
+    refunds: [
+      {
+        providerRefundId: 701, transactionId, status: "processed", amountMinor: 7000,
+        currency: "NGN", domain: "test", refundReference: "refund_processed_701",
+        providerUpdatedAt: "2026-12-30T10:00:00.000Z",
+      },
+      {
+        providerRefundId: 702, transactionId, status: "pending", amountMinor: 5000,
+        currency: "NGN", domain: "test", refundReference: "refund_pending_702",
+        providerUpdatedAt: "2026-12-30T10:05:00.000Z",
+      },
+    ],
+  };
+  const results = await Promise.all([
+    paymentStore.markRefundStatus(reference, ownerUid, observation),
+    secondStore.markRefundStatus(reference, ownerUid, observation),
+  ]);
+  assert.deepEqual(results.map((result) => result.refundRecordCount).sort(), [2, 2]);
+
+  const paymentId = createHash("sha256").update(reference).digest("hex");
+  const refundSnapshot = await db.collection("walletPaymentRefunds")
+    .where("paymentId", "==", paymentId).get();
+  assert.equal(refundSnapshot.size, 2);
+  assert.deepEqual(refundSnapshot.docs.map((document) => document.data().providerRefundId).sort(), [701, 702]);
+  const storedParent = await paymentStore.get(reference);
+  assert.equal(storedParent.refundStatus, "pending");
+  assert.equal(storedParent.refundProcessedAmountMinor, 7000);
+  assert.equal(storedParent.refundAmountMinor, 12000);
+  assert.equal(storedParent.refundSettlementRequired, true);
+
+  const staleObservation = {
+    ...observation,
+    refunds: [
+      observation.refunds[0],
+      { ...observation.refunds[1], amountMinor: 4500, providerUpdatedAt: "2026-12-30T10:04:00.000Z" },
+    ],
+  };
+  const stale = await paymentStore.markRefundStatus(reference, ownerUid, staleObservation);
+  assert.equal(stale.staleObservationCount, 1);
+  assert.equal((await paymentStore.get(reference)).refundAmountMinor, 12000);
+
+  const completedSecondRefund = {
+    ...observation,
+    status: "partially_refunded",
+    refundAmountMinor: 12000,
+    processedAmountMinor: 12000,
+    refunds: [
+      observation.refunds[0],
+      { ...observation.refunds[1], status: "processed", providerUpdatedAt: "2026-12-30T10:07:00.000Z" },
+    ],
+  };
+  const completed = await secondStore.markRefundStatus(reference, ownerUid, completedSecondRefund);
+  assert.equal(completed.refundStatus, "partially_refunded");
+  const finalRefundRows = await db.collection("walletPaymentRefunds")
+    .where("paymentId", "==", paymentId).get();
+  assert.equal(finalRefundRows.size, 2);
+  assert.ok(finalRefundRows.docs.every((document) => document.data().status === "processed"));
+});
+
 test("real Firestore transactions serialize duplicate funding reservations and concurrent settlement", {
   skip: !process.env.FIRESTORE_EMULATOR_HOST,
 }, async () => {

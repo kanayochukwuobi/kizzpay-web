@@ -85,7 +85,11 @@ export function createTestPaymentProvider() {
         refundAmountMinor: 0,
         processedAmountMinor: 0,
         refundReference: null,
+        refundProviderUpdatedAt: null,
         refundCount: 0,
+        transactionId,
+        transactionAmountMinor: expectedAmountMinor,
+        refunds: Object.freeze([]),
         domain: "test",
         currency: expectedCurrency,
       });

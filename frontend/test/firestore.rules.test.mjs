@@ -63,6 +63,10 @@ before(async () => {
     await setDoc(doc(db, "walletPayments/payment-1"), {
       ownerUid: "customer-user", checkoutAccessCode: "emulator-only-fixture",
     });
+    await setDoc(doc(db, "walletPaymentRefunds/refund-1"), {
+      paymentId: "emulator-hashed-payment-id", providerRefundId: 123,
+      status: "processed", amountMinor: 1000, currency: "NGN", domain: "test",
+    });
     await setDoc(doc(db, "walletFundingRequests/request-1"), {
       ownerUid: "customer-user", status: "ready",
     });
@@ -168,6 +172,11 @@ test("wallet and migration records deny all client access, including admins", as
     await assertFails(getDoc(doc(db, "walletLedger/entry-1")));
     await assertFails(getDoc(doc(db, "walletPayments/payment-1")));
     await assertFails(setDoc(doc(db, "walletPayments/forged"), { ownerUid: "customer-user" }));
+    await assertFails(getDoc(doc(db, "walletPaymentRefunds/refund-1")));
+    await assertFails(getDocs(collection(db, "walletPaymentRefunds")));
+    await assertFails(setDoc(doc(db, "walletPaymentRefunds/forged"), { providerRefundId: 999 }));
+    await assertFails(updateDoc(doc(db, "walletPaymentRefunds/refund-1"), { status: "failed" }));
+    await assertFails(deleteDoc(doc(db, "walletPaymentRefunds/refund-1")));
     await assertFails(getDoc(doc(db, "walletFundingRequests/request-1")));
     await assertFails(setDoc(doc(db, "walletFundingRequests/forged"), { ownerUid: "customer-user" }));
     await assertFails(getDoc(doc(db, "withdrawalBeneficiaries/beneficiary-1")));

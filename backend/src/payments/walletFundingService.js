@@ -55,6 +55,10 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
       providerAmountMatchMode: current.providerAmountMatchMode || null,
       refundStatus: current.refundStatus || null,
       refundAmountMinor: Number.isSafeInteger(current.refundAmountMinor) ? current.refundAmountMinor : null,
+      refundProcessedAmountMinor: Number.isSafeInteger(current.refundProcessedAmountMinor)
+        ? current.refundProcessedAmountMinor : 0,
+      refundRecordCount: Number.isSafeInteger(current.refundRecordCount) ? current.refundRecordCount : 0,
+      refundSettlementRequired: current.refundSettlementRequired === true,
       refundReference: typeof current.refundReference === "string" ? current.refundReference : null,
       checkoutAbandoned: current.customerCheckoutState === "abandoned" && current.status !== "credited",
     };
@@ -66,7 +70,9 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
       }
       if (["pending", "processing", "needs_attention"].includes(current.refundStatus)) {
         return Object.freeze({ reference, status: "refund_pending", credited: false,
-          previouslyCredited: true, amountMinor: current.amountMinor, currency: current.currency, ...diagnostics });
+          previouslyCredited: true,
+          ...(diagnostics.refundProcessedAmountMinor > 0 ? { walletReconciliationRequired: true } : {}),
+          amountMinor: current.amountMinor, currency: current.currency, ...diagnostics });
       }
       return Object.freeze({ reference, status: "credited", credited: true, alreadyCredited: true,
         amountMinor: current.amountMinor, currency: current.currency,
@@ -281,15 +287,21 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
           });
           const providerRefundUpdatedAtMs = typeof refundCheck?.refundProviderUpdatedAt === "string"
             ? Date.parse(refundCheck.refundProviderUpdatedAt) : Number.NaN;
+          const transactionAmountMinor = Number.isSafeInteger(result.amountMinor)
+            ? result.amountMinor : payment.amountMinor;
           if (!refundCheck || !["none", "failed", "pending", "processing", "needs_attention",
             "processed", "partially_refunded"].includes(refundCheck.status)
             || refundCheck.domain !== "test" || refundCheck.currency !== payment.currency
+            || refundCheck.transactionId !== result.transactionId
+            || refundCheck.transactionAmountMinor !== transactionAmountMinor
+            || !Array.isArray(refundCheck.refunds)
+            || refundCheck.refunds.length !== refundCheck.refundCount
+            || refundCheck.refunds.length > 200
             || !Number.isSafeInteger(refundCheck.refundAmountMinor)
             || refundCheck.refundAmountMinor < 0
-            || refundCheck.refundAmountMinor > (Number.isSafeInteger(result.amountMinor)
-              ? result.amountMinor : payment.amountMinor)
-            || (refundCheck.status === "none" && refundCheck.refundAmountMinor !== 0)
-            || (refundCheck.status !== "none" && !Number.isFinite(providerRefundUpdatedAtMs))) {
+            || refundCheck.refundAmountMinor > transactionAmountMinor
+            || (refundCheck.status === "none" && (refundCheck.refundAmountMinor !== 0 || refundCheck.refunds.length !== 0))
+            || (refundCheck.status !== "none" && (refundCheck.refunds.length === 0 || !Number.isFinite(providerRefundUpdatedAtMs)))) {
             return refundLookupUnavailable("refund_observation_version_unavailable");
           }
         } catch {
@@ -308,8 +320,12 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
             verificationReason: "refund_status_storage_unavailable",
             refundStatus: refundCheck.status, refundAmountMinor: refundCheck.refundAmountMinor });
         }
-        await paymentStore.markRefundStatus(reference, payment.ownerUid, refundCheck);
-        if (["pending", "processing", "needs_attention", "processed", "partially_refunded"].includes(refundCheck.status)) {
+        const storedRefund = await paymentStore.markRefundStatus(reference, payment.ownerUid, refundCheck);
+        const effectiveRefundStatus = storedRefund?.refundStatus;
+        if (!["failed", "pending", "processing", "needs_attention", "processed", "partially_refunded"].includes(effectiveRefundStatus)) {
+          return refundLookupUnavailable("refund_status_storage_unavailable");
+        }
+        if (["pending", "processing", "needs_attention", "processed", "partially_refunded"].includes(effectiveRefundStatus)) {
           return currentPaymentResult(reference, payment.ownerUid);
         }
       }

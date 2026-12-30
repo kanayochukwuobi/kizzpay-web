@@ -4,7 +4,36 @@ import { createWalletFundingService } from "../src/payments/walletFundingService
 import { createTestPaymentProvider } from "../src/payments/testPaymentProvider.js";
 
 function makeHarness({ provider: suppliedProvider, now } = {}) {
-  const provider = suppliedProvider || createTestPaymentProvider();
+  const baseProvider = suppliedProvider || createTestPaymentProvider();
+  const provider = typeof baseProvider.listRefundsForTransaction === "function"
+    ? {
+      ...baseProvider,
+      async listRefundsForTransaction(args) {
+        const observation = await baseProvider.listRefundsForTransaction(args);
+        if (Array.isArray(observation?.refunds)) return observation;
+        const rows = observation?.status === "none" ? [] : [{
+          providerRefundId: [...String(observation?.refundReference || "refund_ref_123")]
+            .reduce((value, character) => ((value * 31) + character.charCodeAt(0)) % 2147483646, 1),
+          transactionId: args.transactionId,
+          status: observation.status === "partially_refunded" ? "processed" : observation.status,
+          amountMinor: observation.status === "failed" ? args.expectedAmountMinor
+            : Number.isSafeInteger(observation.refundAmountMinor) && observation.refundAmountMinor > 0
+              ? observation.refundAmountMinor : args.expectedAmountMinor,
+          currency: observation.currency || args.expectedCurrency,
+          domain: observation.domain || "test",
+          refundReference: observation.refundReference || "refund_ref_123",
+          providerUpdatedAt: observation.refundProviderUpdatedAt || null,
+        }];
+        return {
+          ...observation,
+          transactionId: args.transactionId,
+          transactionAmountMinor: args.expectedAmountMinor,
+          refundCount: rows.length,
+          refunds: rows,
+        };
+      },
+    }
+    : baseProvider;
   const payments = new Map();
   const ledgerCalls = [];
   const ledgerRecords = new Map();
@@ -109,9 +138,11 @@ function makeHarness({ provider: suppliedProvider, now } = {}) {
         refundReference: refund.refundReference || null,
         refundProviderUpdatedAt: refund.refundProviderUpdatedAt,
       };
-      if (["processed", "partially_refunded"].includes(refund.status)) {
-        if (record.status === "credited") updated.refundSettlementRequired = true;
-        else updated.status = refund.status === "processed" ? "refunded" : "partially_refunded";
+      if (refund.refunds.some((item) => item.status === "processed") && record.status === "credited") {
+        updated.refundSettlementRequired = true;
+      }
+      if (["processed", "partially_refunded"].includes(refund.status) && record.status !== "credited") {
+        updated.status = refund.status === "processed" ? "refunded" : "partially_refunded";
       }
       payments.set(reference, updated);
       return { status: "updated", paymentStatus: updated.status, refundStatus: refund.status };

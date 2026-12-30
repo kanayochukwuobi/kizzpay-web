@@ -182,6 +182,11 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Individual provider refund lifecycle records are backend-only.
+    match /walletPaymentRefunds/{refundId} {
+      allow read, write: if false;
+    }
+
     match /walletFundingRequests/{requestId} {
       allow read, write: if false;
     }

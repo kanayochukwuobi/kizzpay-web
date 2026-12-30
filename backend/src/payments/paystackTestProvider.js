@@ -8,7 +8,8 @@
 
 const PAYSTACK_API = "https://api.paystack.co";
 const REFUND_PAGE_SIZE = 100;
-const MAX_REFUND_PAGES = 10;
+// Two pages keep the per-refund Firestore journal transaction bounded.
+const MAX_REFUND_PAGES = 2;
 
 function providerError(code = "PAYMENT_PROVIDER_UNAVAILABLE") {
   const error = new Error("The payment provider is temporarily unavailable.");
@@ -443,21 +444,30 @@ export function createPaystackTestProvider({ secretKey, callbackUrl, fetchImpl =
           ?? item.createdAt ?? item.created_at;
         const providerTimestampMs = typeof providerTimestampValue === "string"
           ? Date.parse(providerTimestampValue) : Number.NaN;
+        const amountMinor = safeMinorUnits(item.amount);
+        const refundReference = typeof item.reference === "string"
+          && /^[A-Za-z0-9_-]{8,64}$/.test(item.reference) ? item.reference : null;
+        const providerUpdatedAt = Number.isFinite(providerTimestampMs)
+          ? new Date(providerTimestampMs).toISOString() : null;
         seenRefundIds.add(item.id);
-        return {
-          ...item,
-          status,
-          providerUpdatedAt: Number.isFinite(providerTimestampMs)
-            ? new Date(providerTimestampMs).toISOString() : null,
-        };
+        return Object.freeze({
+          providerRefundId: item.id,
+          transactionId,
+          status: status.replaceAll("-", "_"),
+          amountMinor,
+          currency: item.currency,
+          domain: item.domain,
+          refundReference,
+          providerUpdatedAt,
+        });
       });
-      const processed = refunds.filter((item) => String(item.status).toLowerCase() === "processed");
-      const active = refunds.filter((item) => ["pending", "processing", "needs-attention"].includes(String(item.status).toLowerCase()));
-      const failed = refunds.filter((item) => String(item.status).toLowerCase() === "failed");
+      const processed = refunds.filter((item) => item.status === "processed");
+      const active = refunds.filter((item) => ["pending", "processing", "needs_attention"].includes(item.status));
+      const failed = refunds.filter((item) => item.status === "failed");
       const sumAmounts = (items) => {
         let total = 0;
         for (const item of items) {
-          const next = total + safeMinorUnits(item.amount);
+          const next = total + item.amountMinor;
           if (!Number.isSafeInteger(next)) throw providerError("PAYMENT_PROVIDER_RESPONSE_INVALID");
           total = next;
         }
@@ -488,6 +498,9 @@ export function createPaystackTestProvider({ secretKey, callbackUrl, fetchImpl =
           && /^[A-Za-z0-9_-]{8,64}$/.test(latest.reference) ? latest.reference : null,
         refundProviderUpdatedAt: latest?.providerUpdatedAt || null,
         refundCount: refunds.length,
+        transactionId,
+        transactionAmountMinor: expectedAmountMinor,
+        refunds: Object.freeze(refunds),
         domain: "test",
         currency: expectedCurrency,
       });

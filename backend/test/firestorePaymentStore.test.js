@@ -12,6 +12,42 @@ const payment = (overrides = {}) => ({
   ...overrides,
 });
 
+function refundRecord({
+  providerRefundId = 123,
+  transactionId = 987654,
+  status = "processed",
+  amountMinor = 250000,
+  refundReference = "refund_ref_123",
+  providerUpdatedAt = "2026-12-30T10:00:00.000Z",
+} = {}) {
+  return {
+    providerRefundId, transactionId, status, amountMinor,
+    currency: "NGN", domain: "test", refundReference, providerUpdatedAt,
+  };
+}
+
+function refundObservation(refunds, transactionAmountMinor = 250000) {
+  const processed = refunds.filter((item) => item.status === "processed");
+  const active = refunds.filter((item) => ["pending", "processing", "needs_attention"].includes(item.status));
+  const failed = refunds.filter((item) => item.status === "failed");
+  const processedAmountMinor = processed.reduce((total, item) => total + item.amountMinor, 0);
+  const refundAmountMinor = processedAmountMinor + active.reduce((total, item) => total + item.amountMinor, 0);
+  const latest = [...refunds].sort((a, b) => Date.parse(b.providerUpdatedAt) - Date.parse(a.providerUpdatedAt))[0] || null;
+  const status = active.some((item) => item.status === "needs_attention") ? "needs_attention"
+    : active.some((item) => item.status === "processing") ? "processing"
+      : active.length ? "pending"
+        : processedAmountMinor >= transactionAmountMinor ? "processed"
+          : processedAmountMinor > 0 ? "partially_refunded"
+            : failed.length ? "failed" : "none";
+  return {
+    status, refundAmountMinor, processedAmountMinor,
+    refundReference: latest?.refundReference || null,
+    refundProviderUpdatedAt: latest?.providerUpdatedAt || null,
+    refundCount: refunds.length, transactionId: 987654,
+    transactionAmountMinor, refunds, domain: "test", currency: "NGN",
+  };
+}
+
 function makeFakeFirestore({ collideNextCreate = false } = {}) {
   const documents = new Map();
   let collisionPending = collideNextCreate;
@@ -377,13 +413,62 @@ test("refreshes provider fee diagnostics on an already-pending payment", async (
   assert.equal(stored.providerVerifiedAt, "SERVER_TIMESTAMP");
 });
 
+test("stores separate refund rows and safely replays their lifecycle observations", async () => {
+  const { store, documents } = makeStore();
+  await store.create(payment());
+  await store.markCredited(payment().reference, "customer-a", "ledger-123");
+  const observation = refundObservation([
+    refundRecord({ providerRefundId: 201, amountMinor: 80000, providerUpdatedAt: "2026-12-30T10:00:00.000Z" }),
+    refundRecord({ providerRefundId: 202, status: "pending", amountMinor: 60000,
+      refundReference: "refund_pending_202", providerUpdatedAt: "2026-12-30T10:05:00.000Z" }),
+  ]);
+  const first = await store.markRefundStatus(payment().reference, "customer-a", observation);
+  const refundEntries = [...documents.entries()].filter(([entryPath]) => entryPath.startsWith("walletPaymentRefunds/"));
+  assert.equal(refundEntries.length, 2);
+  assert.equal(first.refundStatus, "pending");
+  assert.equal(first.refundRecordCount, 2);
+  const parent = [...documents.entries()].find(([entryPath]) => entryPath.startsWith("walletPayments/"))[1];
+  assert.equal(parent.refundProcessedAmountMinor, 80000);
+  assert.equal(parent.refundAmountMinor, 140000);
+  assert.equal(parent.refundSettlementRequired, true);
+  const allowedKeys = [
+    "schemaVersion", "paymentId", "providerRefundId", "transactionId", "status",
+    "amountMinor", "currency", "domain", "refundReference", "providerUpdatedAt", "observedAt",
+  ].sort();
+  for (const [, record] of refundEntries) {
+    assert.deepEqual(Object.keys(record).sort(), allowedKeys);
+    assert.equal(record.paymentId.length, 64);
+    assert.equal(record.customer_note, undefined);
+    assert.equal(record.merchant_note, undefined);
+  }
+
+  const replay = await store.markRefundStatus(payment().reference, "customer-a", observation);
+  assert.equal(replay.status, "unchanged");
+  assert.equal(replay.refundRecordCount, 2);
+  assert.equal([...documents.keys()].filter((entryPath) => entryPath.startsWith("walletPaymentRefunds/")).length, 2);
+
+  await assert.rejects(
+    () => store.markRefundStatus(payment().reference, "customer-a", refundObservation([
+      refundRecord({ providerRefundId: 201, amountMinor: 80000, status: "pending",
+        providerUpdatedAt: "2026-12-30T10:00:00.000Z" }),
+      observation.refunds[1],
+    ])),
+    { code: "PAYMENT_REFUND_VERSION_CONFLICT" },
+  );
+  const staleObservation = refundObservation([
+    observation.refunds[0],
+    { ...observation.refunds[1], amountMinor: 50000, providerUpdatedAt: "2026-12-30T10:04:00.000Z" },
+  ]);
+  const stale = await store.markRefundStatus(payment().reference, "customer-a", staleObservation);
+  assert.equal(stale.staleObservationCount, 1);
+  const storedParent = [...documents.entries()].find(([entryPath]) => entryPath.startsWith("walletPayments/"))[1];
+  assert.equal(storedParent.refundAmountMinor, 140000);
+});
+
 test("records a processed dashboard refund without converting it into a wallet credit", async () => {
   const { store, documents } = makeStore();
   await store.create(payment());
-  const result = await store.markRefundStatus(payment().reference, "customer-a", {
-    status: "processed", refundAmountMinor: 250000, refundReference: "refund_ref_123",
-    refundProviderUpdatedAt: "2026-12-30T10:00:00.000Z", currency: "NGN", domain: "test",
-  });
+  const result = await store.markRefundStatus(payment().reference, "customer-a", refundObservation([refundRecord({ status: "processed", amountMinor: 250000 })]));
   const stored = [...documents.values()][0];
   assert.equal(result.refundStatus, "processed");
   assert.equal(stored.status, "refunded");
@@ -397,10 +482,7 @@ test("a processed refund on an already-credited payment requires owner reconcili
   const { store, documents } = makeStore();
   await store.create(payment());
   await store.markCredited(payment().reference, "customer-a", "ledger-123");
-  await store.markRefundStatus(payment().reference, "customer-a", {
-    status: "processed", refundAmountMinor: 250000, refundReference: "refund_ref_123",
-    refundProviderUpdatedAt: "2026-12-30T10:00:00.000Z", currency: "NGN", domain: "test",
-  });
+  await store.markRefundStatus(payment().reference, "customer-a", refundObservation([refundRecord({ status: "processed", amountMinor: 250000 })]));
   const stored = [...documents.values()][0];
   assert.equal(stored.status, "credited");
   assert.equal(stored.refundStatus, "processed");
@@ -410,14 +492,8 @@ test("a processed refund on an already-credited payment requires owner reconcili
 test("a processed refund status cannot be overwritten by a later pending observation", async () => {
   const { store, documents } = makeStore();
   await store.create(payment());
-  await store.markRefundStatus(payment().reference, "customer-a", {
-    status: "processed", refundAmountMinor: 250000, refundProviderUpdatedAt: "2026-12-30T11:00:00.000Z",
-    currency: "NGN", domain: "test",
-  });
-  await store.markRefundStatus(payment().reference, "customer-a", {
-    status: "pending", refundAmountMinor: 250000, refundProviderUpdatedAt: "2026-12-30T10:00:00.000Z",
-    currency: "NGN", domain: "test",
-  });
+  await store.markRefundStatus(payment().reference, "customer-a", refundObservation([refundRecord({ status: "processed", providerUpdatedAt: "2026-12-30T11:00:00.000Z" })]));
+  await store.markRefundStatus(payment().reference, "customer-a", refundObservation([refundRecord({ status: "pending", providerUpdatedAt: "2026-12-30T10:00:00.000Z" })]));
   assert.equal([...documents.values()][0].refundStatus, "processed");
 });
 
@@ -495,10 +571,7 @@ test("records a failed refund without undoing an already-credited payment", asyn
   const { store, documents } = makeStore();
   await store.create(payment());
   await store.markCredited(payment().reference, "customer-a", "ledger-123");
-  await store.markRefundStatus(payment().reference, "customer-a", {
-    status: "failed", refundAmountMinor: 0, refundReference: "refund_ref_123",
-    refundProviderUpdatedAt: "2026-12-30T10:00:00.000Z", currency: "NGN", domain: "test",
-  });
+  await store.markRefundStatus(payment().reference, "customer-a", refundObservation([refundRecord({ status: "failed" })]));
   const stored = [...documents.values()][0];
   assert.equal(stored.status, "credited");
   assert.equal(stored.ledgerId, "ledger-123");
@@ -512,35 +585,18 @@ test("stale refund observations cannot overwrite newer outcomes, but a newer ret
   const { store, documents } = makeStore();
   await store.create(payment());
   await store.markCredited(payment().reference, "customer-a", "ledger-123");
-  await store.markRefundStatus(payment().reference, "customer-a", {
-    status: "failed",
-    refundAmountMinor: 0,
-    refundReference: "refund_ref_123",
-    refundProviderUpdatedAt: "2026-12-30T11:00:00.000Z",
-    currency: "NGN",
-    domain: "test",
-  });
+  await store.markRefundStatus(payment().reference, "customer-a", refundObservation([refundRecord({ status: "failed", providerUpdatedAt: "2026-12-30T11:00:00.000Z" })]));
 
-  const stale = await store.markRefundStatus(payment().reference, "customer-a", {
-    status: "pending",
-    refundAmountMinor: 250000,
-    refundReference: "refund_ref_123",
-    refundProviderUpdatedAt: "2026-12-30T10:00:00.000Z",
-    currency: "NGN",
-    domain: "test",
-  });
+  const stale = await store.markRefundStatus(payment().reference, "customer-a", refundObservation([refundRecord({ status: "pending", providerUpdatedAt: "2026-12-30T10:00:00.000Z" })]));
   assert.equal(stale.status, "unchanged");
-  assert.equal(stale.staleObservation, true);
+  assert.equal(stale.staleObservationCount, 1);
   assert.equal([...documents.values()][0].refundStatus, "failed");
 
-  const newerRetry = await store.markRefundStatus(payment().reference, "customer-a", {
-    status: "pending",
-    refundAmountMinor: 250000,
-    refundReference: "refund_retry_123",
-    refundProviderUpdatedAt: "2026-12-30T12:00:00.000Z",
-    currency: "NGN",
-    domain: "test",
-  });
+  const newerRetry = await store.markRefundStatus(payment().reference, "customer-a", refundObservation([
+      refundRecord({ status: "failed", providerUpdatedAt: "2026-12-30T11:00:00.000Z" }),
+      refundRecord({ providerRefundId: 124, status: "pending", refundReference: "refund_retry_123",
+        providerUpdatedAt: "2026-12-30T12:00:00.000Z" }),
+    ]));
   const stored = [...documents.values()][0];
   assert.equal(newerRetry.status, "updated");
   assert.equal(stored.status, "credited");
@@ -553,22 +609,12 @@ test("a newer refund attempt can follow a partial refund without losing the reco
   const { store, documents } = makeStore();
   await store.create(payment());
   await store.markCredited(payment().reference, "customer-a", "ledger-123");
-  await store.markRefundStatus(payment().reference, "customer-a", {
-    status: "partially_refunded",
-    refundAmountMinor: 100000,
-    refundReference: "refund_part_123",
-    refundProviderUpdatedAt: "2026-12-30T10:00:00.000Z",
-    currency: "NGN",
-    domain: "test",
-  });
-  const nextRefund = await store.markRefundStatus(payment().reference, "customer-a", {
-    status: "pending",
-    refundAmountMinor: 150000,
-    refundReference: "refund_retry_123",
-    refundProviderUpdatedAt: "2026-12-30T11:00:00.000Z",
-    currency: "NGN",
-    domain: "test",
-  });
+  await store.markRefundStatus(payment().reference, "customer-a", refundObservation([refundRecord({ amountMinor: 100000, providerUpdatedAt: "2026-12-30T10:00:00.000Z" })]));
+  const nextRefund = await store.markRefundStatus(payment().reference, "customer-a", refundObservation([
+      refundRecord({ amountMinor: 100000, providerUpdatedAt: "2026-12-30T10:00:00.000Z" }),
+      refundRecord({ providerRefundId: 124, status: "pending", amountMinor: 150000,
+        refundReference: "refund_retry_123", providerUpdatedAt: "2026-12-30T11:00:00.000Z" }),
+    ]));
   const stored = [...documents.values()][0];
   assert.equal(nextRefund.status, "updated");
   assert.equal(stored.status, "credited");
@@ -582,10 +628,7 @@ test("refund store rejects observations without a valid provider update timestam
   await store.create(payment());
   await assert.rejects(
     () => store.markRefundStatus(payment().reference, "customer-a", {
-      status: "failed",
-      refundAmountMinor: 0,
-      currency: "NGN",
-      domain: "test",
+      ...refundObservation([refundRecord({ status: "failed", providerUpdatedAt: null })]),
     }),
     /provider refund update timestamp/,
   );

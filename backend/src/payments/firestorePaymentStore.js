@@ -21,6 +21,38 @@ function idempotencyError(message, code) {
   return error;
 }
 
+const REFUND_STATUSES = new Set(["pending", "processing", "needs_attention", "failed", "processed"]);
+const MAX_REFUND_RECORDS_PER_PAYMENT = 200;
+const REFUND_RECORD_FIELDS = new Set([
+  "schemaVersion", "paymentId", "providerRefundId", "transactionId", "status",
+  "amountMinor", "currency", "domain", "refundReference", "providerUpdatedAt", "observedAt",
+]);
+
+function refundDocumentId(paymentId, providerRefundId) {
+  if (typeof paymentId !== "string" || !/^[a-f0-9]{64}$/.test(paymentId)
+    || !Number.isSafeInteger(providerRefundId) || providerRefundId <= 0) {
+    throw new TypeError("A valid payment ID and provider refund ID are required.");
+  }
+  return createHash("sha256").update(paymentId + "\0" + providerRefundId).digest("hex");
+}
+
+function refundVersion(record) {
+  const updatedAt = typeof record?.providerUpdatedAt === "string"
+    ? Date.parse(record.providerUpdatedAt) : Number.NaN;
+  return Number.isFinite(updatedAt) ? updatedAt : null;
+}
+
+function sameRefundObservation(left, right) {
+  return left.providerRefundId === right.providerRefundId
+    && left.transactionId === right.transactionId
+    && left.status === right.status
+    && left.amountMinor === right.amountMinor
+    && left.currency === right.currency
+    && left.domain === right.domain
+    && (left.refundReference || null) === (right.refundReference || null)
+    && left.providerUpdatedAt === right.providerUpdatedAt;
+}
+
 function validatePaymentRecord(record) {
   if (!record || typeof record !== "object" || Array.isArray(record)) {
     throw new TypeError("A payment record is required.");
@@ -56,6 +88,7 @@ export function createFirestorePaymentStore({ db, serverTimestamp }) {
   }
 
   const collection = db.collection("walletPayments");
+  const refundCollection = db.collection("walletPaymentRefunds");
   const requestCollection = db.collection("walletFundingRequests");
 
   return Object.freeze({
@@ -394,74 +427,213 @@ export function createFirestorePaymentStore({ db, serverTimestamp }) {
 
     async markRefundStatus(reference, ownerUid, refund) {
       if (typeof ownerUid !== "string" || !ownerUid.trim() || !refund || typeof refund !== "object") {
-        throw new TypeError("A valid payment owner and refund status are required.");
+        throw new TypeError("A valid payment owner and refund observation are required.");
       }
-      const allowedStatuses = new Set(["pending", "processing", "needs_attention", "failed", "processed", "partially_refunded"]);
-      if (!allowedStatuses.has(refund.status) || refund.domain !== "test" || refund.currency !== "NGN"
-        || !Number.isSafeInteger(refund.refundAmountMinor) || refund.refundAmountMinor < 0) {
-        throw new TypeError("The Test Mode refund details are invalid.");
+      if (!Number.isSafeInteger(refund.transactionId) || refund.transactionId <= 0
+        || !Number.isSafeInteger(refund.transactionAmountMinor) || refund.transactionAmountMinor <= 0
+        || !Array.isArray(refund.refunds) || refund.refunds.length < 1
+        || refund.refunds.length > MAX_REFUND_RECORDS_PER_PAYMENT
+        || refund.refundCount !== refund.refunds.length
+        || refund.domain !== "test" || refund.currency !== "NGN") {
+        throw new TypeError("The Test Mode per-refund observation is invalid.");
       }
-      if (refund.refundReference !== null && refund.refundReference !== undefined
-        && (typeof refund.refundReference !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(refund.refundReference))) {
-        throw new TypeError("The refund reference is invalid.");
-      }
-      const providerUpdatedAtMs = typeof refund.refundProviderUpdatedAt === "string"
-        ? Date.parse(refund.refundProviderUpdatedAt) : Number.NaN;
-      if (!Number.isFinite(providerUpdatedAtMs)) {
-        throw new TypeError("A valid provider refund update timestamp is required.");
-      }
-      const providerUpdatedAt = new Date(providerUpdatedAtMs).toISOString();
-      const ref = collection.doc(paymentDocumentId(reference));
+
+      const seenIds = new Set();
+      const normalizedRefunds = refund.refunds.map((item) => {
+        if (!item || !Number.isSafeInteger(item.providerRefundId) || item.providerRefundId <= 0
+          || seenIds.has(item.providerRefundId)
+          || item.transactionId !== refund.transactionId
+          || !REFUND_STATUSES.has(item.status)
+          || !Number.isSafeInteger(item.amountMinor) || item.amountMinor <= 0
+          || item.currency !== "NGN" || item.domain !== "test"
+          || (item.refundReference !== null && item.refundReference !== undefined
+            && (typeof item.refundReference !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(item.refundReference)))
+          || refundVersion(item) === null) {
+          throw new TypeError("A provider refund record is invalid or missing its update timestamp.");
+        }
+        seenIds.add(item.providerRefundId);
+        return Object.freeze({
+          providerRefundId: item.providerRefundId,
+          transactionId: item.transactionId,
+          status: item.status,
+          amountMinor: item.amountMinor,
+          currency: "NGN",
+          domain: "test",
+          refundReference: item.refundReference || null,
+          providerUpdatedAt: new Date(refundVersion(item)).toISOString(),
+        });
+      });
+
+      const paymentId = paymentDocumentId(reference);
+      const paymentRef = collection.doc(paymentId);
+      const refundRefs = normalizedRefunds.map((item) => ({
+        item,
+        ref: refundCollection.doc(refundDocumentId(paymentId, item.providerRefundId)),
+      }));
+
       return db.runTransaction(async (transaction) => {
-        const snapshot = await transaction.get(ref);
+        const snapshot = await transaction.get(paymentRef);
         if (!snapshot.exists || snapshot.data().ownerUid !== ownerUid.trim()) {
-          const error = new Error("Payment was not found.");
-          error.code = "PAYMENT_NOT_FOUND";
-          throw error;
+          throw idempotencyError("Payment was not found.", "PAYMENT_NOT_FOUND");
         }
         const payment = snapshot.data();
-        if (payment.refundProviderUpdatedAt !== null && payment.refundProviderUpdatedAt !== undefined) {
-          const existingProviderUpdatedAtMs = typeof payment.refundProviderUpdatedAt === "string"
-            ? Date.parse(payment.refundProviderUpdatedAt) : Number.NaN;
-          if (!Number.isFinite(existingProviderUpdatedAtMs)) {
-            const error = new Error("The saved refund observation version is invalid.");
-            error.code = "PAYMENT_REFUND_VERSION_INVALID";
-            throw error;
-          }
-          if (providerUpdatedAtMs <= existingProviderUpdatedAtMs) {
-            return Object.freeze({ status: "unchanged", refundStatus: payment.refundStatus || null,
-              staleObservation: providerUpdatedAtMs < existingProviderUpdatedAtMs });
+        if (payment.currency !== "NGN" || payment.reference !== reference) {
+          throw idempotencyError("The saved payment identity is invalid.", "PAYMENT_REFUND_IDENTITY_INVALID");
+        }
+
+        // Read the payment and every refund row before issuing any writes.
+        const childSnapshots = [];
+        for (const entry of refundRefs) childSnapshots.push(await transaction.get(entry.ref));
+
+        if (payment.refundProviderIds !== undefined) {
+          if (!Array.isArray(payment.refundProviderIds)
+            || payment.refundProviderIds.some((id) => !Number.isSafeInteger(id) || id <= 0)
+            || new Set(payment.refundProviderIds).size !== payment.refundProviderIds.length
+            || payment.refundProviderIds.some((id) => !seenIds.has(id))) {
+            throw idempotencyError("The provider refund history is incomplete or inconsistent.", "PAYMENT_REFUND_HISTORY_INCOMPLETE");
           }
         }
-        // A fully processed refund is terminal for the original transaction.
-        // A partial refund is not: a later, newer refund attempt may be pending.
-        if (payment.refundStatus === "processed" && refund.status !== "processed") {
-          return Object.freeze({ status: "unchanged", refundStatus: payment.refundStatus });
+
+        const effectiveRefunds = [];
+        const pendingWrites = [];
+        let staleObservationCount = 0;
+        for (let index = 0; index < refundRefs.length; index += 1) {
+          const { item, ref } = refundRefs[index];
+          const childSnapshot = childSnapshots[index];
+          if (!childSnapshot.exists) {
+            const record = {
+              schemaVersion: 1,
+              paymentId,
+              providerRefundId: item.providerRefundId,
+              transactionId: item.transactionId,
+              status: item.status,
+              amountMinor: item.amountMinor,
+              currency: item.currency,
+              domain: item.domain,
+              refundReference: item.refundReference,
+              providerUpdatedAt: item.providerUpdatedAt,
+              observedAt: serverTimestamp(),
+            };
+            effectiveRefunds.push(record);
+            pendingWrites.push({ kind: "create", ref, record });
+            continue;
+          }
+
+          const saved = childSnapshot.data();
+          if (!saved || Object.keys(saved).some((key) => !REFUND_RECORD_FIELDS.has(key))
+            || saved.schemaVersion !== 1 || saved.paymentId !== paymentId
+            || saved.providerRefundId !== item.providerRefundId
+            || saved.transactionId !== refund.transactionId || !REFUND_STATUSES.has(saved.status)
+            || !Number.isSafeInteger(saved.amountMinor) || saved.amountMinor <= 0
+            || saved.currency !== "NGN" || saved.domain !== "test"
+            || refundVersion(saved) === null
+            || (saved.refundReference !== null && saved.refundReference !== undefined
+              && (typeof saved.refundReference !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(saved.refundReference)))) {
+            throw idempotencyError("A saved provider refund record is invalid.", "PAYMENT_REFUND_RECORD_INVALID");
+          }
+
+          const savedVersion = refundVersion(saved);
+          const incomingVersion = refundVersion(item);
+          if (incomingVersion < savedVersion) {
+            staleObservationCount += 1;
+            effectiveRefunds.push(saved);
+            continue;
+          }
+          if (incomingVersion === savedVersion) {
+            if (!sameRefundObservation(saved, item)) {
+              throw idempotencyError("Conflicting refund states share the same provider timestamp.", "PAYMENT_REFUND_VERSION_CONFLICT");
+            }
+            effectiveRefunds.push(saved);
+            continue;
+          }
+          // A processed refund is terminal for that provider refund ID.
+          if (saved.status === "processed" && item.status !== "processed") {
+            staleObservationCount += 1;
+            effectiveRefunds.push(saved);
+            continue;
+          }
+
+          const record = {
+            schemaVersion: 1,
+            paymentId,
+            providerRefundId: item.providerRefundId,
+            transactionId: item.transactionId,
+            status: item.status,
+            amountMinor: item.amountMinor,
+            currency: item.currency,
+            domain: item.domain,
+            refundReference: item.refundReference,
+            providerUpdatedAt: item.providerUpdatedAt,
+            observedAt: serverTimestamp(),
+          };
+          effectiveRefunds.push(record);
+          pendingWrites.push({ kind: "update", ref, record });
         }
+
+        const sumAmounts = (items) => items.reduce((total, item) => total + item.amountMinor, 0);
+        const processedAmountMinor = sumAmounts(effectiveRefunds.filter((item) => item.status === "processed"));
+        const activeRefunds = effectiveRefunds
+          .filter((item) => ["pending", "processing", "needs_attention"].includes(item.status));
+        const activeAmountMinor = sumAmounts(activeRefunds);
+        const refundAmountMinor = processedAmountMinor + activeAmountMinor;
+        if (![processedAmountMinor, activeAmountMinor, refundAmountMinor].every(Number.isSafeInteger)
+          || refundAmountMinor > refund.transactionAmountMinor) {
+          throw idempotencyError("The combined provider refund amount exceeds the verified transaction.", "PAYMENT_REFUND_AMOUNT_INVALID");
+        }
+
+        const failedRefunds = effectiveRefunds.filter((item) => item.status === "failed");
+        const latest = [...effectiveRefunds].sort((left, right) =>
+          refundVersion(right) - refundVersion(left)
+          || left.providerRefundId - right.providerRefundId)[0] || null;
+        const refundStatus = activeRefunds.some((item) => item.status === "needs_attention") ? "needs_attention"
+          : activeRefunds.some((item) => item.status === "processing") ? "processing"
+            : activeRefunds.length ? "pending"
+              : processedAmountMinor >= refund.transactionAmountMinor ? "processed"
+                : processedAmountMinor > 0 ? "partially_refunded"
+                  : failedRefunds.length ? "failed" : "none";
+
+        for (const write of pendingWrites) {
+          if (write.kind === "create") transaction.create(write.ref, write.record);
+          else transaction.update(write.ref, write.record);
+        }
+
         const patch = {
-          refundStatus: refund.status,
-          refundAmountMinor: refund.refundAmountMinor,
-          refundReference: refund.refundReference || null,
-          refundProviderUpdatedAt: providerUpdatedAt,
+          refundStatus,
+          refundAmountMinor,
+          refundProcessedAmountMinor: processedAmountMinor,
+          refundRecordCount: effectiveRefunds.length,
+          refundProviderIds: effectiveRefunds.map((item) => item.providerRefundId).sort((a, b) => a - b),
+          refundReference: latest?.refundReference || null,
+          refundProviderUpdatedAt: latest?.providerUpdatedAt || null,
           refundCurrency: "NGN",
           refundDomain: "test",
+          refundTransactionAmountMinor: refund.transactionAmountMinor,
           refundUpdatedAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         };
-        if (["processed", "partially_refunded"].includes(refund.status)) {
-          if (payment.status === "credited") {
-            patch.refundSettlementRequired = true;
-          } else if (!["refunded", "partially_refunded"].includes(payment.status)) {
-            patch.status = refund.status === "processed" ? "refunded" : "partially_refunded";
-            patch.checkoutAuthorizationUrl = null;
-            patch.checkoutAccessCode = null;
-            patch.resolvedAt = serverTimestamp();
-            patch.refundSettlementRequired = false;
-          }
+        if (payment.status === "credited" && processedAmountMinor > 0) {
+          patch.refundSettlementRequired = true;
+          patch.refundProcessedAt = serverTimestamp();
+        } else if (payment.status !== "credited"
+          && ["processed", "partially_refunded"].includes(refundStatus)
+          && !["refunded", "partially_refunded"].includes(payment.status)) {
+          patch.status = refundStatus === "processed" ? "refunded" : "partially_refunded";
+          patch.checkoutAuthorizationUrl = null;
+          patch.checkoutAccessCode = null;
+          patch.resolvedAt = serverTimestamp();
+          patch.refundSettlementRequired = false;
           patch.refundProcessedAt = serverTimestamp();
         }
-        transaction.update(ref, patch);
-        return Object.freeze({ status: "updated", paymentStatus: patch.status || payment.status, refundStatus: refund.status });
+        transaction.update(paymentRef, patch);
+        return Object.freeze({
+          status: pendingWrites.length ? "updated" : "unchanged",
+          paymentStatus: patch.status || payment.status,
+          refundStatus,
+          refundAmountMinor,
+          refundProcessedAmountMinor: processedAmountMinor,
+          refundRecordCount: effectiveRefunds.length,
+          staleObservationCount,
+        });
       });
     },
 

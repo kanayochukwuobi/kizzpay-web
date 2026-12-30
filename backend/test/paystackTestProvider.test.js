@@ -208,6 +208,7 @@ test("Paystack Test Mode refund lookup filters by the provider transaction ID an
       return jsonResponse([{
         id: 123, transaction: 987654, domain: "test", currency: "NGN",
         amount: 250000, status: refundStatus, reference: "refund_ref_123",
+        customer_note: "must not persist", merchant_note: "also private",
         createdAt: "2026-12-30T09:00:00.000Z", updatedAt: "2026-12-30T09:05:00.000Z",
       }], { meta: { total: 1, skipped: 0, perPage: "100", page: 1, pageCount: 1 } });
     },
@@ -218,6 +219,21 @@ test("Paystack Test Mode refund lookup filters by the provider transaction ID an
   assert.equal(processed.refundAmountMinor, 250000);
   assert.equal(processed.refundReference, "refund_ref_123");
   assert.equal(processed.refundProviderUpdatedAt, "2026-12-30T09:05:00.000Z");
+  assert.equal(processed.transactionId, 987654);
+  assert.equal(processed.transactionAmountMinor, 250000);
+  assert.equal(processed.refundCount, 1);
+  assert.deepEqual(processed.refunds, [{
+    providerRefundId: 123,
+    transactionId: 987654,
+    status: "processed",
+    amountMinor: 250000,
+    currency: "NGN",
+    domain: "test",
+    refundReference: "refund_ref_123",
+    providerUpdatedAt: "2026-12-30T09:05:00.000Z",
+  }]);
+  assert.equal(processed.refunds[0].customer_note, undefined);
+  assert.equal(processed.refunds[0].merchant_note, undefined);
   refundStatus = "pending";
   const pending = await provider.listRefundsForTransaction(expected);
   assert.equal(pending.status, "pending");
@@ -272,6 +288,23 @@ test("Paystack Test Mode refund lookup collects every page before classifying re
   assert.equal(result.refundAmountMinor, 250000);
   assert.equal(result.refundCount, 101);
   assert.equal(result.refundReference, "refund_part_201");
+});
+
+test("Paystack Test Mode refund lookup rejects histories beyond the bounded journal size", async () => {
+  const provider = createPaystackTestProvider({
+    secretKey: "sk_test_example123",
+    fetchImpl: async () => jsonResponse(Array.from({ length: 100 }, (_, index) => ({
+      id: index + 1, transaction: 987654, domain: "test", currency: "NGN",
+      amount: 100, status: "processed", reference: "refund_record_" + (index + 1),
+      createdAt: "2026-12-30T08:00:00.000Z", updatedAt: "2026-12-30T08:05:00.000Z",
+    })), { meta: { total: 201, skipped: 0, perPage: 100, page: 1, pageCount: 3 } }),
+  });
+  await assert.rejects(
+    provider.listRefundsForTransaction({
+      transactionId: 987654, expectedAmountMinor: 250000, expectedCurrency: "NGN",
+    }),
+    { code: "PAYMENT_PROVIDER_RESPONSE_INVALID" },
+  );
 });
 
 test("Paystack Test Mode refund lookup fails closed when pagination is incomplete or exceeds its bound", async () => {
