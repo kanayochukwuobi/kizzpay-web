@@ -69,7 +69,9 @@ export default function AdminLayout({ children }: Readonly<{ children: React.Rea
 
     async function loadAccessLevel() {
       try {
-        const token = await user.getIdToken();
+        const activeUser = user;
+        if (!activeUser) return;
+        const token = await activeUser.getIdToken();
         const response = await fetch(apiBase + "/api/admin/overview", {
           headers: { Authorization: "Bearer " + token },
           cache: "no-store",
