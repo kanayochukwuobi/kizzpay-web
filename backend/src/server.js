@@ -71,7 +71,14 @@ const recordSecurityEvent = createSecurityEventRecorder({
   maxEventsPerWindow: 60,
   writeEvent: async (event) => {
     const db = getFirestore(getFirebaseAdminApp());
-    await db.collection("securityEvents").add(event);
+    const eventRef = db.collection("securityEvents").doc(event.eventId);
+    try {
+      await eventRef.create(event);
+    } catch (error) {
+      // A retry may follow a successful Firestore create whose response was lost.
+      if (error?.code === 6 || error?.code === "6" || error?.code === "already-exists") return;
+      throw error;
+    }
   },
 });
 app.use("/api", (req, res, next) => {
