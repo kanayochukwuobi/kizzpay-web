@@ -385,6 +385,7 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
       const fingerprint = hash(JSON.stringify([
         ownerUid, input.amountMinor, input.feeMinor, input.transferAmountMinor,
         input.minimumMinor, input.beneficiaryId,
+        input.riskTier || "standard", input.ownerApprovalRequired === true,
       ]));
       const reference = "kizzpay_wd_" + randomUUID().replaceAll("-", "");
 

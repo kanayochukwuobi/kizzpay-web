@@ -287,6 +287,27 @@ test("reserves the full entered amount atomically and returns the same request o
   assert.equal(Object.hasOwn(requestRecord, "accountNumber"), false);
 });
 
+test("withdrawal idempotency binds the risk tier and owner-approval requirement", async () => {
+  const { store, beneficiary } = await setup();
+  const input = reservation({
+    beneficiaryId: beneficiary.id,
+    riskTier: "high",
+    ownerApprovalRequired: true,
+  });
+  const reserved = await store.reserve(input);
+  assert.equal(reserved.created, true);
+  assert.equal(reserved.request.ownerApprovalRequired, true);
+  assert.equal(reserved.request.riskTier, "high");
+  await assert.rejects(
+    () => store.reserve({ ...input, ownerApprovalRequired: false }),
+    (error) => error.code === "IDEMPOTENCY_KEY_REUSED",
+  );
+  await assert.rejects(
+    () => store.reserve({ ...input, riskTier: "standard" }),
+    (error) => error.code === "IDEMPOTENCY_KEY_REUSED",
+  );
+});
+
 test("does not allow two simultaneous-sized withdrawals to reserve more than the available balance", async () => {
   const { store, documents, walletPath, beneficiary } = await setup({ balanceMinor: 50000 });
   await store.reserve(reservation({
