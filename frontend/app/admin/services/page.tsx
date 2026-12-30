@@ -1,10 +1,12 @@
 "use client";
 
+
+import AppLoading from "@/components/AppLoading";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { addDoc, collection, doc, getDoc, getDocs, serverTimestamp, updateDoc } from "firebase/firestore";
-import { ArrowLeft, Plus, Save, RefreshCw, ShieldCheck, X } from "lucide-react";
+import { doc, getDoc } from "firebase/firestore";
+import { ArrowLeft, Plus, Save, RefreshCw, ShieldCheck, X, Trash2, Package, Smartphone, Wifi, Zap, Tv, Globe, Gift, Users, Gamepad2, GraduationCap, MessageSquareText, Plane, Store, ArrowLeftRight, Phone, RadioTower, ReceiptText, Grid2X2, Layers3 } from "lucide-react";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/components/AuthProvider";
 
@@ -51,13 +53,62 @@ export default function AdminServicesPage() {
   const [saving, setSaving] = useState(false);
   const [seeding, setSeeding] = useState(false);
   const [notice, setNotice] = useState("");
+  const [servicesCursor, setServicesCursor] = useState<string | null>(null);
+  const [hasMoreServices, setHasMoreServices] = useState(false);
+  const [loadingMoreServices, setLoadingMoreServices] = useState(false);
+
+  const adminRequest = useCallback(async (cursor?: string) => {
+    if (!user) throw new Error("Your administrator session has expired. Sign in again.");
+    const token = await user.getIdToken();
+    const base = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+    const query = cursor ? "?cursor=" + encodeURIComponent(cursor) : "";
+    const response = await fetch(base + "/api/admin/services/page" + query, {
+      headers: { Authorization: "Bearer " + token }, cache: "no-store",
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || "Service catalogue could not be loaded.");
+    return result;
+  }, [user]);
+
+  const adminMutate = useCallback(async (path: string, method: "POST" | "PUT" | "PATCH" | "DELETE", payload?: unknown) => {
+    if (!user) throw new Error("Your administrator session has expired. Sign in again.");
+    const token = await user.getIdToken();
+    const base = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+    const response = await fetch(base + "/api/admin/services" + path, {
+      method, headers: { Authorization: "Bearer " + token, ...(payload ? { "Content-Type": "application/json" } : {}) },
+      ...(payload ? { body: JSON.stringify(payload) } : {}), cache: "no-store",
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || "Service catalogue change could not be saved.");
+    return result;
+  }, [user]);
 
   const loadServices = useCallback(async () => {
-    const snapshot = await getDocs(collection(db, "serviceCatalog"));
-    const records = snapshot.docs.map((item) => ({ id: item.id, ...item.data() } as ServiceRecord));
-    records.sort((a, b) => categories.indexOf(a.category) - categories.indexOf(b.category) || a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
-    setServices(records);
-  }, []);
+    const page = await adminRequest();
+    setServices((Array.isArray(page.services) ? page.services as ServiceRecord[] : []).sort((a: ServiceRecord, b: ServiceRecord) => categories.indexOf(a.category) - categories.indexOf(b.category) || a.sortOrder - b.sortOrder || a.name.localeCompare(b.name)));
+    setServicesCursor(typeof page.nextCursor === "string" ? page.nextCursor : null);
+    setHasMoreServices(page.hasMore === true);
+  }, [adminRequest]);
+
+  const loadMoreServices = useCallback(async () => {
+    if (!servicesCursor || loadingMoreServices) return;
+    setLoadingMoreServices(true);
+    try {
+      const page = await adminRequest(servicesCursor);
+      const incoming = Array.isArray(page.services) ? page.services as ServiceRecord[] : [];
+      setServices((current) => {
+        const known = new Set(current.map((item) => item.id));
+        return [...current, ...incoming.filter((item) => !known.has(item.id))].sort((a: ServiceRecord, b: ServiceRecord) => categories.indexOf(a.category) - categories.indexOf(b.category) || a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
+      });
+      setServicesCursor(typeof page.nextCursor === "string" ? page.nextCursor : null);
+      setHasMoreServices(page.hasMore === true);
+      setNotice("");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not load more services.");
+    } finally {
+      setLoadingMoreServices(false);
+    }
+  }, [adminRequest, servicesCursor, loadingMoreServices]);
 
   useEffect(() => {
     let active = true;
@@ -79,7 +130,7 @@ export default function AdminServicesPage() {
           await loadServices();
         } catch (error) {
           console.error("Admin verified, but the service catalogue could not be loaded:", error);
-          if (active) setNotice("Your admin access is valid, but the service catalogue could not be loaded. Check serviceCatalog Firestore read rules and select Refresh.");
+          if (active) setNotice("Your admin access is valid, but the service catalogue could not be loaded. Check the admin API, cursor secret and required Firestore index, then select Refresh.");
         }
       } catch (error) {
         console.error("Could not verify administrator profile:", error);
@@ -107,14 +158,13 @@ export default function AdminServicesPage() {
       name: form.name.trim(),
       description: form.description.trim(),
       keywords: form.keywords.trim(),
-      updatedAt: serverTimestamp(),
     };
     try {
       if (editingId) {
-        await updateDoc(doc(db, "serviceCatalog", editingId), payload);
+        await adminMutate("/" + encodeURIComponent(editingId), "PUT", payload);
         setNotice("Service updated.");
       } else {
-        await addDoc(collection(db, "serviceCatalog"), { ...payload, createdAt: serverTimestamp() });
+        await adminMutate("", "POST", payload);
         setNotice("Service added to the catalogue.");
       }
       resetForm();
@@ -139,7 +189,7 @@ export default function AdminServicesPage() {
 
   async function changeStatus(service: ServiceRecord, status: ServiceStatus) {
     try {
-      await updateDoc(doc(db, "serviceCatalog", service.id), { status, updatedAt: serverTimestamp() });
+      await adminMutate("/" + encodeURIComponent(service.id) + "/status", "PATCH", { status });
       await loadServices();
     } catch (error) {
       console.error("Could not change service status:", error);
@@ -147,39 +197,42 @@ export default function AdminServicesPage() {
     }
   }
 
+  async function permanentlyDeleteService(service: ServiceRecord) {
+    const confirmed = window.confirm(`Permanently delete "${service.name}" from the service catalogue? This removes the Firestore document and cannot be undone.`);
+    if (!confirmed) return;
+    try {
+      await adminMutate("/" + encodeURIComponent(service.id), "DELETE");
+      if (editingId === service.id) resetForm();
+      await loadServices();
+      setNotice(`"${service.name}" was permanently removed from the catalogue.`);
+    } catch (error) {
+      console.error("Could not permanently delete catalogue service:", error);
+      setNotice("Permanent deletion failed. Check administrator permissions.");
+    }
+  }
+
   async function seedStarterCatalogue() {
     setSeeding(true);
     setNotice("");
     try {
-      const existingByName = new Map(services.map((service) => [service.name.toLowerCase(), service]));
       const orderByCategory: Record<string, number> = {};
-      for (const [name, category, icon, description, keywords] of starterServices) {
+      const payload = starterServices.map(([name, category, icon, description, keywords]) => {
         const sortOrder = orderByCategory[category] ?? 0;
         orderByCategory[category] = sortOrder + 1;
-        const existing = existingByName.get(name.toLowerCase());
-        const payload = {
-          name, category, icon, description, keywords, status: "coming_soon" as ServiceStatus,
-          sortOrder, updatedAt: serverTimestamp(),
-        };
-        if (existing) {
-          await updateDoc(doc(db, "serviceCatalog", existing.id), payload);
-        } else {
-          await addDoc(collection(db, "serviceCatalog"), { ...payload, createdAt: serverTimestamp() });
-        }
-      }
+        return { name, category, icon, description, keywords, status: "coming_soon" as ServiceStatus, sortOrder };
+      });
+      const result = await adminMutate("/seed-starter", "POST", { services: payload });
       await loadServices();
-      setNotice("The starter catalogue is now saved in Firestore. All listed services are marked Coming Soon.");
+      setNotice(`Starter catalogue saved: ${result.created} added and ${result.updated} updated. All are marked Coming Soon.`);
     } catch (error) {
       console.error("Could not seed starter catalogue:", error);
-      setNotice("Could not add starter services. Check admin access and Firestore rules.");
+      setNotice(error instanceof Error ? error.message : "Could not add starter services.");
     } finally {
       setSeeding(false);
     }
   }
 
-  if (loading || checking) {
-    return <main className="kp-admin-loading"><span className="kp-services-loader" />Checking administrator access...</main>;
-  }
+  if (loading || checking) return <AppLoading message="Verifying secure administrator access..." />;
   if (!authorized) {
     return <main className="kp-admin-loading"><p>{notice || "Unable to verify administrator access."}</p><button type="button" onClick={() => window.location.reload()}>Try again</button><p><Link href="/admin">Return to admin overview</Link></p></main>;
   }
@@ -217,19 +270,27 @@ export default function AdminServicesPage() {
         </section>
 
         <section className="kp-admin-panel kp-admin-list-panel">
-          <div className="kp-admin-panel-heading"><div><h2>Catalogue services <span>{services.length}</span></h2><p>Changes here update the customer catalogue and search results.</p></div><button type="button" className="kp-admin-secondary" onClick={seedStarterCatalogue} disabled={seeding}><Plus size={16} /> {seeding ? "Adding..." : "Add starter catalogue"}</button></div>
+          <div className="kp-admin-panel-heading"><div><h2>Loaded services <span>{services.length}</span></h2><p>Changes here update the customer catalogue and search results. Load more to browse the remaining records.</p></div><button type="button" className="kp-admin-secondary" onClick={seedStarterCatalogue} disabled={seeding}><Plus size={16} /> {seeding ? "Adding..." : "Add starter catalogue"}</button></div>
           {notice && <p className="kp-admin-notice" role="status">{notice}</p>}
           {services.length === 0 ? <div className="kp-admin-empty">No services yet. Use “Add starter catalogue” to create the initial list.</div> : (
-            <div className="kp-admin-service-list">
-              {services.map((service) => (
-                <article className="kp-admin-service-row" key={service.id}>
-                  <div className="kp-admin-service-copy"><b>{service.name}</b><span>{service.category} · Order {service.sortOrder}</span></div>
-                  <select aria-label={"Change status for " + service.name} value={service.status} onChange={(e) => changeStatus(service, e.target.value as ServiceStatus)}><option value="active">Available</option><option value="coming_soon">Coming Soon</option><option value="disabled">Disabled</option></select>
-                  <button type="button" className="kp-admin-edit" onClick={() => editService(service)}>Edit</button>
-                </article>
-              ))}
+            <div className="kp-admin-service-grid" style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(235px,1fr))",gap:14}}>
+              {services.map((service) => {
+                const iconMap: Record<string, any> = { Smartphone, Wifi, Zap, Tv, Globe, ShieldCheck, Gift, Users, Gamepad2, GraduationCap, MessageSquareText, Plane, Store, ArrowLeftRight, Phone, RadioTower, ReceiptText, Grid2X2, Layers3 };
+                const Icon = iconMap[service.icon] || Package;
+                const statusLabel = service.status === "active" ? "Available" : service.status === "disabled" ? "Disabled" : "Coming Soon";
+                return <article key={service.id} className="kp-admin-service-card" style={{minWidth:0,padding:18,border:"1px solid #e5eaf3",borderRadius:18,background:"var(--admin-card,#fff)",display:"flex",flexDirection:"column",gap:12}}>
+                  <div style={{display:"flex",alignItems:"flex-start",justifyContent:"space-between",gap:10}}>
+                    <span style={{width:42,height:42,borderRadius:13,display:"grid",placeItems:"center",background:"#edf2ff",color:"#1749c9"}}><Icon size={21}/></span>
+                    <span style={{fontSize:11,fontWeight:800,padding:"6px 9px",borderRadius:20,background:service.status==="active"?"#e8f8ef":service.status==="disabled"?"#f1f2f5":"#fff5df",color:service.status==="active"?"#187544":service.status==="disabled"?"#687386":"#946200"}}>{statusLabel}</span>
+                  </div>
+                  <div style={{minWidth:0}}><b style={{display:"block",fontSize:15}}>{service.name}</b><span style={{display:"block",marginTop:4,fontSize:11,color:"#78849a"}}>{service.category} · Order {service.sortOrder}</span><p style={{margin:"8px 0 0",fontSize:12,color:"#778196",lineHeight:1.5}}>{service.description || "No description added yet."}</p></div>
+                  <label style={{fontSize:11,fontWeight:700}}>Customer availability<select style={{display:"block",width:"100%",marginTop:6,padding:"10px 11px",borderRadius:10,border:"1px solid #dce3ef",background:"transparent",color:"inherit"}} aria-label={"Change status for " + service.name} value={service.status} onChange={(e) => changeStatus(service, e.target.value as ServiceStatus)}><option value="active">Available</option><option value="coming_soon">Coming Soon</option><option value="disabled">Disabled (hidden)</option></select></label>
+                  <div style={{display:"flex",gap:8,marginTop:"auto"}}><button type="button" className="kp-admin-edit" style={{flex:1}} onClick={() => editService(service)}>Edit details</button><button type="button" aria-label={"Permanently delete " + service.name} title="Permanently delete" onClick={() => permanentlyDeleteService(service)} style={{width:42,border:"1px solid #f1c7c7",borderRadius:10,background:"#fff5f5",color:"#bd3434",display:"grid",placeItems:"center"}}><Trash2 size={16}/></button></div>
+                </article>;
+              })}
             </div>
           )}
+          {hasMoreServices && <div className="kp-admin-form-actions"><button type="button" onClick={loadMoreServices} disabled={loadingMoreServices}>{loadingMoreServices ? "Loading..." : "Load more services"}</button></div>}
         </section>
         <p className="kp-admin-footnote">Only mark a service Available after its customer flow, validation, provider connection and transaction handling have been implemented and tested.</p>
       </div>

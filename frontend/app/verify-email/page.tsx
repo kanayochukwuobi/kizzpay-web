@@ -1,12 +1,13 @@
 
 "use client";
 
+
+import AppLoading from "@/components/AppLoading";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
 import { signOut, sendEmailVerification } from "firebase/auth";
-import { doc, updateDoc } from "firebase/firestore";
 import {
   ArrowRight,
   CheckCircle2,
@@ -15,7 +16,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 
-import { auth, db } from "@/lib/firebase";
+import { auth } from "@/lib/firebase";
 import { useAuth } from "@/components/AuthProvider";
 
 export default function VerifyEmailPage() {
@@ -53,17 +54,6 @@ export default function VerifyEmailPage() {
 
     return () => clearTimeout(timeout);
   }, [emailVerified, user, router]);
-
-  // Keep the Firestore verification status synchronized.
-  useEffect(() => {
-    if (!user) return;
-
-    updateDoc(doc(db, "users", user.uid), {
-      emailVerified: user.emailVerified,
-    }).catch((error) => {
-      console.warn("Could not update verification status:", error);
-    });
-  }, [user]);
 
   // Resend the verification email.
   async function resend() {
@@ -110,20 +100,14 @@ export default function VerifyEmailPage() {
 
       const verified = refreshedUser.emailVerified;
 
+      // Refresh the ID token so the backend receives the updated email_verified claim.
+      if (verified) {
+        await refreshedUser.getIdToken(true);
+      }
+
       setEmailVerified(verified);
 
       if (verified) {
-        try {
-          await updateDoc(doc(db, "users", refreshedUser.uid), {
-            emailVerified: true,
-          });
-        } catch (error) {
-          console.warn(
-            "Firestore verification update failed:",
-            error
-          );
-        }
-
         setMessage(
           "Your email has been successfully verified. Opening your dashboard..."
         );
@@ -156,13 +140,7 @@ export default function VerifyEmailPage() {
   }
 
   // Loading state.
-  if (loading || !user) {
-    return (
-      <main className="dashboard-loading">
-        Loading your KizzPay account...
-      </main>
-    );
-  }
+  if (loading || !user) return <AppLoading message="Loading your account verification..." />;
 
   // Verified state.
   if (emailVerified) {

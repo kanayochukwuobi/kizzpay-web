@@ -1,21 +1,29 @@
 "use client";
 
+
+import AppLoading from "@/components/AppLoading";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, updateDoc } from "firebase/firestore";
+import { doc, getDoc } from "firebase/firestore";
 import { signOut } from "firebase/auth";
 import { ArrowLeft, Megaphone, Save, ShieldCheck, X, RefreshCw, Trash2, ChevronDown, Check } from "lucide-react";
 import { auth, db } from "@/lib/firebase";
 import { useAuth } from "@/components/AuthProvider";
 
-type PromotionPlacement = "dashboard" | "more_services" | "airtime" | "both";
+type PromotionPlacement = "dashboard" | "more_services" | "airtime" | "games" | "gift_cards" | "foreign_numbers" | "cable_tv" | "electricity" | "fund_wallet" | "both";
 type Promotion = { id: string; label: string; title: string; description: string; action: string; imageUrl: string; linkUrl: string; placement: PromotionPlacement; order: number; active: boolean };
 const blank = { label: "KIZZPAY OFFER", title: "", description: "", action: "Explore offer", imageUrl: "", linkUrl: "", placement: "dashboard" as PromotionPlacement, order: 0, active: false };
 const placementLabels: Record<PromotionPlacement, string> = {
   dashboard: "Dashboard",
   more_services: "More Services",
   airtime: "Airtime",
+  games: "Games",
+  gift_cards: "Gift Cards",
+  foreign_numbers: "Foreign Numbers",
+  cable_tv: "Cable TV",
+  electricity: "Electricity",
+  fund_wallet: "Fund Wallet",
   both: "Multiple pages",
 };
 
@@ -29,22 +37,64 @@ export default function AdminPromotionsPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
-  const [placementFilter, setPlacementFilter] = useState<"all" | "dashboard" | "more_services" | "airtime">("all");
+  const [placementFilter, setPlacementFilter] = useState<"all" | PromotionPlacement>("all");
   const [placementOpen, setPlacementOpen] = useState(false);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  const adminRequest = useCallback(async (cursor?: string) => {
+    if (!user) throw new Error("Your administrator session has expired. Sign in again.");
+    const token = await user.getIdToken();
+    const base = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+    const query = cursor ? "?cursor=" + encodeURIComponent(cursor) : "";
+    const response = await fetch(base + "/api/admin/promotions/page" + query, {
+      headers: { Authorization: "Bearer " + token }, cache: "no-store",
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || "Promotion records could not be loaded.");
+    return result;
+  }, [user]);
+
+  const adminMutate = useCallback(async (path: string, method: "POST" | "PUT" | "PATCH" | "DELETE", payload?: unknown) => {
+    if (!user) throw new Error("Your administrator session has expired. Sign in again.");
+    const token = await user.getIdToken();
+    const base = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+    const response = await fetch(base + "/api/admin/promotions" + path, {
+      method, headers: { Authorization: "Bearer " + token, ...(payload ? { "Content-Type": "application/json" } : {}) },
+      ...(payload ? { body: JSON.stringify(payload) } : {}), cache: "no-store",
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || "Promotion change could not be saved.");
+    return result;
+  }, [user]);
 
   const loadItems = useCallback(async () => {
-    const snapshot = await getDocs(collection(db, "promotions"));
-    setItems(snapshot.docs.map((item) => {
-      const data = item.data();
-      return {
-        id: item.id,
-        ...data,
-        placement: data.placement || "dashboard",
-        order: Number(data.order || 0),
-        active: Boolean(data.active),
-      } as Promotion;
-    }).sort((a, b) => a.order - b.order));
-  }, []);
+    const page = await adminRequest();
+    setItems(Array.isArray(page.promotions) ? page.promotions as Promotion[] : []);
+    setNextCursor(typeof page.nextCursor === "string" ? page.nextCursor : null);
+    setHasMore(page.hasMore === true);
+  }, [adminRequest]);
+
+  const loadMoreItems = useCallback(async () => {
+    if (!nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const page = await adminRequest(nextCursor);
+      const incoming = Array.isArray(page.promotions) ? page.promotions as Promotion[] : [];
+      setItems((current) => {
+        const known = new Set(current.map((item) => item.id));
+        return [...current, ...incoming.filter((item) => !known.has(item.id))];
+      });
+      setNextCursor(typeof page.nextCursor === "string" ? page.nextCursor : null);
+      setHasMore(page.hasMore === true);
+      setNotice("");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not load more promotions.");
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [adminRequest, nextCursor, loadingMore]);
 
   useEffect(() => {
     let cancelled = false;
@@ -65,7 +115,7 @@ export default function AdminPromotionsPage() {
           await loadItems();
         } catch (error) {
           console.error("Admin verified, but promotions could not be loaded:", error);
-          if (!cancelled) setNotice("Your admin access is valid, but promotions could not be loaded. Check the promotions Firestore read rules and select Refresh.");
+          if (!cancelled) setNotice("Your admin access is valid, but the promotion page could not be loaded. Check the admin API, cursor secret and required Firestore index, then select Refresh.");
         }
       } catch (error) {
         console.error("Promotion admin access check failed:", error);
@@ -84,7 +134,7 @@ export default function AdminPromotionsPage() {
       setNotice("Promotion list refreshed.");
     } catch (error) {
       console.error("Could not refresh promotions:", error);
-      setNotice("Could not load promotion records. Check promotions Firestore read permissions and try again.");
+      setNotice("Could not load promotion records. Check the admin API, cursor secret and required Firestore index, then try again.");
     }
   }
 
@@ -94,10 +144,10 @@ export default function AdminPromotionsPage() {
     event.preventDefault();
     setSaving(true);
     setNotice("");
-    const payload = { ...form, label: form.label.trim(), title: form.title.trim(), description: form.description.trim(), action: form.action.trim(), imageUrl: form.imageUrl.trim(), linkUrl: form.linkUrl.trim(), placement: form.placement, updatedAt: serverTimestamp() };
+    const payload = { ...form, label: form.label.trim(), title: form.title.trim(), description: form.description.trim(), action: form.action.trim(), imageUrl: form.imageUrl.trim(), linkUrl: form.linkUrl.trim(), placement: form.placement };
     try {
-      if (editingId) await updateDoc(doc(db, "promotions", editingId), payload);
-      else await addDoc(collection(db, "promotions"), { ...payload, createdAt: serverTimestamp() });
+      if (editingId) await adminMutate("/" + encodeURIComponent(editingId), "PUT", payload);
+      else await adminMutate("", "POST", payload);
       resetForm();
       await loadItems();
       setNotice("Promotion saved. The customer carousel will use active banners.");
@@ -115,7 +165,7 @@ export default function AdminPromotionsPage() {
 
   async function toggleActive(item: Promotion) {
     try {
-      await updateDoc(doc(db, "promotions", item.id), { active: !item.active, updatedAt: serverTimestamp() });
+      await adminMutate("/" + encodeURIComponent(item.id) + "/active", "PATCH", { active: !item.active });
       await loadItems();
       setNotice(item.active ? "Promotion deactivated." : "Promotion activated.");
     } catch (error) {
@@ -127,7 +177,7 @@ export default function AdminPromotionsPage() {
   async function deletePromotion(item: Promotion) {
     if (!window.confirm(`Permanently delete the promotion “${item.title}”?`)) return;
     try {
-      await deleteDoc(doc(db, "promotions", item.id));
+      await adminMutate("/" + encodeURIComponent(item.id), "DELETE");
       if (editingId === item.id) resetForm();
       await loadItems();
       setNotice("Promotion deleted.");
@@ -137,24 +187,19 @@ export default function AdminPromotionsPage() {
     }
   }
 
-  if (loading || checking) return <main className="kp-portal-loading">Verifying secure admin access...</main>;
+  if (loading || checking) return <AppLoading message="Verifying secure administrator access..." />;
   if (!authorized) return <main className="kp-portal-loading"><p>{notice || "Unable to verify administrator access."}</p><button type="button" onClick={() => window.location.reload()}>Try again</button><p><Link href="/admin">Return to admin overview</Link></p></main>;
 
   const visibleItems = items.filter((item) =>
-    placementFilter === "all" || item.placement === placementFilter || item.placement === "both"
+    placementFilter === "all" || item.placement === placementFilter || (item.placement === "both" && ["dashboard", "more_services", "airtime"].includes(placementFilter))
   );
-  const placementCounts = {
-    all: items.length,
-    dashboard: items.filter((item) => item.placement === "dashboard" || item.placement === "both").length,
-    more_services: items.filter((item) => item.placement === "more_services" || item.placement === "both").length,
-    airtime: items.filter((item) => item.placement === "airtime" || item.placement === "both").length,
-  };
+
 
   return (
     <main className="kp-portal-subpage">
       <header className="kp-portal-sub-topbar"><Link href="/admin"><ArrowLeft size={18} /> Admin overview</Link><span><ShieldCheck size={17} /> KizzPay Admin</span></header>
       <div className="kp-portal-sub-content">
-        <div className="kp-portal-sub-heading"><div><span className="kp-portal-kicker">CONTENT MANAGEMENT</span><h1>Promotion banners</h1><p>Manage the promotional carousel shown on customer pages.</p></div><button type="button" className="kp-portal-secondary" onClick={refreshPromotions}><RefreshCw size={16} /> Refresh</button></div>
+        <div className="kp-portal-sub-heading"><div><span className="kp-portal-kicker">CONTENT MANAGEMENT</span><h1>Promotion banners</h1></div><button type="button" className="kp-portal-secondary" onClick={refreshPromotions}><RefreshCw size={16} /> Refresh</button></div>
         <section className="kp-portal-panel">
           <div className="kp-portal-panel-heading"><div><h2>{editingId ? "Edit promotion" : "Create a promotion"}</h2><p>Use a publicly accessible image URL. Keep the offer text concise.</p></div>{editingId && <button type="button" className="kp-portal-icon-button" onClick={resetForm} aria-label="Cancel edit"><X size={18} /></button>}</div>
           <form className="kp-portal-promo-form" onSubmit={savePromotion}>
@@ -164,11 +209,11 @@ export default function AdminPromotionsPage() {
               <span className="kp-promo-field-label">Show promotion on</span>
               <div className="kp-promo-custom-select">
                 <button type="button" className={`kp-promo-select-trigger ${placementOpen ? "open" : ""}`} aria-haspopup="listbox" aria-expanded={placementOpen} onClick={() => setPlacementOpen((open) => !open)}>
-                  <span>{form.placement === "both" ? "All three pages" : form.placement === "dashboard" ? "Customer dashboard" : form.placement === "more_services" ? "More Services page" : "Airtime page"}</span>
+                  <span>{placementLabels[form.placement]}</span>
                   <ChevronDown size={17} />
                 </button>
                 {placementOpen && <div className="kp-promo-select-menu" role="listbox" aria-label="Promotion placement">
-                  {([{ value: "dashboard", label: "Customer dashboard", detail: "Show on the main customer dashboard" }, { value: "more_services", label: "More Services page", detail: "Show in the services catalogue" }, { value: "airtime", label: "Airtime page", detail: "Show during Airtime recharge" }, { value: "both", label: "All three pages", detail: "Show across dashboard, services and Airtime" }] as const).map((option) => (
+                  {([{ value: "dashboard", label: "Customer dashboard", detail: "Main customer dashboard carousel" }, { value: "more_services", label: "More Services", detail: "Services catalogue carousel" }, { value: "airtime", label: "Airtime", detail: "Airtime page carousel" }, { value: "games", label: "Games", detail: "Games page carousel" }, { value: "gift_cards", label: "Gift Cards", detail: "Gift Cards page carousel" }, { value: "foreign_numbers", label: "Foreign Numbers", detail: "Foreign Numbers page carousel" }, { value: "cable_tv", label: "Cable TV", detail: "Cable TV page carousel" }, { value: "electricity", label: "Electricity", detail: "Electricity page carousel" }, { value: "fund_wallet", label: "Fund Wallet", detail: "Fund Wallet page promotion" }, { value: "both", label: "Legacy multiple pages", detail: "Dashboard, More Services and Airtime" }] as const).map((option) => (
                     <button key={option.value} type="button" role="option" aria-selected={form.placement === option.value} className={form.placement === option.value ? "selected" : ""} onClick={() => { setForm({ ...form, placement: option.value }); setPlacementOpen(false); }}>
                       <span><b>{option.label}</b><small>{option.detail}</small></span>
                       {form.placement === option.value && <Check size={16} />}
@@ -188,16 +233,22 @@ export default function AdminPromotionsPage() {
         </section>
 
         <section className="kp-portal-panel kp-portal-promo-list">
-          <div className="kp-portal-panel-heading"><div><h2>Saved banners <span>{visibleItems.length}</span></h2><p>Review and control every promotion by the customer page where it appears.</p></div><Megaphone size={21} /></div>
+          <div className="kp-portal-panel-heading"><div><h2>Loaded banners <span>{visibleItems.length}</span></h2><p>Filter by page or load more banners.</p></div><Megaphone size={21} /></div>
           <div className="kp-portal-promo-filters" role="group" aria-label="Filter promotions by page">
             {([
               ["all", "All pages"],
               ["dashboard", "Dashboard"],
               ["more_services", "More Services"],
               ["airtime", "Airtime"],
+              ["games", "Games"],
+              ["gift_cards", "Gift Cards"],
+              ["foreign_numbers", "Foreign Numbers"],
+              ["cable_tv", "Cable TV"],
+              ["electricity", "Electricity"],
+              ["fund_wallet", "Fund Wallet"],
             ] as const).map(([key, label]) => (
               <button key={key} type="button" className={placementFilter === key ? "active" : ""} onClick={() => setPlacementFilter(key)}>
-                {label}<span>{placementCounts[key]}</span>
+                {label}
               </button>
             ))}
           </div>
@@ -212,6 +263,7 @@ export default function AdminPromotionsPage() {
               <button type="button" className="kp-portal-edit" onClick={() => deletePromotion(item)} aria-label={`Delete ${item.title}`} title="Delete promotion"><Trash2 size={16} /></button>
             </article>
           ))}
+          {hasMore && <div className="kp-portal-form-actions"><button type="button" onClick={loadMoreItems} disabled={loadingMore}>{loadingMore ? "Loading..." : "Load more promotions"}</button></div>}
         </section>
         <p className="kp-portal-footnote">Use images you own or are licensed to use. Ensure destination links are legitimate KizzPay pages before publishing.</p>
       </div>

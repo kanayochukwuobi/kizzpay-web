@@ -1,5 +1,7 @@
 "use client";
 
+
+import AppLoading from "@/components/AppLoading";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/AuthProvider";
@@ -33,7 +35,7 @@ export default function UnavailableServicePage() {
     setStatus(params.get("status") || "coming_soon");
   }, []);
 
-  if (loading || !user) return <main data-theme={theme} className="kp-unavailable-page">Loading...</main>;
+  if (loading || !user) return <AppLoading message="Loading service information..." />;
 
   return <ServiceUnavailable serviceName={serviceName} status={status} theme={theme} />;
 }
