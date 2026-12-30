@@ -30,8 +30,8 @@ function mockFirestore(rowsByCollection, options = {}) {
               this.pageLimit = limit;
               return this;
             },
-            startAfter(reference) {
-              this.cursor = reference;
+            startAfter(cursor) {
+              this.cursor = cursor;
               return this;
             },
           };
@@ -47,7 +47,7 @@ function mockFirestore(rowsByCollection, options = {}) {
             orderField: query.orderField,
             direction: query.direction,
             limit: query.pageLimit,
-            cursor: query.cursor?.id ?? null,
+            cursor: query.cursor ?? null,
           });
           if (options.failCollection === query.collectionName) {
             throw new Error("injected read failure");
@@ -55,7 +55,7 @@ function mockFirestore(rowsByCollection, options = {}) {
           const rows = [...rowsByCollection[query.collectionName]]
             .sort((left, right) => left.id.localeCompare(right.id));
           const cursorIndex = query.cursor
-            ? rows.findIndex((row) => row.id === query.cursor.id)
+            ? rows.findIndex((row) => row.id === query.cursor)
             : -1;
           const page = rows.slice(cursorIndex + 1, cursorIndex + 1 + query.pageLimit);
           return {
