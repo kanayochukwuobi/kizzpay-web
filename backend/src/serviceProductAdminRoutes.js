@@ -7,6 +7,14 @@ const AUDIT_PUBLIC_FIELDS = new Set([
   "service", "name", "description", "imageUrl", "category", "price", "currency", "sortOrder", "active",
 ]);
 
+function isValidDocumentId(value) {
+  return typeof value === "string" && value.length > 0
+    && value !== "." && value !== ".."
+    && !value.includes("/")
+    && !/^__.*__$/.test(value)
+    && Buffer.byteLength(value, "utf8") <= 1500;
+}
+
 function httpError(status, message) {
   const error = new Error(message);
   error.status = status;
@@ -65,8 +73,7 @@ export function createServiceProductAdminRouter({ getDb, requireFirebaseAuth, re
       if (!actorUid) throw httpError(401, "A verified super-administrator identity is required.");
 
       const suppliedId = String(req.params.id || "").trim();
-      if (!isCreate && (!suppliedId || suppliedId.includes("/")
-        || Buffer.byteLength(suppliedId, "utf8") > 1500)) {
+      if (!isCreate && !isValidDocumentId(suppliedId)) {
         throw httpError(400, "The service-product identifier is invalid.");
       }
 
@@ -135,7 +142,7 @@ export function createServiceProductAdminRouter({ getDb, requireFirebaseAuth, re
       if (!actorUid) throw httpError(401, "A verified super-administrator identity is required.");
 
       const id = String(req.params.id || "").trim();
-      if (!id || id.includes("/") || Buffer.byteLength(id, "utf8") > 1500) {
+      if (!isValidDocumentId(id)) {
         throw httpError(400, "The service-product identifier is invalid.");
       }
 
