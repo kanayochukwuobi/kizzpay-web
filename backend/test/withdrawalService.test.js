@@ -605,7 +605,7 @@ test("OTP resend requires an authenticated operator before creating an attempt",
 });
 
 test("unknown OTP resend responses verify the exact same transfer and permanently block another resend", async () => {
-  const { service, calls } = makeHarness({
+  const { service, calls, request } = makeHarness({
     initiatedStatus: "otp", verificationStatus: "otp", resendError: new Error("response interrupted"),
   });
   await service.createRequest({
