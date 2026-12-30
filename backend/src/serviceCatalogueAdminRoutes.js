@@ -4,7 +4,7 @@ import { createAdminAuditOutboxEvent } from "./adminAuditOutbox.js";
 
 const CATEGORIES = new Set(["Airtime & Data", "Bills & Utilities", "Digital & Fun", "More"]);
 const STATUSES = new Set(["active", "coming_soon", "disabled"]);
-const SERVICE_FIELDS = new Set(["name", "category", "icon", "description", "keywords", "status", "sortOrder"]);
+const SERVICE_FIELDS = new Set(["name", "category", "icon", "description", "keywords", "status", "sortOrder", "starterSeed"]);
 
 function httpError(status, message) {
   const error = new Error(message);
