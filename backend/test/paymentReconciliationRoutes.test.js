@@ -27,13 +27,31 @@ function makeLedger(ownerUid, amountMinor) {
   };
 }
 
-async function withApi({ documents = [], ledgerById = new Map(), fundingRequests = new Map(), cursorSecret = SECRET, requireSuperAdmin = (_req, _res, next) => next() } = {}, run) {
+async function withApi({ documents = [], ledgerById = new Map(), fundingRequests = new Map(), duplicateReferenceCounts = new Map(), cursorSecret = SECRET, requireSuperAdmin = (_req, _res, next) => next() } = {}, run) {
   let readArgs;
   const app = express();
   app.use("/api", createPaymentReconciliationRouter({
     getDb: () => ({
       collection(name) {
-        assert.ok(["walletLedger", "walletFundingRequests"].includes(name));
+        assert.ok(["walletLedger", "walletFundingRequests", "walletPayments"].includes(name));
+        if (name === "walletPayments") {
+          return {
+            where(field, operator, value) {
+              assert.equal(field, "reference");
+              assert.equal(operator, "==");
+              return {
+                limit(maximum) {
+                  return {
+                    async get() {
+                      const count = Math.min(maximum, duplicateReferenceCounts.get(value) ?? 1);
+                      return { docs: Array.from({ length: count }, (_, index) => ({ id: "payment-" + index })) };
+                    },
+                  };
+                },
+              };
+            },
+          };
+        }
         const records = name === "walletLedger" ? ledgerById : fundingRequests;
         return { doc(id) { return { async get() {
           const value = records.get(id);
@@ -243,13 +261,42 @@ test("distinguishes a legacy payment without an idempotency reservation pointer"
   const ownerUid = "customer-owner-123456";
   await withApi({
     documents: [{
-      id: "legacy-payment-document",
+      id: createHash("sha256").update(REFERENCE).digest("hex"),
       data: { reference: REFERENCE, ownerUid, amountMinor: 25000, currency: "NGN", status: "pending" },
     }],
   }, async (base) => {
     const body = await (await fetch(base + "/api/admin/payment-reconciliation/page")).json();
     assert.equal(body.records[0].fundingRequestLinkStatus, "not_recorded");
-    assert.equal(body.records[0].paymentDocumentIdentityStatus, "mismatch");
+    assert.equal(body.records[0].paymentDocumentIdentityStatus, "matching");
+  });
+});
+
+test("detects duplicate payment references stored in more than one payment document", async () => {
+  const ownerUid = "customer-owner-123456";
+  const paymentDocumentId = createHash("sha256").update(REFERENCE).digest("hex");
+  await withApi({
+    documents: [{
+      id: paymentDocumentId,
+      data: { reference: REFERENCE, ownerUid, amountMinor: 25000, currency: "NGN", status: "pending" },
+    }],
+    duplicateReferenceCounts: new Map([[REFERENCE, 2]]),
+  }, async (base) => {
+    const body = await (await fetch(base + "/api/admin/payment-reconciliation/page")).json();
+    assert.equal(body.records[0].paymentDocumentIdentityStatus, "matching");
+    assert.equal(body.records[0].paymentReferenceUniquenessStatus, "duplicate");
+  });
+});
+
+test("marks a payment reference unique when only one payment document contains it", async () => {
+  const ownerUid = "customer-owner-123456";
+  await withApi({
+    documents: [{
+      id: createHash("sha256").update(REFERENCE).digest("hex"),
+      data: { reference: REFERENCE, ownerUid, amountMinor: 25000, currency: "NGN", status: "pending" },
+    }],
+  }, async (base) => {
+    const body = await (await fetch(base + "/api/admin/payment-reconciliation/page")).json();
+    assert.equal(body.records[0].paymentReferenceUniquenessStatus, "unique");
   });
 });
 
