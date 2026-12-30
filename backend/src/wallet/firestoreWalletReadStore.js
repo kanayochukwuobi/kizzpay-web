@@ -40,7 +40,8 @@ async function initializeEmptyWalletForNewOwner(db, ownerUid, migrationRef) {
       )
     ));
     if (historicalReads.some((snapshot) =>
-      snapshot && (snapshot.empty === false || snapshot.docs?.length > 0)
+      !snapshot || snapshot.empty !== true
+      || !Array.isArray(snapshot.docs) || snapshot.docs.length > 0
     )) {
       throw migrationRequiredError();
     }
@@ -48,7 +49,8 @@ async function initializeEmptyWalletForNewOwner(db, ownerUid, migrationRef) {
     const existingLedger = await transaction.get(
       db.collection("walletLedger").where("ownerUid", "==", ownerUid).limit(1),
     );
-    if (!existingLedger.empty && existingLedger.docs.length > 0) {
+    if (!existingLedger || existingLedger.empty !== true
+      || !Array.isArray(existingLedger.docs) || existingLedger.docs.length > 0) {
       throw migrationRequiredError();
     }
 
