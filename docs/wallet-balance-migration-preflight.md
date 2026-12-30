@@ -319,12 +319,12 @@ For a dataset that exceeds the collector memory caps, do not raise the in-memory
 
 ### Collector fixture tests
 
-The new collector test file at backend/test/walletBalancePreflightCollector.test.js contains 12 fixture cases: complete multi-page reads across all seven collections, one fixed read time, read-time mismatch, read failure, continuation-cursor mismatch, duplicate IDs across pages, empty continuation pages, oversized pages, document-count exhaustion, serialized-size exhaustion, and total-page-budget exhaustion. The separate configuration test covers missing adapter and invalid read time. The backend test runner discovers it automatically. These cases have not been executed in this session. They validate the injected adapter contract only; they do not contact Firestore or validate a production REST adapter.
+The new collector test file at backend/test/walletBalancePreflightCollector.test.js contains 12 fixture cases: complete multi-page reads across all seven collections, one fixed read time, read-time mismatch, read failure, continuation-cursor mismatch, duplicate IDs across pages, empty continuation pages, oversized pages, document-count exhaustion, serialized-size exhaustion, and total-page-budget exhaustion, and monotonic runtime-budget exhaustion. The separate configuration test covers a missing adapter and invalid read time. The backend test runner discovers it automatically. These cases have not been executed in this session. They validate the injected adapter contract only; they do not contact Firestore or validate a production REST adapter.
 
 
 ### Firestore Admin source adapter tests
 
-The adapter fixture suite at backend/test/firestoreWalletBalancePreflightSource.test.js contains seven cases: one read-only transaction covers all seven collections and multiple pages; a collection read failure aborts the result; a mismatched QuerySnapshot.readTime is rejected; a database without transaction support is rejected; and a timestamp finer than microsecond precision is rejected. These tests use a mocked database and do not contact Firestore or load credentials. They have not been executed.
+The adapter fixture suite at backend/test/firestoreWalletBalancePreflightSource.test.js contains seven cases: one read-only transaction covers all seven collections and multiple pages; a collection read failure aborts the result; a mismatched QuerySnapshot.readTime is rejected; a database without transaction support is rejected; and a timestamp finer than microsecond precision is rejected; an out-of-window recent timestamp and a PITR request without explicit confirmation are also rejected. These tests use a mocked database and do not contact Firestore or load credentials. They have not been executed.
 
 
 The core fixture set now consists of 28 pure-analyzer cases, 12 generic collector cases and seven mocked Firestore Admin adapter cases (47 total core cases). Timestamp-policy and fixture-only CLI coverage is listed in the later operations sections. None have been executed in this work session.
@@ -341,7 +341,7 @@ Two explicit modes are represented:
 
 These are validation checks on operator-provided inputs; they do not discover or prove that PITR is enabled or that a supplied earliest-version value is authentic. A future operator workflow must obtain and independently verify the relevant database metadata before selecting PITR mode. Timestamp policy is implemented in `backend/src/wallet/walletPreflightReadTime.js` and is applied before the adapter calls `db.runTransaction`.
 
-The collector enforces a 3.5-minute default wall-clock budget and a four-minute hard maximum. This is below Firestore's documented 270-second transaction deadline. The time budget is an additional bound, not a guarantee that an individual page query can be cancelled at the exact deadline. The collector rejects the complete run on timeout; it does not return a partial snapshot.
+The collector enforces a 3.5-minute default monotonic elapsed-time budget and a four-minute hard maximum. This is below Firestore's documented 270-second transaction deadline. It checks the budget between page reads; it does not guarantee that an individual in-flight page query can be cancelled at the exact deadline. The collector rejects the complete run on timeout; it does not return a partial snapshot.
 
 ## 15. Fixture-only CLI workflow
 
