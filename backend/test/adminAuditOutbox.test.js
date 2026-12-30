@@ -36,7 +36,12 @@ test("shared audit builder produces a canonical versioned event with a 90-day ex
 });
 
 test("shared builder supports warning severity for a committed release transition", () => {
-  const event = create({ action: "withdrawal_owner_approval_released", severity: "warning" });
+  const event = create({
+    action: "withdrawal_owner_approval_released",
+    resourceType: "withdrawalRequests",
+    resourceId: "request-123",
+    severity: "warning",
+  });
   assert.equal(event.severity, "warning");
   assert.equal(isValidAdminAuditOutboxEvent(event, { documentId: EVENT_ID }), true);
 });
