@@ -192,6 +192,10 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    match /adminReadAccessEvents/{eventId} {
+      allow read, write: if false;
+    }
+
     match /walletFundingRequests/{requestId} {
       allow read, write: if false;
     }

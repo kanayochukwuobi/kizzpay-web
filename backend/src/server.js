@@ -27,6 +27,8 @@ import { createAdminAuditRecorder } from "./adminAuditRecorder.js";
 import { createSecurityEventRecorder } from "./securityEventRecorder.js";
 import { createSecurityEventRouter } from "./securityEventRoutes.js";
 import { createAdminAuditOutboxRouter } from "./adminAuditOutboxRoutes.js";
+import { createAdminReadAccessRecorder } from "./adminReadAccessAudit.js";
+import { createAdminReadAccessAuditRouter } from "./adminReadAccessAuditRoutes.js";
 import { createSessionAuditRouter } from "./sessionAuditRoutes.js";
 import { createFirestoreWalletReadStore } from "./wallet/firestoreWalletReadStore.js";
 import { createWalletRouter } from "./wallet/walletRoutes.js";
@@ -305,6 +307,18 @@ app.use("/api", createSessionAuditRouter({
   },
 }));
 
+const adminReadAccessRecorder = createAdminReadAccessRecorder({
+  writeEvent: async (event) => {
+    const db = getFirestore(getFirebaseAdminApp());
+    const eventRef = db.collection("adminReadAccessEvents").doc(event.eventId);
+    try { await eventRef.create(event); }
+    catch (error) {
+      if (error?.code === 6 || error?.code === "6" || error?.code === "already-exists") return;
+      throw error;
+    }
+  },
+});
+
 app.use("/api", createPaymentReconciliationRouter({
   getDb: () => getFirestore(getFirebaseAdminApp()),
   readCollectionPage: readCatalogueCollectionPageUncached,
@@ -416,6 +430,13 @@ app.use("/api", createRefundHistoryAccessAuditRouter({
 
 // Read-only super-admin view of append-only Paystack OTP resend attempts.
 // These records remain backend-only and are available even when payments are disabled.
+app.use("/api", createAdminReadAccessAuditRouter({
+  readCollectionPage: readCatalogueCollectionPageUncached,
+  requireFirebaseAuth,
+  requireSuperAdmin,
+  cursorSecret: process.env.SECURITY_LOG_CURSOR_SECRET,
+}));
+
 app.use("/api", createPaystackTransferAttemptRouter({
   readCollectionPage: readCatalogueCollectionPageUncached,
   readDocument: async (collectionName, documentId) => {

@@ -140,6 +140,7 @@ export default function AdminSecurityPage() {
           </div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <Link href="/admin/payment-reconciliation" className="kp-portal-secondary">Payment reconciliation</Link>
+            <Link href="/admin/read-access-audit" className="kp-portal-secondary">Read-access audit</Link>
             <button type="button" className="kp-portal-secondary" onClick={() => loadFirstPage().catch((error) => {
                 setPageLoadFailed(true);
                 setNotice(error instanceof Error ? error.message : "Refresh failed.");

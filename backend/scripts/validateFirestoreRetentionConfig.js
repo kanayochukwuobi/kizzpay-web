@@ -88,4 +88,14 @@ if (refundAccessIndexes.length !== 1) {
   throw new Error("Exactly one occurredAt/document-ID index is required for the refund-history access audit.");
 }
 
-process.stdout.write("Firestore retention, reversal review, refund history and refund access audit configuration is valid.\\n");
+const adminReadExpiry = overrides.filter((item) => item?.collectionGroup === "adminReadAccessEvents" && item?.fieldPath === "expiresAt");
+if (adminReadExpiry.length !== 1 || adminReadExpiry[0].ttl !== true || !Array.isArray(adminReadExpiry[0].indexes) || adminReadExpiry[0].indexes.length !== 0) {
+  throw new Error("Exactly one adminReadAccessEvents.expiresAt TTL field override is required with single-field indexes disabled.");
+}
+const adminReadIndexes = config.indexes.filter((item) => item?.collectionGroup === "adminReadAccessEvents"
+  && item?.queryScope === "COLLECTION"
+  && JSON.stringify(item.fields) === JSON.stringify([
+    { fieldPath: "occurredAt", order: "DESCENDING" }, { fieldPath: "__name__", order: "DESCENDING" },
+  ]));
+if (adminReadIndexes.length !== 1) throw new Error("Exactly one occurredAt/document-ID index is required for the administrator read access audit.");
+process.stdout.write("Firestore retention and administrator read access audit configuration is valid.\\n");
