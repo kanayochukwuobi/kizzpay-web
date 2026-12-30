@@ -1,3 +1,5 @@
+import { performance } from "node:perf_hooks";
+
 const COLLECTIONS = Object.freeze([
   "users",
   "walletLedger",
@@ -72,6 +74,7 @@ export async function collectWalletBalancePreflightSnapshot({
   maxTotalPages = DEFAULT_MAX_TOTAL_PAGES,
   maxDurationMs = DEFAULT_MAX_DURATION_MS,
   now = () => new Date().toISOString(),
+  monotonicNow = () => performance.now(),
 } = {}) {
   if (typeof readPage !== "function") {
     throw fail("PREFLIGHT_CONFIGURATION_INVALID", null, "A read-only page adapter is required.");
@@ -85,22 +88,22 @@ export async function collectWalletBalancePreflightSnapshot({
   validatePositiveInteger(maxPagesPerCollection, "maxPagesPerCollection", MAX_PAGES_PER_COLLECTION);
   validatePositiveInteger(maxTotalPages, "maxTotalPages", MAX_TOTAL_PAGES);
   validatePositiveInteger(maxDurationMs, "maxDurationMs", MAX_DURATION_MS);
-  if (typeof now !== "function") {
-    throw fail("PREFLIGHT_CONFIGURATION_INVALID", null, "A clock function is required.");
+  if (typeof now !== "function" || typeof monotonicNow !== "function") {
+    throw fail("PREFLIGHT_CONFIGURATION_INVALID", null, "Valid wall-clock and monotonic clock functions are required.");
   }
 
   const startedAt = now();
   const startedAtMs = typeof startedAt === "string" ? Date.parse(startedAt) : NaN;
-  if (!Number.isFinite(startedAtMs)) {
-    throw fail("PREFLIGHT_CONFIGURATION_INVALID", null, "The collector clock did not return a valid timestamp.");
+  const startedAtMonotonic = monotonicNow();
+  if (!Number.isFinite(startedAtMs) || !Number.isFinite(startedAtMonotonic)) {
+    throw fail("PREFLIGHT_CONFIGURATION_INVALID", null, "The collector clocks did not return valid timestamps.");
   }
   const assertWithinDuration = () => {
-    const current = now();
-    const currentMs = typeof current === "string" ? Date.parse(current) : NaN;
-    if (!Number.isFinite(currentMs)) {
-      throw fail("PREFLIGHT_CONFIGURATION_INVALID", null, "The collector clock did not return a valid timestamp.");
+    const elapsedMs = monotonicNow() - startedAtMonotonic;
+    if (!Number.isFinite(elapsedMs) || elapsedMs < 0) {
+      throw fail("PREFLIGHT_CONFIGURATION_INVALID", null, "The monotonic collector clock returned an invalid duration.");
     }
-    if (currentMs - startedAtMs > maxDurationMs) {
+    if (elapsedMs > maxDurationMs) {
       throw fail("PREFLIGHT_TIME_LIMIT_EXCEEDED", null, "The snapshot exceeded its configured collection time limit.");
     }
   };
@@ -198,9 +201,7 @@ export async function collectWalletBalancePreflightSnapshot({
   if (!Number.isFinite(completedAtMs)) {
     throw fail("PREFLIGHT_CONFIGURATION_INVALID", null, "The collector clock did not return a valid timestamp.");
   }
-  if (completedAtMs - startedAtMs > maxDurationMs) {
-    throw fail("PREFLIGHT_TIME_LIMIT_EXCEEDED", null, "The snapshot exceeded its configured collection time limit.");
-  }
+  assertWithinDuration();
 
   return Object.freeze({
     complete: true,
