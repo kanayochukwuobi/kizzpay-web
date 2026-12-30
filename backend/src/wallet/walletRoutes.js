@@ -108,7 +108,8 @@ export function createWalletRouter({ requireFirebaseAuth, walletReadStore }) {
 
       return res.set("Cache-Control", "no-store").json({ wallets });
     } catch (error) {
-      if (error.code === "WALLET_BALANCE_MIGRATION_REQUIRED") {
+      if (["WALLET_BALANCE_MIGRATION_REQUIRED", "WALLET_BALANCE_SUMMARY_INVALID",
+        "WALLET_BALANCE_SUMMARY_MISSING"].includes(error.code)) {
         return res.status(503).set("Cache-Control", "no-store").json({
           error: "Your wallet history needs review before balances can be displayed. Please contact support.",
         });
