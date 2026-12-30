@@ -154,7 +154,12 @@ async function readWithdrawalLedgerIntegrity(db, requestId, request) {
   });
   const expectedFingerprint = hash(JSON.stringify(expectedLedger));
   const ledgerIdMatches = request.ledgerId === expectedLedgerId;
-  const ledgerSnapshot = await db.collection("walletLedger").doc(expectedLedgerId).get();
+  let ledgerSnapshot;
+  try {
+    ledgerSnapshot = await db.collection("walletLedger").doc(expectedLedgerId).get();
+  } catch {
+    return "verification_unavailable";
+  }
 
   if (!ledgerSnapshot.exists) {
     return request.status === "successful" || request.ledgerId
