@@ -31,14 +31,16 @@ async function withApi({ documents = [], fundingRequestDocuments = [], webhookEv
   let readArgs;
   const readCalls = [];
   let webhookPageIndex = 0;
+  const webhookEventRecords = new Map(webhookEventDocuments.map((document) => [document.id, document.data]));
   const app = express();
   app.use("/api", createPaymentReconciliationRouter({
     getDb: () => ({
       collection(name) {
-        assert.ok(["walletLedger", "walletFundingRequests", "walletPayments", "withdrawalRequests"].includes(name));
+        assert.ok(["walletLedger", "walletFundingRequests", "walletPayments", "withdrawalRequests", "paystackWebhookEvents"].includes(name));
         const records = name === "walletLedger" ? ledgerById
           : name === "walletFundingRequests" ? fundingRequests
-            : name === "withdrawalRequests" ? withdrawalRequests : paymentById;
+            : name === "withdrawalRequests" ? withdrawalRequests
+              : name === "paystackWebhookEvents" ? webhookEventRecords : paymentById;
         const collection = {
           doc(id) {
             return { async get() {
@@ -53,29 +55,36 @@ async function withApi({ documents = [], fundingRequestDocuments = [], webhookEv
             } };
           },
           where(field, operator, value) {
-            assert.equal(field, "reference");
             assert.equal(operator, "==");
-            return {
+            const queryFor = (filters) => ({
+              where(nextField, nextOperator, nextValue) {
+                assert.equal(nextOperator, "==");
+                return queryFor([...filters, { field: nextField, value: nextValue }]);
+              },
               limit(maximum) {
                 return {
                   async get() {
                     const matchingEntries = [...records.entries()]
-                      .filter(([, item]) => item.reference === value)
+                      .filter(([, item]) => filters.every(filter => item[filter.field] === filter.value))
                       .slice(0, maximum);
-                    const matchingCount = name === "walletPayments" && duplicateReferenceCounts.has(value)
-                      ? duplicateReferenceCounts.get(value)
+                    const firstFilter = filters.length === 1 ? filters[0] : null;
+                    const matchingCount = name === "walletPayments"
+                      && firstFilter?.field === "reference"
+                      && duplicateReferenceCounts.has(firstFilter.value)
+                      ? duplicateReferenceCounts.get(firstFilter.value)
                       : matchingEntries.length;
                     const count = Math.min(maximum, matchingCount);
                     return {
                       docs: Array.from({ length: count }, (_, index) => ({
                         id: matchingEntries[index]?.[0] || "match-" + index,
-                        data: () => matchingEntries[index]?.[1] || { reference: value },
+                        data: () => matchingEntries[index]?.[1] || Object.fromEntries(filters.map(filter => [filter.field, filter.value])),
                       })),
                     };
                   },
                 };
               },
-            };
+            });
+            return queryFor([{ field, value }]);
           },
         };
         return collection;
