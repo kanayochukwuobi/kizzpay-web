@@ -4,7 +4,8 @@ import { buildWalletBalanceDocumentId, buildWalletBalanceMigrationDocumentId } f
 /**
  * Reads owner-scoped wallet summaries and ledger history.
  * A missing owner is initialized only after a transactional check confirms
- * there is no historical ledger activity or existing summary to overwrite.
+ * there is no historical payment, funding-reservation, withdrawal or ledger
+ * activity, and no existing summary to overwrite.
  * The UID must come from verified backend authentication, never request input.
  */
 const WALLET_DEFINITIONS = [
@@ -27,6 +28,22 @@ async function initializeEmptyWalletForNewOwner(db, ownerUid, migrationRef) {
   await db.runTransaction(async (transaction) => {
     const migration = await transaction.get(migrationRef);
     if (migration.exists) return;
+
+    const historicalCollections = [
+      "walletPayments",
+      "walletFundingRequests",
+      "withdrawalRequests",
+    ];
+    const historicalReads = await Promise.all(historicalCollections.map((collectionName) =>
+      transaction.get(
+        db.collection(collectionName).where("ownerUid", "==", ownerUid).limit(1),
+      )
+    ));
+    if (historicalReads.some((snapshot) =>
+      snapshot && (snapshot.empty === false || snapshot.docs?.length > 0)
+    )) {
+      throw migrationRequiredError();
+    }
 
     const existingLedger = await transaction.get(
       db.collection("walletLedger").where("ownerUid", "==", ownerUid).limit(1),
