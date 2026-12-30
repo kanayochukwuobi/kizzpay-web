@@ -223,3 +223,20 @@ test("worker retries a transfer webhook while Paystack still reports a pending t
   assert.equal(result.rescheduled, 1);
   assert.equal(calls.rescheduled[0].errorCode, "WITHDRAWAL_PENDING");
 });
+
+test("worker retries a previously credited payment when refund verification is unavailable", async () => {
+  const { worker, calls } = makeWorker({
+    verifyResult: {
+      status: "refund_verification_unavailable",
+      credited: false,
+      previouslyCredited: true,
+      refundVerificationRequired: true,
+      verificationReason: "refund_lookup_unavailable",
+    },
+  });
+  const result = await worker.runOnce();
+  assert.equal(result.rescheduled, 1);
+  assert.equal(calls.completed.length, 0);
+  assert.equal(calls.rescheduled[0].options.errorCode, "PAYMENT_REFUND_VERIFICATION_UNAVAILABLE");
+});
+
