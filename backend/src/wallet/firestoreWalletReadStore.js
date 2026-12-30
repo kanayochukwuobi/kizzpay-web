@@ -34,11 +34,16 @@ async function initializeEmptyWalletForNewOwner(db, ownerUid, migrationRef) {
       "walletFundingRequests",
       "withdrawalRequests",
     ];
-    const historicalReads = await Promise.all(historicalCollections.map((collectionName) =>
-      transaction.get(
-        db.collection(collectionName).where("ownerUid", "==", ownerUid).limit(1),
-      )
-    ));
+    let historicalReads;
+    try {
+      historicalReads = await Promise.all(historicalCollections.map((collectionName) =>
+        transaction.get(
+          db.collection(collectionName).where("ownerUid", "==", ownerUid).limit(1),
+        )
+      ));
+    } catch {
+      throw migrationRequiredError();
+    }
     if (historicalReads.some((snapshot) =>
       !snapshot || snapshot.empty !== true
       || !Array.isArray(snapshot.docs) || snapshot.docs.length > 0
@@ -46,9 +51,14 @@ async function initializeEmptyWalletForNewOwner(db, ownerUid, migrationRef) {
       throw migrationRequiredError();
     }
 
-    const existingLedger = await transaction.get(
-      db.collection("walletLedger").where("ownerUid", "==", ownerUid).limit(1),
-    );
+    let existingLedger;
+    try {
+      existingLedger = await transaction.get(
+        db.collection("walletLedger").where("ownerUid", "==", ownerUid).limit(1),
+      );
+    } catch {
+      throw migrationRequiredError();
+    }
     if (!existingLedger || existingLedger.empty !== true
       || !Array.isArray(existingLedger.docs) || existingLedger.docs.length > 0) {
       throw migrationRequiredError();
