@@ -108,7 +108,35 @@ However, the global admin mutation recorder observes the response after the rout
 
 A stronger guarantee requires a durable audit outbox or an audit record written as part of the same Firestore transaction/batch as the relevant administrative mutation. That must be implemented at the individual mutation boundary; it should not be simulated by an unawaited global response hook.
 
-## 6. Review conclusion
+## 6. Financial record relationships and read-only reconciliation
+
+The reviewed wallet and payment code uses deterministic identities for financial links:
+
+- Wallet ledger records are keyed by a hash of the owner UID and idempotency key.
+- Funding ledger records use the idempotency identity `payment:<payment-reference>`.
+- Withdrawal ledger records use `withdrawal:<withdrawal-request-id>`.
+- Wallet summaries are keyed by owner, wallet type and currency; owner, wallet type, currency and reserved amount are checked when summaries are read.
+
+The inspected funding verification service builds a balanced NGN journal and calls the atomic ledger writer with the payment reference, authenticated owner and provider-verification context. The writer validates the payment owner, reference, amount and wallet/clearing entries before using one Firestore transaction for the payment link, ledger entry and materialized wallet balance.
+
+The withdrawal settlement writer similarly stores its withdrawal ledger, updates the spend-wallet summary and links the request within one Firestore transaction. The admin withdrawal register now performs a separate read-only integrity check for each displayed request. It derives the expected ledger ID from the owner and request ID, reconstructs the expected journal from the recorded amount, fee and transfer amount, and checks the stored owner, idempotency identity, fingerprint and journal entries.
+
+The admin register exposes these read-only outcomes:
+
+- `verified`: successful withdrawal and ledger journal agree.
+- `missing_ledger`, `request_link_mismatch` or `ledger_mismatch`: the successful request does not have the expected link or journal.
+- `ledger_without_successful_status`: an expected ledger document exists while the request is not successful.
+- `invalid_request_record`: the request fields needed to validate the journal are malformed or incomplete.
+- `verification_unavailable`: the ledger read failed; the register remains visible and marks the check as unavailable.
+- `not_applicable`: there is no ledger posting expected for the request's current state.
+
+These checks report inconsistencies; they do not write to payment, withdrawal, ledger or wallet records.
+
+The separate payment-store `markCredited` method remains a legacy status-mutating interface. The inspected `walletFundingService.verify` path calls the atomic ledger writer instead, while store tests call `markCredited` directly. Do not treat that method as a substitute for ledger settlement. Complete a repository-wide call-site check before considering its removal.
+
+The new withdrawal-history composite indexes are present in `firestore.indexes.json`; they still require deployment and confirmation in the target Firebase project. New regression tests have been added for owner isolation, page ordering and withdrawal-ledger integrity, but have not yet been executed.
+
+## 7. Review conclusion
 
 No direct admin-route authorization bypass or broad client Firestore-rule allowance was identified in the reviewed files.
 
