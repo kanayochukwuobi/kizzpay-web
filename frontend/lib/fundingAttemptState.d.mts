@@ -12,3 +12,4 @@ export function getFundingVerificationFailure(
 export function getFundingCheckoutDeadline(checkoutLoadedAt: number): number | null;
 export function hasFundingCheckoutExpired(deadline: number | null, now?: number): boolean;
 export function getFundingSuccessMessage(refundStatus: string | null): string;
+export function getFundingRefundPendingMessage(previouslyCredited: boolean | null | undefined): string;
