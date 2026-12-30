@@ -1,0 +1,328 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import test from "node:test";
+import { createLedgerTransaction } from "../src/wallet/ledgerModel.js";
+import {
+  buildWalletBalanceDocumentId,
+  buildWalletBalanceMigrationDocumentId,
+} from "../src/wallet/walletBalanceIds.js";
+import { buildLedgerDocumentId } from "../src/wallet/firestoreLedgerStore.js";
+import { analyzeWalletBalancePreflight } from "../src/wallet/walletBalancePreflight.js";
+
+const OWNER = "preflight-customer-a";
+const CREATED_AT = "2026-12-29T10:00:00.000Z";
+const PAYMENT_REFERENCE = "kizzpay_" + "a".repeat(32);
+const FUNDING_REQUEST_ID = "funding-request-a";
+const hash = (value) => createHash("sha256").update(value).digest("hex");
+
+function collection(documents = [], complete = true) {
+  return { complete, documents };
+}
+
+function baseFixture() {
+  const paymentTransaction = createLedgerTransaction({
+    ownerUid: OWNER,
+    transactionType: "wallet_funding",
+    idempotencyKey: "payment:" + PAYMENT_REFERENCE,
+    currency: "NGN",
+    createdAt: CREATED_AT,
+    entries: [
+      {
+        accountKind: "wallet",
+        accountId: "spend_NGN",
+        ownerUid: OWNER,
+        walletType: "spend",
+        currency: "NGN",
+        direction: "credit",
+        amountMinor: 10000,
+      },
+      {
+        accountKind: "system",
+        systemAccount: "payment_clearing",
+        currency: "NGN",
+        direction: "debit",
+        amountMinor: 10000,
+      },
+    ],
+  });
+  const paymentLedgerId = buildLedgerDocumentId(OWNER, paymentTransaction.idempotencyKey);
+  const collections = {
+    users: collection([{ id: OWNER, data: { uid: OWNER } }]),
+    walletLedger: collection([{
+      id: paymentLedgerId,
+      data: {
+        ownerUid: OWNER,
+        idempotencyKey: paymentTransaction.idempotencyKey,
+        fingerprint: hash(JSON.stringify(paymentTransaction)),
+        transaction: paymentTransaction,
+        postedAt: CREATED_AT,
+      },
+    }]),
+    walletAccounts: collection([
+      ["spend", "NGN", 10000],
+      ["savings", "NGN", 0],
+      ["savings", "USD", 0],
+      ["savings", "GBP", 0],
+    ].map(([walletType, currency, balanceMinor]) => ({
+      id: buildWalletBalanceDocumentId(OWNER, walletType, currency),
+      data: {
+        ownerUid: OWNER,
+        walletType,
+        currency,
+        balanceMinor,
+        reservedMinor: 0,
+      },
+    }))),
+    walletPayments: collection([{
+      id: hash(PAYMENT_REFERENCE),
+      data: {
+        ownerUid: OWNER,
+        reference: PAYMENT_REFERENCE,
+        amountMinor: 10000,
+        currency: "NGN",
+        status: "credited",
+        ledgerId: paymentLedgerId,
+        idempotencyRequestId: FUNDING_REQUEST_ID,
+        createdAt: CREATED_AT,
+      },
+    }]),
+    walletFundingRequests: collection([{
+      id: FUNDING_REQUEST_ID,
+      data: {
+        ownerUid: OWNER,
+        reference: PAYMENT_REFERENCE,
+        amountMinor: 10000,
+        currency: "NGN",
+        status: "ready",
+        createdAt: CREATED_AT,
+      },
+    }]),
+    withdrawalRequests: collection([]),
+    walletBalanceMigrations: collection([{
+      id: buildWalletBalanceMigrationDocumentId(OWNER),
+      data: { ownerUid: OWNER, status: "complete", version: 1, ledgerRecords: 1 },
+    }]),
+  };
+  return { collections };
+}
+
+function analyze(fixture) {
+  return analyzeWalletBalancePreflight(fixture);
+}
+
+function withdrawalRecord(id, status = "reserved", overrides = {}) {
+  return {
+    id,
+    data: {
+      ownerUid: OWNER,
+      reference: "kizzpay_wd_" + id.slice(0, 32),
+      amountMinor: 3000,
+      feeMinor: 100,
+      transferAmountMinor: 2900,
+      currency: "NGN",
+      status,
+      createdAt: CREATED_AT,
+      ledgerId: null,
+      ...overrides,
+    },
+  };
+}
+
+test("accepts a complete, internally consistent fixture for manual review only", () => {
+  const report = analyze(baseFixture());
+  assert.equal(report.outcome, "READY_FOR_MANUAL_REVIEW");
+  assert.equal(report.totals.READY_FOR_MANUAL_REVIEW, 1);
+  assert.equal(report.readOnly, true);
+  assert.equal(report.migrationAuthorized, false);
+  assert.equal(report.owners[0].ownerKey, hash(OWNER).slice(0, 12));
+  assert.equal(JSON.stringify(report).includes(OWNER), false);
+});
+
+test("discovers owners found only in each historical financial collection", () => {
+  const fixture = baseFixture();
+  const onlySources = [
+    ["walletPayments", "owner-payment-only"],
+    ["walletFundingRequests", "owner-funding-only"],
+    ["withdrawalRequests", "owner-withdrawal-only"],
+    ["walletAccounts", "owner-summary-only"],
+    ["walletBalanceMigrations", "owner-marker-only"],
+  ];
+  for (const [collectionName, ownerUid] of onlySources) {
+    fixture.collections[collectionName].documents.push({
+      id: "source-" + ownerUid,
+      data: { ownerUid },
+    });
+  }
+  const report = analyze(fixture);
+  const ownerKeys = new Set(report.owners.map((item) => item.ownerKey));
+  for (const [, ownerUid] of onlySources) assert.ok(ownerKeys.has(hash(ownerUid).slice(0, 12)));
+  assert.equal(report.totals.owners, 6);
+});
+
+test("marks a snapshot incomplete when any collection has not been fully scanned", () => {
+  const fixture = baseFixture();
+  fixture.collections.walletFundingRequests = collection([], false);
+  const report = analyze(fixture);
+  assert.equal(report.outcome, "VERIFICATION_UNAVAILABLE");
+  assert.ok(report.owners[0].findings.some((item) =>
+    item.code === "COLLECTION_SCAN_INCOMPLETE" && item.collection === "walletFundingRequests"));
+});
+
+test("blocks a ledger fingerprint mismatch and a non-deterministic ledger ID", () => {
+  const fingerprintFixture = baseFixture();
+  fingerprintFixture.collections.walletLedger.documents[0].data.fingerprint = "f".repeat(64);
+  assert.equal(analyze(fingerprintFixture).outcome, "BLOCKED");
+
+  const idFixture = baseFixture();
+  idFixture.collections.walletLedger.documents[0].id = "incorrect-ledger-id";
+  assert.equal(analyze(idFixture).outcome, "BLOCKED");
+});
+
+test("blocks a ledger-derived balance that differs from the wallet summary", () => {
+  const fixture = baseFixture();
+  fixture.collections.walletAccounts.documents[0].data.balanceMinor = 9999;
+  const report = analyze(fixture);
+  assert.equal(report.outcome, "BLOCKED");
+  assert.ok(report.owners[0].findings.some((item) => item.code === "LEDGER_AND_SUMMARY_BALANCE_MISMATCH"));
+});
+
+test("blocks a credited payment when its matching ledger journal is missing", () => {
+  const fixture = baseFixture();
+  fixture.collections.walletLedger.documents = [];
+  const report = analyze(fixture);
+  assert.equal(report.outcome, "BLOCKED");
+  assert.ok(report.owners[0].findings.some((item) =>
+    item.code === "CREDITED_PAYMENT_LEDGER_MISSING_OR_MISMATCHED"));
+});
+
+test("classifies a legacy payment without a funding-request pointer for manual review", () => {
+  const fixture = baseFixture();
+  delete fixture.collections.walletPayments.documents[0].data.idempotencyRequestId;
+  fixture.collections.walletFundingRequests.documents = [];
+  const report = analyze(fixture);
+  assert.equal(report.outcome, "MANUAL_REVIEW_REQUIRED");
+  assert.ok(report.owners[0].findings.some((item) =>
+    item.code === "LEGACY_PAYMENT_WITHOUT_FUNDING_REQUEST_LINK"));
+});
+
+test("refund status is not applied to posted balance and requires manual accounting review", () => {
+  const fixture = baseFixture();
+  fixture.collections.walletPayments.documents[0].data.refundStatus = "processed";
+  const report = analyze(fixture);
+  assert.equal(report.outcome, "MANUAL_REVIEW_REQUIRED");
+  assert.ok(report.owners[0].findings.some((item) =>
+    item.code === "REFUND_ACCOUNTING_REQUIRES_MANUAL_REVIEW"));
+  assert.equal(report.owners[0].findings.some((item) =>
+    item.code === "LEDGER_AND_SUMMARY_BALANCE_MISMATCH"), false);
+});
+
+test("reconciles multiple active withdrawal reservations against reservedMinor", () => {
+  const fixture = baseFixture();
+  fixture.collections.withdrawalRequests.documents = [
+    withdrawalRecord("a".repeat(64), "reserved"),
+    withdrawalRecord("b".repeat(64), "pending", {
+      amountMinor: 2000,
+      feeMinor: 100,
+      transferAmountMinor: 1900,
+    }),
+  ];
+  fixture.collections.walletAccounts.documents[0].data.reservedMinor = 5000;
+  const report = analyze(fixture);
+  assert.equal(report.outcome, "READY_FOR_MANUAL_REVIEW");
+});
+
+test("blocks an active withdrawal reservation total that differs from reservedMinor", () => {
+  const fixture = baseFixture();
+  fixture.collections.withdrawalRequests.documents = [withdrawalRecord("c".repeat(64), "reserved")];
+  const report = analyze(fixture);
+  assert.equal(report.outcome, "BLOCKED");
+  assert.ok(report.owners[0].findings.some((item) =>
+    item.code === "ACTIVE_WITHDRAWAL_RESERVATION_MISMATCH"));
+});
+
+test("verifies a successful withdrawal against its exact deterministic ledger journal", () => {
+  const fixture = baseFixture();
+  const requestId = "d".repeat(64);
+  const idempotencyKey = "withdrawal:" + requestId;
+  const transaction = createLedgerTransaction({
+    ownerUid: OWNER,
+    transactionType: "wallet_withdrawal",
+    idempotencyKey,
+    currency: "NGN",
+    createdAt: CREATED_AT,
+    entries: [
+      {
+        accountKind: "wallet",
+        accountId: "spend_NGN",
+        ownerUid: OWNER,
+        walletType: "spend",
+        currency: "NGN",
+        direction: "debit",
+        amountMinor: 3000,
+      },
+      {
+        accountKind: "system",
+        systemAccount: "withdrawal_clearing",
+        currency: "NGN",
+        direction: "credit",
+        amountMinor: 2900,
+      },
+      {
+        accountKind: "system",
+        systemAccount: "withdrawal_fee_revenue",
+        currency: "NGN",
+        direction: "credit",
+        amountMinor: 100,
+      },
+    ],
+  });
+  const ledgerId = buildLedgerDocumentId(OWNER, idempotencyKey);
+  fixture.collections.walletLedger.documents.push({
+    id: ledgerId,
+    data: {
+      ownerUid: OWNER,
+      idempotencyKey,
+      fingerprint: hash(JSON.stringify(transaction)),
+      transaction,
+      postedAt: CREATED_AT,
+    },
+  });
+  fixture.collections.withdrawalRequests.documents = [
+    withdrawalRecord(requestId, "successful", { ledgerId }),
+  ];
+  fixture.collections.walletAccounts.documents[0].data.balanceMinor = 7000;
+  const report = analyze(fixture);
+  assert.equal(report.outcome, "READY_FOR_MANUAL_REVIEW");
+});
+
+test("blocks a running migration marker without changing it", () => {
+  const fixture = baseFixture();
+  fixture.collections.walletBalanceMigrations.documents[0].data.status = "running";
+  const report = analyze(fixture);
+  assert.equal(report.outcome, "BLOCKED");
+  assert.equal(report.migrationAuthorized, false);
+  assert.equal(fixture.collections.walletBalanceMigrations.documents[0].data.status, "running");
+});
+
+test("blocks ledger journals whose transaction owner differs from the document owner", () => {
+  const fixture = baseFixture();
+  fixture.collections.walletLedger.documents[0].data.transaction = {
+    ...fixture.collections.walletLedger.documents[0].data.transaction,
+    ownerUid: "different-owner",
+  };
+  const report = analyze(fixture);
+  assert.equal(report.outcome, "BLOCKED");
+  assert.ok(report.owners[0].findings.some((item) => item.code === "LEDGER_RECORD_INVALID"));
+});
+
+test("reports orphan documents without exposing their raw document IDs", () => {
+  const fixture = baseFixture();
+  fixture.collections.withdrawalRequests.documents.push({
+    id: "orphan-secret-document-id",
+    data: { amountMinor: 1000 },
+  });
+  const report = analyze(fixture);
+  assert.equal(report.outcome, "BLOCKED");
+  assert.ok(report.orphanDocuments.some((item) => item.collection === "withdrawalRequests"));
+  assert.equal(JSON.stringify(report).includes("orphan-secret-document-id"), false);
+});
