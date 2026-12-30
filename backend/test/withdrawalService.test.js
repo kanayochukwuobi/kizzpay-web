@@ -149,6 +149,19 @@ function makeHarness({
       calls.push({ method: "getRequestByReference", reference: value });
       return value === reference ? request : null;
     },
+    async recordPostSettlementReversalSignal(input) {
+      calls.push({ method: "recordPostSettlementReversalSignal", input });
+      if (input.reference !== reference || request.status !== "successful") {
+        return { found: input.reference === reference, matched: false, requestStatus: request.status };
+      }
+      return {
+        found: true,
+        matched: true,
+        duplicate: false,
+        caseId: requestId,
+        status: "review_required",
+      };
+    },
     async getRequest(ownerUid, id) {
       calls.push({ method: "getRequest", ownerUid, id });
       return ownerUid === "customer-a" && id === requestId ? request : null;
@@ -598,6 +611,34 @@ test("reconciles a signed transfer event using the trusted withdrawal record and
   assert.equal(calls.some((call) => call.method === "getRequestByReference" && call.reference === reference), true);
   assert.equal(calls.some((call) => call.method === "verifyTransfer"), true);
   assert.equal(calls.some((call) => call.method === "settleSuccess"), true);
+});
+
+
+test("post-settlement reversed webhook opens a review case without provider verification or wallet settlement", async () => {
+  const { service, calls, request } = makeHarness();
+  request.status = "successful";
+  request.ledgerId = "synthetic-ledger-link";
+  const eventId = "e".repeat(64);
+
+  const result = await service.reconcileTransferWebhook({
+    reference,
+    eventType: "transfer.reversed",
+    eventId,
+  });
+
+  assert.deepEqual(result, {
+    found: true,
+    status: "reversal_review_required",
+    caseId: requestId,
+    duplicateSignal: false,
+  });
+  assert.deepEqual(calls.find(call => call.method === "recordPostSettlementReversalSignal").input, {
+    reference,
+    eventId,
+  });
+  assert.equal(calls.some(call => call.method === "verifyTransfer"), false);
+  assert.equal(calls.some(call => call.method === "releaseReservation"), false);
+  assert.equal(calls.some(call => call.method === "settleSuccess"), false);
 });
 
 test("ignores a transfer webhook reference not belonging to a KizzPay withdrawal", async () => {
