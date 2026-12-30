@@ -1,4 +1,5 @@
 import test from "node:test";
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import express from "express";
 import { createServer } from "node:http";
@@ -26,15 +27,16 @@ function makeLedger(ownerUid, amountMinor) {
   };
 }
 
-async function withApi({ documents = [], ledgerById = new Map(), cursorSecret = SECRET, requireSuperAdmin = (_req, _res, next) => next() } = {}, run) {
+async function withApi({ documents = [], ledgerById = new Map(), fundingRequests = new Map(), cursorSecret = SECRET, requireSuperAdmin = (_req, _res, next) => next() } = {}, run) {
   let readArgs;
   const app = express();
   app.use("/api", createPaymentReconciliationRouter({
     getDb: () => ({
       collection(name) {
-        assert.equal(name, "walletLedger");
+        assert.ok(["walletLedger", "walletFundingRequests"].includes(name));
+        const records = name === "walletLedger" ? ledgerById : fundingRequests;
         return { doc(id) { return { async get() {
-          const value = ledgerById.get(id);
+          const value = records.get(id);
           return { exists: Boolean(value), data: () => value };
         } }; } };
       },
@@ -62,7 +64,7 @@ test("owner reconciliation classifies matching ledger and pending records withou
   const ledgerId = buildLedgerDocumentId(ownerUid, `payment:${REFERENCE}`);
   await withApi({
     documents: [
-      { id: "payment-doc", data: { reference: REFERENCE, ownerUid, amountMinor: 25000, currency: "NGN", status: "credited", ledgerId, createdAt: "2026-12-23T00:00:00.000Z" } },
+      { id: createHash("sha256").update(REFERENCE).digest("hex"), data: { reference: REFERENCE, ownerUid, amountMinor: 25000, currency: "NGN", status: "credited", ledgerId, createdAt: "2026-12-23T00:00:00.000Z" } },
       { id: "pending-doc", data: { reference: "kizzpay_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", ownerUid, amountMinor: 5000, currency: "NGN", status: "pending", createdAt: "2026-12-22T00:00:00.000Z" } },
     ],
     ledgerById: new Map([[ledgerId, makeLedger(ownerUid, 25000)]]),
@@ -168,6 +170,86 @@ test("flags an orphaned saved payment ledger link when its deterministic ledger 
     assert.equal(body.records[0].ledgerStatus, "not_found");
     assert.equal(body.records[0].paymentLedgerLinkStatus, "orphaned");
     assert.equal(body.records[0].classification, "payment_ledger_orphaned");
+  });
+});
+
+test("verifies the payment-to-funding-request parent link", async () => {
+  const ownerUid = "customer-owner-123456";
+  const requestId = "a".repeat(64);
+  const paymentDocumentId = createHash("sha256").update(REFERENCE).digest("hex");
+  const ledgerId = buildLedgerDocumentId(ownerUid, `payment:${REFERENCE}`);
+  await withApi({
+    documents: [{
+      id: paymentDocumentId,
+      data: {
+        reference: REFERENCE, ownerUid, amountMinor: 25000, currency: "NGN",
+        status: "credited", ledgerId, idempotencyRequestId: requestId,
+        initializationStatus: "ready",
+      },
+    }],
+    ledgerById: new Map([[ledgerId, makeLedger(ownerUid, 25000)]]),
+    fundingRequests: new Map([[requestId, {
+      ownerUid, reference: REFERENCE, amountMinor: 25000, currency: "NGN", status: "ready",
+    }]]),
+  }, async (base) => {
+    const body = await (await fetch(base + "/api/admin/payment-reconciliation/page")).json();
+    assert.equal(body.records[0].fundingRequestLinkStatus, "matching");
+    assert.equal(body.records[0].paymentDocumentIdentityStatus, "matching");
+  });
+});
+
+test("flags a payment whose funding-request parent is missing", async () => {
+  const ownerUid = "customer-owner-123456";
+  await withApi({
+    documents: [{
+      id: createHash("sha256").update(REFERENCE).digest("hex"),
+      data: {
+        reference: REFERENCE, ownerUid, amountMinor: 25000, currency: "NGN",
+        status: "pending", idempotencyRequestId: "b".repeat(64),
+        initializationStatus: "initializing",
+      },
+    }],
+  }, async (base) => {
+    const body = await (await fetch(base + "/api/admin/payment-reconciliation/page")).json();
+    assert.equal(body.records[0].fundingRequestLinkStatus, "orphaned");
+  });
+});
+
+test("flags funding-request records with mismatched owner, reference, amount or currency", async () => {
+  const ownerUid = "customer-owner-123456";
+  const requestId = "c".repeat(64);
+  await withApi({
+    documents: [{
+      id: createHash("sha256").update(REFERENCE).digest("hex"),
+      data: {
+        reference: REFERENCE, ownerUid, amountMinor: 25000, currency: "NGN",
+        status: "pending", idempotencyRequestId: requestId, initializationStatus: "ready",
+      },
+    }],
+    fundingRequests: new Map([[requestId, {
+      ownerUid: "another-owner",
+      reference: "kizzpay_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      amountMinor: 50000,
+      currency: "USD",
+      status: "ready",
+    }]]),
+  }, async (base) => {
+    const body = await (await fetch(base + "/api/admin/payment-reconciliation/page")).json();
+    assert.equal(body.records[0].fundingRequestLinkStatus, "mismatch");
+  });
+});
+
+test("distinguishes a legacy payment without an idempotency reservation pointer", async () => {
+  const ownerUid = "customer-owner-123456";
+  await withApi({
+    documents: [{
+      id: "legacy-payment-document",
+      data: { reference: REFERENCE, ownerUid, amountMinor: 25000, currency: "NGN", status: "pending" },
+    }],
+  }, async (base) => {
+    const body = await (await fetch(base + "/api/admin/payment-reconciliation/page")).json();
+    assert.equal(body.records[0].fundingRequestLinkStatus, "not_recorded");
+    assert.equal(body.records[0].paymentDocumentIdentityStatus, "mismatch");
   });
 });
 
