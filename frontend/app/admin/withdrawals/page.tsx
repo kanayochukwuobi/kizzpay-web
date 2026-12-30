@@ -58,7 +58,8 @@ type AdminWithdrawal = {
     | "request_link_mismatch"
     | "ledger_mismatch"
     | "ledger_without_successful_status"
-    | "invalid_request_record";
+    | "invalid_request_record"
+    | "verification_unavailable";
 };
 
 type WithdrawalPage = {
@@ -128,6 +129,7 @@ function ledgerIntegrityLabel(status: AdminWithdrawal["ledgerIntegrity"]) {
     case "ledger_mismatch": return "Ledger contents mismatch";
     case "ledger_without_successful_status": return "Ledger exists without successful status";
     case "invalid_request_record": return "Invalid withdrawal record";
+    case "verification_unavailable": return "Ledger verification unavailable";
     default: return "Unavailable";
   }
 }
