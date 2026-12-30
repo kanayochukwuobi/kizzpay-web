@@ -388,6 +388,8 @@ function appendLedger(fixture, transaction) {
 test("requires source reconciliation for balanced legacy and unknown ledger transaction types", () => {
   for (const transactionType of ["service_purchase", "wallet_adjustment", "future_wallet_operation"]) {
     const fixture = baseFixture();
+    const walletDirection = transactionType === "service_purchase" ? "debit" : "credit";
+    const systemDirection = walletDirection === "debit" ? "credit" : "debit";
     const transaction = createLedgerTransaction({
       ownerUid: OWNER,
       transactionType,
@@ -397,16 +399,16 @@ test("requires source reconciliation for balanced legacy and unknown ledger tran
       entries: [
         {
           accountKind: "wallet", accountId: "spend_NGN", ownerUid: OWNER,
-          walletType: "spend", currency: "NGN", direction: "credit", amountMinor: 250,
+          walletType: "spend", currency: "NGN", direction: walletDirection, amountMinor: 250,
         },
         {
           accountKind: "system", systemAccount: "historical_clearing",
-          currency: "NGN", direction: "debit", amountMinor: 250,
+          currency: "NGN", direction: systemDirection, amountMinor: 250,
         },
       ],
     });
     appendLedger(fixture, transaction);
-    fixture.collections.walletAccounts.documents[0].data.balanceMinor += 250;
+    fixture.collections.walletAccounts.documents[0].data.balanceMinor += walletDirection === "credit" ? 250 : -250;
 
     const report = analyze(fixture);
     assert.equal(report.outcome, "MANUAL_REVIEW_REQUIRED", transactionType);
