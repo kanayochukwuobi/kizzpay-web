@@ -109,3 +109,18 @@ test("allows a later event to retry after all persistence attempts fail", async 
   assert.equal(attempts, 2);
   assert.equal(events.length, 1);
 });
+
+
+test("preserves same-source security events for different API endpoints", async () => {
+  const events = [];
+  const record = createSecurityEventRecorder({
+    writeEvent: async (event) => events.push(event),
+    clock: () => 1_800_000_000_000,
+  });
+  const headers = {};
+  record({ ip: "203.0.113.12", path: "/api/wallets", method: "GET", headers }, { statusCode: 401 });
+  record({ ip: "203.0.113.12", path: "/api/payments", method: "GET", headers }, { statusCode: 401 });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(events.length, 2);
+  assert.deepEqual(events.map((event) => event.path).sort(), ["/api/payments", "/api/wallets"]);
+});
