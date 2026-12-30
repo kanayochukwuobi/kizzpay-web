@@ -76,6 +76,23 @@ export function createAirtimeNetworkAdminRouter({ getDb, requireFirebaseAuth, re
         if (operation !== "create") {
           const snapshot = await transaction.get(networkRef);
           if (!snapshot.exists) throw invalid("The airtime network was not found.", 404);
+
+          if (operation === "delete") {
+            // Data-plan create/update transactions also read this network
+            // document before writing. Keeping this bounded reference query
+            // in the same transaction prevents deleting a network that still
+            // has plans, while a concurrent new plan conflicts on networkRef.
+            const referencingPlans = db.collection("dataPlans")
+              .where("networkId", "==", networkRef.id)
+              .limit(1);
+            const plansSnapshot = await transaction.get(referencingPlans);
+            if (!plansSnapshot.empty) {
+              throw invalid(
+                "This airtime network cannot be deleted while data plans reference it. Reassign or delete those plans first.",
+                409,
+              );
+            }
+          }
         }
 
         let response;
