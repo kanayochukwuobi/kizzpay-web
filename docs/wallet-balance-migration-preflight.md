@@ -128,7 +128,7 @@ For each of the four expected `walletAccounts` documents, validate:
 
 A missing summary, unexpected summary, identity mismatch, malformed number, or balance mismatch blocks the owner. A missing `reservedMinor` is a manual-review finding, not an inferred zero. The preflight does not compare active withdrawals to an absent field because that would manufacture a stored reservation value.
 
-Withdrawal reservations are supported only on the Spend Wallet NGN summary. A non-zero `reservedMinor` on a savings wallet is blocked. The current runtime reader still falls back to zero when this field is absent, and the legacy backfill writes summaries without this field. Therefore those historical summaries must remain in manual review until the reservation amount is independently established; the preflight does not bless the runtime fallback as proof that no funds were reserved.
+Withdrawal reservations are supported only on the Spend Wallet NGN summary. A non-zero `reservedMinor` on a savings wallet is blocked. The legacy backfill writes summaries without this field, so those historical summaries must remain in manual review until the reservation amount is independently established. The customer wallet reader and withdrawal reservation validator now fail closed when `reservedMinor` is absent; the wallet API returns a support-review response rather than displaying an available balance. The preflight does not treat the old zero-default behavior as proof that no funds were reserved.
 
 ## 7. Payment and funding-request relationship checks
 
@@ -394,6 +394,8 @@ The added tests increase the documented fixture-only coverage to 83 cases across
 - CLI integration: 4 cases in `backend/test/walletBalancePreflightCli.test.js`.
 
 These are authored test cases, not verified passing tests. They have not been executed in this work session.
+
+Three additional focused runtime regression cases cover a missing `reservedMinor` in the customer wallet reader, rejection of withdrawal reservation without the persisted field, and the wallet API's support-review response for invalid summaries. This brings the current hardening pass to 86 authored scenarios across eight files (83 preflight/collector/time/CLI cases plus three runtime regressions). They have not been executed.
 
 
 Funding-reservation document IDs are generated as SHA-256 digests of the owner UID and the original idempotency key. The original idempotency key is not stored in the reservation document, so the preflight can validate only the digest's 64-character lowercase hexadecimal shape and the bidirectional payment/reference links; it cannot independently recompute the digest from the reservation record.
