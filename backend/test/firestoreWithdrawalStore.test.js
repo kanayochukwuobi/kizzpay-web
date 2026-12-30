@@ -455,6 +455,31 @@ test("admin withdrawal register independently verifies deterministic ledger link
   assert.equal(byId.get("d".repeat(64)), "ledger_without_successful_status");
 });
 
+test("admin withdrawal register marks ledger read failures without hiding withdrawal records", async () => {
+  const { store, db, beneficiary } = await setup();
+  const reserved = await store.reserve(reservation({ beneficiaryId: beneficiary.id }));
+  const originalCollection = db.collection.bind(db);
+  db.collection = (name) => {
+    if (name === "walletLedger") {
+      return {
+        doc() {
+          return {
+            async get() {
+              throw new Error("temporary ledger read failure");
+            },
+          };
+        },
+      };
+    }
+    return originalCollection(name);
+  };
+
+  const page = await store.listAllRequestsForAdmin({ limit: 10 });
+  assert.equal(page.withdrawals.length, 1);
+  assert.equal(page.withdrawals[0].id, reserved.request.id);
+  assert.equal(page.withdrawals[0].ledgerIntegrity, "verification_unavailable");
+});
+
 test("exposes provider verification mismatch details to admin only", async () => {
   const { store, beneficiary } = await setup();
   const reserved = await store.reserve(reservation({ beneficiaryId: beneficiary.id }));
