@@ -36,7 +36,7 @@ function makeTransaction(overrides = {}) {
 
 function makeFakeFirestore({
   migrated = true, balanceMinor = 50000, reservedMinor = 0,
-  paymentRecord = null, omitSpendReservedMinor = false,
+  paymentRecord = null, omitSpendReservedMinor = false, userRecord = null,
 } = {}) {
   const documents = new Map();
   if (migrated) {
@@ -67,6 +67,7 @@ function makeFakeFirestore({
     const paymentId = createHash("sha256").update(paymentRecord.reference).digest("hex");
     documents.set(`walletPayments/${paymentId}`, { ...paymentRecord });
   }
+  if (userRecord) documents.set("users/customer-1", structuredClone(userRecord));
   const db = {
     collection(name) {
       return {
@@ -117,6 +118,24 @@ test("builds deterministic, owner-scoped ledger document IDs", () => {
   assert.match(first, /^[a-f0-9]{64}$/);
 });
 
+
+
+test("blocks new ledger posts when the owner document contains legacy wallet data", async () => {
+  const { db, documents } = makeFakeFirestore({
+    userRecord: { uid: "customer-1", legacyWallet: { balanceMinor: 0 } },
+  });
+  const store = createFirestoreLedgerStore({ db, serverTimestamp: () => "SERVER_TIMESTAMP" });
+
+  await assert.rejects(
+    () => store.post(makeTransaction()),
+    (error) => error.code === "WALLET_BALANCE_MIGRATION_REQUIRED",
+  );
+  assert.equal([...documents.keys()].some((path) => path.startsWith("walletLedger/")), false);
+  assert.equal(
+    documents.get(`walletAccounts/${buildWalletBalanceDocumentId("customer-1", "spend", "NGN")}`).balanceMinor,
+    50000,
+  );
+});
 
 test("does not post a ledger entry when reservedMinor is absent", async () => {
   const { db, documents } = makeFakeFirestore({ omitSpendReservedMinor: true });
