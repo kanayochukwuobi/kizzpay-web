@@ -145,7 +145,7 @@ test("rejects read times finer than Firestore microsecond precision", async () =
   await assert.rejects(
     () => collectFirestoreWalletBalancePreflightSnapshot({
       db,
-      readTime: "2026-12-29T10:00:00.000000001Z",
+      readTime: "2026-12-29T09:59:59.000000001Z",
       validationNowMs: Date.parse(READ_TIME),
     clock: () => READ_TIME,
     }),
