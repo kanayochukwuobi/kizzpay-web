@@ -17,6 +17,11 @@ function parseRfc3339(value, fieldName) {
   if (!match) {
     throw fail("PREFLIGHT_READ_TIME_INVALID", fieldName + " must be an RFC 3339 timestamp.");
   }
+  const calendarMilliseconds = Date.parse(match[1] + "Z");
+  if (!Number.isFinite(calendarMilliseconds)
+    || new Date(calendarMilliseconds).toISOString().slice(0, 19) !== match[1]) {
+    throw fail("PREFLIGHT_READ_TIME_INVALID", fieldName + " contains an invalid calendar date or time.");
+  }
   const baseMilliseconds = Date.parse(match[1] + match[3]);
   if (!Number.isFinite(baseMilliseconds)) {
     throw fail("PREFLIGHT_READ_TIME_INVALID", fieldName + " is not a valid timestamp.");
