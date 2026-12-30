@@ -210,7 +210,7 @@ It must not clear, delete, reset, or complete a marker, and must not retry the o
 
 ## 11. Fixture-based test coverage
 
-The fixture suite in `backend/test/walletBalancePreflight.test.js` currently exercises 26 test cases covering:
+The fixture suite in `backend/test/walletBalancePreflight.test.js` currently exercises 27 test cases covering:
 
 1. A consistent snapshot is reported as `READY_FOR_MANUAL_REVIEW`, with a masked owner key and `migrationAuthorized: false`.
 2. Owner discovery includes users and owners found only in ledger, payment, funding-request, withdrawal-request, wallet-summary, and migration-marker collections.
@@ -238,8 +238,9 @@ The fixture suite in `backend/test/walletBalancePreflight.test.js` currently exe
 24. A `wallet_funding` ledger journal without the reserved payment-reference idempotency key is blocked.
 25. A `wallet_withdrawal` ledger journal without the deterministic withdrawal-request key is blocked.
 26. A credited payment journal whose normalized creation timestamp differs from the payment record is blocked.
+27. A non-credited payment whose saved ledger pointer has no corresponding journal is blocked.
 
-The suite is automatically included by `backend/scripts/runUnitTests.js`, which discovers `*.test.js` files. It has not been executed in this work session. Pagination and Firestore read failures belong to the future collector and are not exercised by this pure analyzer suite.
+The suite is automatically included by `backend/scripts/runUnitTests.js`, which discovers `*.test.js` files. It has not been executed in this work session. Pagination and Firestore read failures are covered separately by the collector and adapter fixture suites.
 
 These tests use static fixture data only. They do not initialize a provider, create checkout sessions, post ledger entries, mutate wallet balances, or call any payment/withdrawal settlement path.
 
@@ -272,7 +273,7 @@ The analyzer checks:
 - owner discovery across users, ledger, summaries, payments, funding requests, withdrawal requests, and migration markers;
 - ledger normalization, canonical stored shape, deterministic identity, fingerprint, posted timestamp, safe balance totals, and cross-owner consistency;
 - all four summary identities, gross balance equality, reservation field validity, and savings reservation restrictions;
-- payment/ledger and payment/funding-request links, including initialization timestamps and reverse reservation-parent checks;
+- payment/ledger and payment/funding-request links, including missing-ledger-pointer detection, journal creation-time agreement, and reverse reservation-parent checks;
 - refund-accounting ambiguity without changing the ledger-derived posted balance;
 - active withdrawal reservation totals and exact successful-withdrawal journals; and
 - migration-marker identity and state without clearing or changing it.
@@ -317,15 +318,15 @@ For a dataset that exceeds the collector memory caps, do not raise the in-memory
 
 ### Collector fixture tests
 
-The new collector test file at backend/test/walletBalancePreflightCollector.test.js contains 11 fixture cases: complete multi-page reads across all seven collections, one fixed read time, read-time mismatch, read failure, continuation-cursor mismatch, duplicate IDs across pages, empty continuation pages, oversized pages, document-count exhaustion, serialized-size exhaustion, and total-page-budget exhaustion. The separate configuration test covers missing adapter and invalid read time. The backend test runner discovers it automatically. These cases have not been executed in this session. They validate the injected adapter contract only; they do not contact Firestore or validate a production REST adapter.
+The new collector test file at backend/test/walletBalancePreflightCollector.test.js contains 12 fixture cases: complete multi-page reads across all seven collections, one fixed read time, read-time mismatch, read failure, continuation-cursor mismatch, duplicate IDs across pages, empty continuation pages, oversized pages, document-count exhaustion, serialized-size exhaustion, and total-page-budget exhaustion. The separate configuration test covers missing adapter and invalid read time. The backend test runner discovers it automatically. These cases have not been executed in this session. They validate the injected adapter contract only; they do not contact Firestore or validate a production REST adapter.
 
 
 ### Firestore Admin source adapter tests
 
-The adapter fixture suite at backend/test/firestoreWalletBalancePreflightSource.test.js contains five cases: one read-only transaction covers all seven collections and multiple pages; a collection read failure aborts the result; a mismatched QuerySnapshot.readTime is rejected; a database without transaction support is rejected; and a timestamp finer than microsecond precision is rejected. These tests use a mocked database and do not contact Firestore or load credentials. They have not been executed.
+The adapter fixture suite at backend/test/firestoreWalletBalancePreflightSource.test.js contains seven cases: one read-only transaction covers all seven collections and multiple pages; a collection read failure aborts the result; a mismatched QuerySnapshot.readTime is rejected; a database without transaction support is rejected; and a timestamp finer than microsecond precision is rejected. These tests use a mocked database and do not contact Firestore or load credentials. They have not been executed.
 
 
-The full preflight fixture set now consists of 23 pure-analyzer cases, 11 generic collector cases and five mocked Firestore Admin adapter cases (39 total cases). None have been executed in this work session.
+The core fixture set now consists of 27 pure-analyzer cases, 12 generic collector cases and seven mocked Firestore Admin adapter cases (46 total core cases). Timestamp-policy and fixture-only CLI coverage is listed in the later operations sections. None have been executed in this work session.
 
 
 ## 14. Operator-selected snapshot time
@@ -363,9 +364,9 @@ This command is a local integration fixture only. It does not prove that the Fir
 
 ## 16. Updated fixture coverage
 
-The added tests increase the documented fixture-only coverage to 62 cases across five files:
+The added tests increase the documented fixture-only coverage to 63 cases across five files:
 
-- Analyzer: 26 fixture cases in `backend/test/walletBalancePreflight.test.js`.
+- Analyzer: 27 fixture cases in `backend/test/walletBalancePreflight.test.js`.
 - Collector: 12 cases in `backend/test/walletBalancePreflightCollector.test.js`, including the time-budget abort.
 - Firestore adapter: 7 mocked cases in `backend/test/firestoreWalletBalancePreflightSource.test.js`, including recent-read age and PITR confirmation.
 - Timestamp policy: 13 cases in `backend/test/walletPreflightReadTime.test.js`.
