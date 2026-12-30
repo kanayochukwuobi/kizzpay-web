@@ -1,10 +1,19 @@
 import express from "express";
 import { createDataPlanCursorCodec } from "./dataPlanCursor.js";
 import { safePublicUrl } from "./safePublicUrl.js";
+import { createAdminReadAccessMiddleware } from "./adminReadAccessAudit.js";
+import { sanitizeServiceProductMetadata } from "./serviceProductMetadata.js";
+import { inspectServiceAvailability } from "./catalogueAvailability.js";
 
 const PAGE_SIZE = 24;
 const ADMIN_PAGE_SIZE = 50;
 const SERVICE_TYPES = new Set(["gift_cards", "foreign_numbers", "cable_tv", "electricity"]);
+const SERVICE_NAMES = {
+  gift_cards: "Gift Cards",
+  foreign_numbers: "Foreign Numbers",
+  cable_tv: "Cable TV",
+  electricity: "Electricity",
+};
 const CURSOR_CATEGORY = "service_products";
 
 function mapPublicProduct(document) {
@@ -31,15 +40,17 @@ function validProduct(product) {
 
 export function createServiceProductPaginationRouter({
   readCollectionPage,
+  readServiceCataloguePage = readCollectionPage,
   getDb,
   requireFirebaseAuth,
   requireSuperAdmin,
+  recordReadAccess,
   cursorSecret,
   pageSize = PAGE_SIZE,
   adminPageSize = ADMIN_PAGE_SIZE,
 }) {
   if (typeof readCollectionPage !== "function" || typeof getDb !== "function"
-    || !requireFirebaseAuth || !requireSuperAdmin) {
+    || !requireFirebaseAuth || !requireSuperAdmin || typeof recordReadAccess !== "function") {
     throw new TypeError("Paginated service-product readers and super-administrator middleware are required.");
   }
   if (![pageSize, adminPageSize].every((value) => Number.isInteger(value) && value >= 1 && value <= 100)) {
@@ -63,6 +74,11 @@ export function createServiceProductPaginationRouter({
     }
 
     try {
+      if (!admin) {
+        const serviceStatus = await inspectServiceAvailability(readServiceCataloguePage, SERVICE_NAMES[service]);
+        if (serviceStatus.inconsistent) return res.status(503).json({ error: "Service availability is temporarily unavailable." });
+        if (!serviceStatus.active) return res.status(404).json({ error: "This service is currently unavailable." });
+      }
       const page = await readCollectionPage("serviceProducts", {
         filters: [["service", "==", service], ...(admin ? [] : [["active", "==", true]])],
         // Admins must be able to find and repair legacy/malformed records.
@@ -85,11 +101,11 @@ export function createServiceProductPaginationRouter({
         const snapshots = refs.length ? await getDb().getAll(...refs) : [];
         const privateById = new Map(snapshots.map((snapshot) => [
           snapshot.id,
-          snapshot.exists ? String(snapshot.data()?.metadata || "") : "",
+          snapshot.exists ? sanitizeServiceProductMetadata(snapshot.data()?.metadata) : "",
         ]));
         const legacyById = new Map(page.documents.map(({ id, data = {} }) => [
           id,
-          typeof data.metadata === "string" ? data.metadata : "",
+          sanitizeServiceProductMetadata(data.metadata),
         ]));
         for (const item of products) {
           item.metadata = privateById.get(item.id) || legacyById.get(item.id) || "";
@@ -112,6 +128,7 @@ export function createServiceProductPaginationRouter({
 
   router.get("/service-products/page", (req, res) => readPage(req, res, { admin: false }));
   router.get("/admin/service-products", requireFirebaseAuth, requireSuperAdmin,
+    createAdminReadAccessMiddleware({ recordReadAccess, action: "admin_service_products_page" }),
     (req, res) => readPage(req, res, { admin: true }));
   return router;
 }

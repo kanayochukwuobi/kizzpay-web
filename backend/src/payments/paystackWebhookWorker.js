@@ -97,10 +97,18 @@ export function createPaystackWebhookWorker({
             code: "WITHDRAWAL_RECONCILIATION_UNAVAILABLE",
           });
         }
-        const result = await withdrawalService.reconcileTransferWebhook({ reference: event.reference });
+        const result = await withdrawalService.reconcileTransferWebhook({
+          reference: event.reference,
+          eventType: event.eventType,
+          eventId: event.id,
+        });
         if (!result?.found) {
           await eventStore.complete(event.id, leaseToken, "ignored_missing_withdrawal");
           return "ignored";
+        }
+        if (result.status === "reversal_review_required") {
+          await eventStore.complete(event.id, leaseToken, "withdrawal_reversal_review_required");
+          return "completed";
         }
         if (["successful", "failed", "reversed"].includes(result.status)) {
           await eventStore.complete(event.id, leaseToken, "withdrawal_" + result.status);
@@ -120,10 +128,24 @@ export function createPaystackWebhookWorker({
         return "ignored";
       }
 
+      const isRefundEvent = typeof event.eventType === "string" && event.eventType.startsWith("refund.");
       const result = await fundingService.verify({
         ownerUid: payment.ownerUid,
         reference: event.reference,
+        ...(isRefundEvent ? { requireRefundObservation: true } : {}),
       });
+      if (isRefundEvent && result?.refundObservationStatus === "none") {
+        const retry = await eventStore.reschedule(event.id, leaseToken, {
+          delayMs: retryDelay(event.attemptCount, baseDelayMs, maxDelayMs),
+          maxAttempts,
+          errorCode: "REFUND_STATUS_NOT_CONFIRMED",
+        });
+        return retry.status === "failed" ? "failed" : "rescheduled";
+      }
+      if (result?.refundStatus === "failed") {
+        await eventStore.complete(event.id, leaseToken, "refund_status_recorded");
+        return "completed";
+      }
       if (result?.status === "credited" && result.credited === true) {
         await eventStore.complete(event.id, leaseToken, "credited");
         return "completed";

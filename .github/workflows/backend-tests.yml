@@ -5,8 +5,6 @@ on:
     branches:
       - kizzpay-rebuild
   pull_request:
-    branches:
-      - main
 
 permissions:
   contents: read
@@ -66,11 +64,13 @@ jobs:
       - name: Check catalogue migration script syntax
         run: node --check backend/scripts/normalizeCatalogueFields.js
 
-      - name: Check catalogue route and server syntax
+      - name: Check catalogue route, server syntax, Firestore indexes and retention config
         run: |
           node --check backend/src/server.js
           node --check backend/src/dataPlanPaginationRoutes.js
-          node -e "JSON.parse(require('fs').readFileSync('firestore.indexes.json', 'utf8'))"
+          node --check backend/src/withdrawalReversalCaseRoutes.js
+          node -e "const fs = require('node:fs'); for (const file of ['firebase.json', 'firestore.indexes.json']) JSON.parse(fs.readFileSync(file, 'utf8'));"
+          node backend/scripts/validateFirestoreRetentionConfig.js
 
       - name: Run backend tests
         run: npm test --prefix backend
@@ -169,7 +169,7 @@ jobs:
         run: npm ci --prefix frontend
 
       - name: Run frontend regression tests
-        run: node --test frontend/test/fundingAttemptState.test.mjs frontend/test/dashboardNavigation.test.mjs frontend/test/fundingReconciliationAvailability.test.mjs
+        run: node --test frontend/test/fundingAttemptState.test.mjs frontend/test/dashboardNavigation.test.mjs frontend/test/fundingReconciliationAvailability.test.mjs frontend/test/servicePurchasesDisabled.test.mjs frontend/test/adminDashboardExperience.test.mjs frontend/test/paystackHostedCheckout.test.mjs
 
       - name: Build frontend
         run: npm run build --prefix frontend

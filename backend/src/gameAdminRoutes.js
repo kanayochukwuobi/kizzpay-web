@@ -1,15 +1,24 @@
 import express from "express";
+import { randomUUID } from "node:crypto";
+import { createAdminAuditOutboxEvent } from "./adminAuditOutbox.js";
+import { safePublicUrl } from "./safePublicUrl.js";
 
-function badRequest(message) {
+function httpError(status, message) {
   const error = new Error(message);
-  error.status = 400;
+  error.status = status;
   return error;
 }
 
 function cleanText(value, max, required = false) {
   const text = String(value ?? "").trim();
-  if ((required && !text) || text.length > max) throw badRequest("The submitted catalogue details are invalid.");
+  if ((required && !text) || text.length > max) throw httpError(400, "The submitted catalogue details are invalid.");
   return text;
+}
+
+function validDocumentId(value) {
+  return typeof value === "string" && value.length > 0
+    && value !== "." && value !== ".." && !value.includes("/")
+    && !/^__.*__$/.test(value) && Buffer.byteLength(value, "utf8") <= 1500;
 }
 
 function validateGame(input) {
@@ -20,23 +29,54 @@ function validateGame(input) {
   const playerIdHint = cleanText(input?.playerIdHint, 240);
   const instructions = cleanText(input?.instructions, 2000);
   const sortOrder = Number(input?.sortOrder ?? 0);
-  if ((imageUrl && !/^https:\/\//i.test(imageUrl)) || !Number.isInteger(sortOrder) || sortOrder < 0 || sortOrder > 100000
-    || typeof input?.active !== "boolean") throw badRequest("The submitted game details are invalid.");
-  return { name, description, imageUrl, playerIdLabel, playerIdHint, instructions, active: input.active, sortOrder };
+  const safeImageUrl = safePublicUrl(imageUrl);
+  if ((imageUrl && !safeImageUrl) || !Number.isInteger(sortOrder) || sortOrder < 0 || sortOrder > 100000
+    || typeof input?.active !== "boolean") throw httpError(400, "The submitted game details are invalid.");
+  return { name, description, imageUrl: safeImageUrl, playerIdLabel, playerIdHint, instructions, active: input.active, sortOrder };
 }
 
 function validatePack(input) {
   const gameId = cleanText(input?.gameId, 128, true);
+  if (!validDocumentId(gameId)) {
+    throw httpError(400, "The selected game identifier is invalid.");
+  }
   const name = cleanText(input?.name, 100, true);
   const description = cleanText(input?.description, 500);
   const price = Number(input?.price);
   const currency = cleanText(input?.currency || "NGN", 3, true).toUpperCase();
   const sortOrder = Number(input?.sortOrder ?? 0);
   if (!["NGN", "USD"].includes(currency) || !Number.isFinite(price) || price <= 0 || price > 100000000
-    || !Number.isInteger(sortOrder) || sortOrder < 0 || sortOrder > 100000 || typeof input?.active !== "boolean") {
-    throw badRequest("The submitted game-pack details are invalid.");
+    || !Number.isInteger(sortOrder) || sortOrder < 0 || sortOrder > 100000
+    || typeof input?.active !== "boolean") {
+    throw httpError(400, "The submitted game-pack details are invalid.");
   }
   return { gameId, name, description, price, currency, active: input.active, sortOrder };
+}
+
+function auditFields(data, type) {
+  const allowed = type === "games"
+    ? new Set(["name", "description", "imageUrl", "playerIdLabel", "playerIdHint", "instructions", "active", "sortOrder"])
+    : new Set(["gameId", "name", "description", "price", "currency", "active", "sortOrder"]);
+  return Object.keys(data).filter(field => allowed.has(field)).sort();
+}
+
+function createAuditEvent({ eventId, action, actorUid, resourceType, resourceId, changedFields, method, timestamp }) {
+  return createAdminAuditOutboxEvent({
+    eventId,
+    action,
+    actorUid,
+    resourceType,
+    resourceId,
+    changedFields,
+    method,
+    occurredAt: timestamp,
+  });
+}
+
+function actorFromRequest(req) {
+  const uid = typeof req.firebaseUser?.uid === "string" ? req.firebaseUser.uid : "";
+  if (!uid) throw httpError(401, "A verified administrator identity is required.");
+  return uid;
 }
 
 export function createGameAdminRouter({ getDb, requireFirebaseAuth, requireAdmin }) {
@@ -49,17 +89,38 @@ export function createGameAdminRouter({ getDb, requireFirebaseAuth, requireAdmin
   async function create(collectionName, validator, req, res) {
     try {
       const data = validator(req.body);
-      if (collectionName === "gamePacks") {
-        const game = await getDb().collection("games").doc(data.gameId).get();
-        if (!game.exists) return res.status(404).json({ error: "The selected game was not found." });
-      }
+      const actorUid = actorFromRequest(req);
+      const db = getDb();
+      const ref = db.collection(collectionName).doc();
+      const auditEventId = randomUUID();
+      const auditRef = db.collection("adminAuditOutbox").doc(auditEventId);
       const timestamp = new Date().toISOString();
-      const ref = await getDb().collection(collectionName).add({ ...data, createdAt: timestamp, updatedAt: timestamp });
-      req.adminAuditResourceId = ref.id;
-      return res.set("Cache-Control", "no-store").status(201).json({ id: ref.id, [collectionName === "games" ? "game" : "pack"]: data });
+
+      await db.runTransaction(async (transaction) => {
+        if (collectionName === "gamePacks") {
+          const gameRef = db.collection("games").doc(data.gameId);
+          const gameSnapshot = await transaction.get(gameRef);
+          if (!gameSnapshot.exists) throw httpError(404, "The selected game was not found.");
+        }
+        transaction.create(ref, { ...data, createdAt: timestamp, updatedAt: timestamp });
+        transaction.create(auditRef, createAuditEvent({
+          eventId: auditEventId,
+          action: collectionName === "games" ? "game_created" : "game_pack_created",
+          actorUid,
+          resourceType: collectionName,
+          resourceId: ref.id,
+          changedFields: auditFields(data, collectionName),
+          method: "POST",
+          timestamp,
+        }));
+      });
+
+      req.adminAuditDurable = true;
+      return res.set("Cache-Control", "no-store").status(201)
+        .json({ id: ref.id, [collectionName === "games" ? "game" : "pack"]: data });
     } catch (error) {
       const status = Number.isInteger(error?.status) ? error.status : 500;
-      if (status === 500) console.error("Admin game catalogue create failed:", error?.message);
+      if (status === 500) console.error("Admin game catalogue create failed:", error?.code || "write_failed");
       return res.status(status).json({ error: status === 500 ? "Unable to save the catalogue record." : error.message });
     }
   }
@@ -67,30 +128,88 @@ export function createGameAdminRouter({ getDb, requireFirebaseAuth, requireAdmin
   async function update(collectionName, validator, req, res) {
     try {
       const data = validator(req.body);
-      if (collectionName === "gamePacks") {
-        const game = await getDb().collection("games").doc(data.gameId).get();
-        if (!game.exists) return res.status(404).json({ error: "The selected game was not found." });
-      }
-      const ref = getDb().collection(collectionName).doc(req.params.id);
-      if (!(await ref.get()).exists) return res.status(404).json({ error: "The catalogue record was not found." });
-      await ref.set({ ...data, updatedAt: new Date().toISOString() }, { merge: true });
-      return res.set("Cache-Control", "no-store").json({ id: ref.id, [collectionName === "games" ? "game" : "pack"]: data });
+      const actorUid = actorFromRequest(req);
+      const id = String(req.params.id || "").trim();
+      if (!validDocumentId(id)) throw httpError(400, "The catalogue record identifier is invalid.");
+      const db = getDb();
+      const ref = db.collection(collectionName).doc(id);
+      const auditEventId = randomUUID();
+      const auditRef = db.collection("adminAuditOutbox").doc(auditEventId);
+      const timestamp = new Date().toISOString();
+
+      await db.runTransaction(async (transaction) => {
+        if (collectionName === "gamePacks") {
+          const gameRef = db.collection("games").doc(data.gameId);
+          const gameSnapshot = await transaction.get(gameRef);
+          if (!gameSnapshot.exists) throw httpError(404, "The selected game was not found.");
+        }
+        const snapshot = await transaction.get(ref);
+        if (!snapshot.exists) throw httpError(404, "The catalogue record was not found.");
+
+        transaction.set(ref, { ...data, updatedAt: timestamp }, { merge: true });
+        transaction.create(auditRef, createAuditEvent({
+          eventId: auditEventId,
+          action: collectionName === "games" ? "game_updated" : "game_pack_updated",
+          actorUid,
+          resourceType: collectionName,
+          resourceId: id,
+          changedFields: auditFields(data, collectionName),
+          method: "PUT",
+          timestamp,
+        }));
+      });
+
+      req.adminAuditDurable = true;
+      return res.set("Cache-Control", "no-store")
+        .json({ id, [collectionName === "games" ? "game" : "pack"]: data });
     } catch (error) {
       const status = Number.isInteger(error?.status) ? error.status : 500;
-      if (status === 500) console.error("Admin game catalogue update failed:", error?.message);
+      if (status === 500) console.error("Admin game catalogue update failed:", error?.code || "write_failed");
       return res.status(status).json({ error: status === 500 ? "Unable to update the catalogue record." : error.message });
     }
   }
 
   async function remove(collectionName, req, res) {
     try {
-      const ref = getDb().collection(collectionName).doc(req.params.id);
-      if (!(await ref.get()).exists) return res.status(404).json({ error: "The catalogue record was not found." });
-      await ref.delete();
-      return res.set("Cache-Control", "no-store").json({ id: ref.id, deleted: true });
+      const actorUid = actorFromRequest(req);
+      const id = String(req.params.id || "").trim();
+      if (!validDocumentId(id)) throw httpError(400, "The catalogue record identifier is invalid.");
+      const db = getDb();
+      const ref = db.collection(collectionName).doc(id);
+      const auditEventId = randomUUID();
+      const auditRef = db.collection("adminAuditOutbox").doc(auditEventId);
+      const timestamp = new Date().toISOString();
+
+      await db.runTransaction(async (transaction) => {
+        const snapshot = await transaction.get(ref);
+        if (!snapshot.exists) throw httpError(404, "The catalogue record was not found.");
+        if (collectionName === "games") {
+          const references = await transaction.get(
+            db.collection("gamePacks").where("gameId", "==", id).limit(1),
+          );
+          if (references.docs?.length) {
+            throw httpError(409, "This game cannot be deleted while game packs reference it.");
+          }
+        }
+        transaction.delete(ref);
+        transaction.create(auditRef, createAuditEvent({
+          eventId: auditEventId,
+          action: collectionName === "games" ? "game_deleted" : "game_pack_deleted",
+          actorUid,
+          resourceType: collectionName,
+          resourceId: id,
+          changedFields: [],
+          method: "DELETE",
+          timestamp,
+        }));
+      });
+
+      req.adminAuditDurable = true;
+      return res.set("Cache-Control", "no-store").json({ id, deleted: true });
     } catch (error) {
-      console.error("Admin game catalogue delete failed:", error?.message);
-      return res.status(500).json({ error: "Unable to delete the catalogue record." });
+      const status = Number.isInteger(error?.status) ? error.status : 500;
+      if (status === 500) console.error("Admin game catalogue delete failed:", error?.code || "write_failed");
+      return res.status(status).json({ error: status === 500 ? "Unable to delete the catalogue record." : error.message });
     }
   }
 

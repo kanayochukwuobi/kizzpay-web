@@ -1,6 +1,7 @@
 import express from "express";
 import { createDataPlanCursorCodec } from "./dataPlanCursor.js";
 import { safePublicUrl } from "./safePublicUrl.js";
+import { createAdminReadAccessMiddleware } from "./adminReadAccessAudit.js";
 
 const CUSTOMER_PAGE_SIZE = 24;
 const ADMIN_PAGE_SIZE = 50;
@@ -28,10 +29,10 @@ function mapPromotion({ id, data = {} }) {
 }
 
 export function createPromotionPaginationRouter({
-  readCollectionPage, requireFirebaseAuth, requireAdmin, cursorSecret,
+  readCollectionPage, requireFirebaseAuth, requireAdmin, recordReadAccess, cursorSecret,
   customerPageSize = CUSTOMER_PAGE_SIZE, adminPageSize = ADMIN_PAGE_SIZE,
 }) {
-  if (typeof readCollectionPage !== "function" || !requireFirebaseAuth || !requireAdmin) {
+  if (typeof readCollectionPage !== "function" || !requireFirebaseAuth || !requireAdmin || typeof recordReadAccess !== "function") {
     throw new TypeError("Paginated promotion readers and administrator middleware are required.");
   }
   if (![customerPageSize, adminPageSize].every((n) => Number.isInteger(n) && n >= 1 && n <= 100)) {
@@ -40,6 +41,7 @@ export function createPromotionPaginationRouter({
   const codec = typeof cursorSecret === "string" && Buffer.byteLength(cursorSecret, "utf8") >= 32
     ? createDataPlanCursorCodec({ secret: cursorSecret }) : null;
   const router = express.Router();
+  const auditRead = createAdminReadAccessMiddleware({ recordReadAccess, action: "admin_promotions_page" });
 
   async function readPage(req, res, { admin, placement }) {
     if (!codec) return res.status(503).json({ error: "Promotion pagination is not configured." });
@@ -90,7 +92,7 @@ export function createPromotionPaginationRouter({
     if (!VALID_PLACEMENTS.has(placement)) return res.status(400).json({ error: "A valid promotion placement is required." });
     return readPage(req, res, { admin: false, placement });
   });
-  router.get("/admin/promotions/page", requireFirebaseAuth, requireAdmin,
+  router.get("/admin/promotions/page", requireFirebaseAuth, requireAdmin, auditRead,
     (req, res) => readPage(req, res, { admin: true, placement: "" }));
   return router;
 }

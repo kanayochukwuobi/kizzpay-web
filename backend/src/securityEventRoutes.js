@@ -1,4 +1,5 @@
 import express from "express";
+import { createAdminReadAccessMiddleware } from "./adminReadAccessAudit.js";
 import { createDataPlanCursorCodec } from "./dataPlanCursor.js";
 
 const PAGE_SIZE = 50;
@@ -8,12 +9,13 @@ export function createSecurityEventRouter({
   readCollectionPage,
   requireFirebaseAuth,
   requireSuperAdmin,
+  recordReadAccess,
   cursorSecret,
   pageSize = PAGE_SIZE,
 }) {
   if (typeof readCollectionPage !== "function"
     || typeof requireFirebaseAuth !== "function"
-    || typeof requireSuperAdmin !== "function") {
+    || typeof requireSuperAdmin !== "function" || typeof recordReadAccess !== "function") {
     throw new TypeError("Security event reader and super-administrator middleware are required.");
   }
   if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) {
@@ -23,7 +25,7 @@ export function createSecurityEventRouter({
     ? createDataPlanCursorCodec({ secret: cursorSecret }) : null;
   const router = express.Router();
 
-  router.get("/admin/security-events/page", requireFirebaseAuth, requireSuperAdmin, async (req, res) => {
+  router.get("/admin/security-events/page", requireFirebaseAuth, requireSuperAdmin, createAdminReadAccessMiddleware({ recordReadAccess, action: "security_events_page" }), async (req, res) => {
     if (!codec) return res.status(503).json({ error: "Security event pagination is not configured." });
     const token = req.query.cursor === undefined ? "" : String(req.query.cursor);
     let startAfter = [];
@@ -47,6 +49,8 @@ export function createSecurityEventRouter({
         id,
         category: String(data.category || "unknown"),
         action: typeof data.action === "string" ? data.action : null,
+        attemptedAction: typeof data.attemptedAction === "string" ? data.attemptedAction : null,
+        outcome: typeof data.outcome === "string" ? data.outcome : null,
         severity: String(data.severity || "info"),
         statusCode: Number(data.statusCode || 0),
         method: String(data.method || ""),

@@ -1,7 +1,5 @@
-import { createHmac } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 
-const WINDOW_MS = 60_000;
-const MAX_WRITES_PER_WINDOW = 60;
 const SENSITIVE_FIELD = /password|token|secret|otp|email|phone|nin|bvn|identity|account|card|payment|pin|credential|authorization/i;
 const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
@@ -30,18 +28,15 @@ function resourceFromPath(path) {
 export function createAdminAuditRecorder({
   writeEvent,
   hashSecret = "",
-  maxEventsPerWindow = MAX_WRITES_PER_WINDOW,
+  maxWriteAttempts = 3,
+  retryDelay = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   clock = Date.now,
 }) {
   if (typeof writeEvent !== "function") throw new TypeError("An admin audit event writer is required.");
-  if (!Number.isInteger(maxEventsPerWindow) || maxEventsPerWindow < 1) {
-    throw new TypeError("The admin audit write limit is invalid.");
+  if (!Number.isInteger(maxWriteAttempts) || maxWriteAttempts < 1 || maxWriteAttempts > 5
+    || typeof retryDelay !== "function") {
+    throw new TypeError("The admin audit persistence retry configuration is invalid.");
   }
-
-  let activeWindow = null;
-  let writesThisWindow = 0;
-  let droppedThisWindow = 0;
-  let droppedPreviousWindow = 0;
 
   return function recordAdminMutation(req, res, next) {
     if (!WRITE_METHODS.has(String(req.method || "").toUpperCase())
@@ -50,24 +45,17 @@ export function createAdminAuditRecorder({
     }
 
     res.once("finish", () => {
-      if (res.statusCode < 200 || res.statusCode >= 300) return;
+      // Transactional audit rows already committed by the mutation route must
+      // not be duplicated by this legacy post-response recorder.
+      if (req.adminAuditDurable === true) return;
+      const succeeded = res.statusCode >= 200 && res.statusCode < 300;
+      const failed = res.statusCode >= 400;
+      if (!succeeded && !failed) return;
       const actorUid = typeof req.firebaseUser?.uid === "string" ? req.firebaseUser.uid : "";
       // Admin mutations must be authenticated. Do not create unattributed audit rows.
       if (!actorUid) return;
 
       const now = clock();
-      const window = Math.floor(now / WINDOW_MS);
-      if (activeWindow !== window) {
-        activeWindow = window;
-        writesThisWindow = 0;
-        droppedPreviousWindow = droppedThisWindow;
-        droppedThisWindow = 0;
-      }
-      if (writesThisWindow >= maxEventsPerWindow) {
-        droppedThisWindow += 1;
-        return;
-      }
-      writesThisWindow += 1;
 
       const path = String(req.originalUrl || req.path || "/").split("?")[0].slice(0, 180);
       const resource = resourceFromPath(path);
@@ -84,9 +72,12 @@ export function createAdminAuditRecorder({
         .sort();
 
       const event = {
+        eventId: randomUUID(),
         category: "admin_audit",
-        action: actionFor(String(req.method).toUpperCase()),
-        severity: "info",
+        action: succeeded ? actionFor(String(req.method).toUpperCase()) : "admin_resource_mutation_failed",
+        attemptedAction: actionFor(String(req.method).toUpperCase()),
+        outcome: succeeded ? "succeeded" : (res.statusCode >= 500 ? "error" : "rejected"),
+        severity: succeeded ? "info" : (res.statusCode >= 500 ? "error" : "warning"),
         statusCode: res.statusCode,
         method: String(req.method || "UNKNOWN").slice(0, 12),
         path,
@@ -98,11 +89,25 @@ export function createAdminAuditRecorder({
         userAgent: String(req.headers?.["user-agent"] || "").slice(0, 180),
         occurredAt: new Date(now).toISOString(),
         expiresAt: new Date(now + 90 * 24 * 60 * 60 * 1000),
-        droppedPreviousWindow,
       };
 
-      Promise.resolve(writeEvent(event)).catch((error) => {
-        console.error("Admin audit event could not be persisted:", error?.code || "write_failed");
+      const persistWithRetry = async () => {
+        let lastError;
+        for (let attempt = 1; attempt <= maxWriteAttempts; attempt += 1) {
+          try {
+            await writeEvent(event);
+            return;
+          } catch (error) {
+            lastError = error;
+            if (attempt < maxWriteAttempts) {
+              await retryDelay(Math.min(1_000, 100 * (2 ** (attempt - 1))));
+            }
+          }
+        }
+        throw lastError;
+      };
+      void persistWithRetry().catch((error) => {
+        console.error("Admin audit event could not be persisted after retries:", error?.code || "write_failed");
       });
     });
     return next();

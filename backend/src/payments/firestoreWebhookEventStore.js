@@ -141,7 +141,7 @@ export function createFirestorePaystackWebhookEventStore({
     async complete(eventId, leaseToken, outcome = "credited") {
       if (!safeEventId(eventId) || !safeLeaseToken(leaseToken)
         || !["credited", "ignored_missing_payment", "refund_status_recorded", "withdrawal_successful", "withdrawal_failed",
-          "withdrawal_reversed", "ignored_missing_withdrawal"].includes(outcome)) {
+          "withdrawal_reversed", "withdrawal_reversal_review_required", "ignored_missing_withdrawal"].includes(outcome)) {
         throw new TypeError("A valid webhook completion is required.");
       }
       const ref = collection.doc(eventId);

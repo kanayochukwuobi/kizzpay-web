@@ -44,6 +44,27 @@ test("stores a salted PIN verifier and accepts the correct four-digit PIN", asyn
   assert.equal(await service.verifyPin({ uid: "customer-a", pin: "4826" }), true);
 });
 
+test("rejects predictable PINs when creating a new transaction PIN", async () => {
+  const service = createTransactionPinService({ db: createMemoryDb(), pepper });
+  for (const pin of ["0000", "1111", "1234", "4321", "2580", "1212", "2468"]) {
+    await assert.rejects(service.setPin({ uid: "customer-a", pin, confirmPin: pin }), {
+      code: "TRANSACTION_PIN_TOO_WEAK",
+    });
+  }
+  await service.setPin({ uid: "customer-a", pin: "4826", confirmPin: "4826" });
+});
+
+test("rejects predictable replacements while preserving verification of an existing PIN", async () => {
+  const service = createTransactionPinService({ db: createMemoryDb(), pepper });
+  await service.setPin({ uid: "customer-a", pin: "4826", confirmPin: "4826" });
+  for (const newPin of ["0000", "1234", "4321", "2580"]) {
+    await assert.rejects(service.changePin({
+      uid: "customer-a", currentPin: "4826", newPin, confirmPin: newPin,
+    }), { code: "TRANSACTION_PIN_TOO_WEAK" });
+  }
+  assert.equal(await service.verifyPin({ uid: "customer-a", pin: "4826" }), true);
+});
+
 test("rejects mismatched confirmation and duplicate PIN setup", async () => {
   const service = createTransactionPinService({ db: createMemoryDb(), pepper });
   await assert.rejects(service.setPin({ uid: "customer-a", pin: "4826", confirmPin: "4827" }), {
@@ -93,4 +114,28 @@ test("fails closed without a configured server-side pepper", async () => {
   await assert.rejects(service.setPin({ uid: "customer-a", pin: "4826", confirmPin: "4826" }), {
     code: "TRANSACTION_PIN_SERVICE_UNAVAILABLE",
   });
+});
+
+test("treats malformed stored PIN records as unavailable and refuses verification", async () => {
+  const db = createMemoryDb();
+  const service = createTransactionPinService({ db, pepper });
+  const key = "customerTransactionPins/customer-a";
+  const valid = {
+    pinSalt: "a".repeat(32),
+    pinHash: Buffer.alloc(64, 7).toString("base64"),
+    failedAttempts: 0,
+    lockedUntil: 0,
+  };
+  for (const invalid of [
+    { ...valid, pinSalt: "not-a-salt" },
+    { ...valid, pinHash: "malformed" },
+    { ...valid, failedAttempts: -1 },
+    { ...valid, lockedUntil: Number.NaN },
+  ]) {
+    db.documents.set(key, invalid);
+    assert.equal((await service.getStatus({ uid: "customer-a" })).isSet, false);
+    await assert.rejects(service.verifyPin({ uid: "customer-a", pin: "4826" }), {
+      code: "TRANSACTION_PIN_RECORD_INVALID",
+    });
+  }
 });

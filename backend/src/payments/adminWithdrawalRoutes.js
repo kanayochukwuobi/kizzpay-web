@@ -1,33 +1,16 @@
 import express from "express";
+import { createAdminReadAccessMiddleware } from "../adminReadAccessAudit.js";
+import { createBoundedUserRateLimiter } from "../security/boundedUserRateLimiter.js";
 
 const REQUEST_ID_PATTERN = /^[a-f0-9]{64}$/;
 
 function createUserRateLimit({ windowMs, maxRequests, operation }) {
-  const buckets = new Map();
-  return (req, res, next) => {
-    const uid = typeof req.firebaseUser?.uid === "string" ? req.firebaseUser.uid : "";
-    const key = uid + ":" + operation;
-    const now = Date.now();
-    let bucket = buckets.get(key);
-    if (!bucket || now - bucket.startedAt >= windowMs) {
-      bucket = { startedAt: now, count: 0 };
-      buckets.set(key, bucket);
-    }
-    bucket.count += 1;
-    if (bucket.count > maxRequests) {
-      return res.status(429).set("Cache-Control", "no-store").json({
-        error: "Too many withdrawal-register requests. Please wait before trying again.",
-        code: "WITHDRAWAL_ADMIN_RATE_LIMITED",
-      });
-    }
-    if (buckets.size > 5_000) {
-      for (const [entryKey, entry] of buckets) {
-        if (now - entry.startedAt >= windowMs) buckets.delete(entryKey);
-        if (buckets.size <= 4_000) break;
-      }
-    }
-    return next();
-  };
+  return createBoundedUserRateLimiter({
+    windowMs, maxRequests, keyFor: (req) => (req.firebaseUser?.uid || "") + ":" + operation,
+    message: "Too many withdrawal-register requests. Please wait before trying again.",
+    code: "WITHDRAWAL_ADMIN_RATE_LIMITED",
+    noStore: true,
+  });
 }
 
 function recentAuthentication(req) {
@@ -59,12 +42,13 @@ export function createAdminWithdrawalRouter({
   requireFirebaseAuth,
   requireAdmin,
   requireSuperAdmin,
+  recordReadAccess,
   withdrawalService,
   superAdminUid = process.env.SUPER_ADMIN_UID || "",
   superAdminEmail = process.env.SUPER_ADMIN_EMAIL || "",
 }) {
   if (typeof requireFirebaseAuth !== "function" || typeof requireAdmin !== "function"
-    || typeof requireSuperAdmin !== "function" || !withdrawalService
+    || typeof requireSuperAdmin !== "function" || typeof recordReadAccess !== "function" || !withdrawalService
     || typeof withdrawalService.listAdminWithdrawals !== "function"
     || typeof withdrawalService.approveHighValueWithdrawal !== "function") {
     throw new TypeError("Owner-only withdrawal register dependencies are required.");
@@ -77,7 +61,7 @@ export function createAdminWithdrawalRouter({
 
   router.get("/admin/withdrawals", requireAdmin, createUserRateLimit({
     windowMs: 60_000, maxRequests: 30, operation: "withdrawal-register-list",
-  }), async (req, res) => {
+  }), createAdminReadAccessMiddleware({ recordReadAccess, action: "admin_withdrawals_page" }), async (req, res) => {
     const requestedLimit = Number(req.query.limit);
     const limit = Number.isInteger(requestedLimit) && requestedLimit >= 1 && requestedLimit <= 100
       ? requestedLimit : 50;
@@ -129,6 +113,8 @@ export function createAdminWithdrawalRouter({
         operatorUid: req.firebaseUser.uid,
         criticalConfirmation,
       });
+      // The withdrawal store committed the authoritative owner-approval audit row.
+      req.adminAuditDurable = true;
       return res.status(result.status === "pending" ? 202 : 200)
         .set("Cache-Control", "no-store").json(result);
     } catch (error) {

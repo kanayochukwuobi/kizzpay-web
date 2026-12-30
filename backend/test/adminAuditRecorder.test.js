@@ -4,14 +4,15 @@ import express from "express";
 import { createServer } from "node:http";
 import { createAdminAuditRecorder } from "../src/adminAuditRecorder.js";
 
-async function withApi({ writeEvent, clock = () => 1_800_000_000_000, maxEventsPerWindow = 60 }, run) {
+async function withApi({ writeEvent, clock = () => 1_800_000_000_000, maxWriteAttempts = 3, retryDelay = async () => {} }, run) {
   const app = express();
   app.use(express.json());
   app.use("/api", createAdminAuditRecorder({
     writeEvent: writeEvent || (async () => {}),
     hashSecret: "admin-audit-test-secret-with-more-than-32-bytes",
     clock,
-    maxEventsPerWindow,
+    maxWriteAttempts,
+    retryDelay,
   }));
   app.post("/api/admin/promotions/:promotionId", (req, res) => {
     req.firebaseUser = { uid: "trusted-admin-uid" };
@@ -34,6 +35,10 @@ async function withApi({ writeEvent, clock = () => 1_800_000_000_000, maxEventsP
   app.post("/api/admin/fail", (req, res) => {
     req.firebaseUser = { uid: "trusted-admin-uid" };
     res.status(400).json({ error: "invalid" });
+  });
+  app.post("/api/admin/fail-server", (req, res) => {
+    req.firebaseUser = { uid: "trusted-admin-uid" };
+    res.status(500).json({ error: "internal" });
   });
   const server = createServer(app);
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -64,13 +69,18 @@ test("records successful admin mutations with actor, resource and safe changed-f
   });
 });
 
-test("does not record failed mutations or unauthenticated mutations", async () => {
+test("records rejected authenticated mutations without recording unauthenticated mutations", async () => {
   const events = [];
   await withApi({ writeEvent: async (event) => events.push(event) }, async (base) => {
     await fetch(base + "/api/admin/fail", { method: "POST" });
     await fetch(base + "/api/admin/unauthenticated", { method: "POST" });
     await new Promise((resolve) => setTimeout(resolve, 0));
-    assert.equal(events.length, 0);
+    assert.equal(events.length, 1);
+    assert.equal(events[0].action, "admin_resource_mutation_failed");
+    assert.equal(events[0].attemptedAction, "admin_resource_created");
+    assert.equal(events[0].outcome, "rejected");
+    assert.equal(events[0].statusCode, 400);
+    assert.equal(events[0].actorUid, "trusted-admin-uid");
   });
 });
 
@@ -108,19 +118,16 @@ test("keeps the affected resource ID when an admin route has an action suffix", 
   });
 });
 
-test("caps audit writes at the configured per-minute limit", async () => {
+test("records distinct admin mutations without silently dropping them at an audit-only cap", async () => {
   const events = [];
-  await withApi({
-    writeEvent: async (event) => events.push(event),
-    maxEventsPerWindow: 1,
-  }, async (base) => {
+  await withApi({ writeEvent: async (event) => events.push(event) }, async (base) => {
     const first = await fetch(base + "/api/admin/promotions/first", { method: "POST" });
     const second = await fetch(base + "/api/admin/promotions/second", { method: "POST" });
     assert.equal(first.status, 200);
     assert.equal(second.status, 200);
     await new Promise((resolve) => setTimeout(resolve, 0));
-    assert.equal(events.length, 1);
-    assert.equal(events[0].resourceId, "first");
+    assert.equal(events.length, 2);
+    assert.deepEqual(events.map((event) => event.resourceId).sort(), ["first", "second"]);
   });
 });
 
@@ -134,5 +141,46 @@ test("records generated resource IDs supplied by successful create handlers", as
     assert.equal(events.length, 1);
     assert.equal(events[0].resourceType, "generated");
     assert.equal(events[0].resourceId, "created-789");
+  });
+});
+
+
+test("retries transient audit persistence failures with the same event identity", async () => {
+  const events = [];
+  const attemptedIds = [];
+  let attempts = 0;
+  await withApi({
+    maxWriteAttempts: 3,
+    retryDelay: async () => {},
+    writeEvent: async (event) => {
+      attempts += 1;
+      attemptedIds.push(event.eventId);
+      if (attempts < 3) throw Object.assign(new Error("temporary write failure"), { code: "unavailable" });
+      events.push(event);
+    },
+  }, async (base) => {
+    const response = await fetch(base + "/api/admin/promotions/retry-test", { method: "POST" });
+    assert.equal(response.status, 200);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(attempts, 3);
+    assert.equal(events.length, 1);
+    assert.match(events[0].eventId, /^[0-9a-f-]{36}$/i);
+    assert.equal(new Set(attemptedIds).size, 1);
+    assert.equal(attemptedIds[0], events[0].eventId);
+  });
+});
+
+
+test("classifies authenticated server-side admin mutation failures as errors", async () => {
+  const events = [];
+  await withApi({ writeEvent: async (event) => events.push(event) }, async (base) => {
+    const response = await fetch(base + "/api/admin/fail-server", { method: "POST" });
+    assert.equal(response.status, 500);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(events.length, 1);
+    assert.equal(events[0].action, "admin_resource_mutation_failed");
+    assert.equal(events[0].outcome, "error");
+    assert.equal(events[0].severity, "error");
+    assert.equal(events[0].statusCode, 500);
   });
 });

@@ -9,9 +9,13 @@ const idempotencyKey = "withdrawal-test-key-1234567890";
 
 function makeHarness({
   enabled = true,
+  withdrawalFeeMinor = 10000,
   initiatedStatus = "success",
   verificationStatus = "successful",
   verifyError = null,
+  finalizeError = null,
+  resendError = null,
+  resendResponse = { requested: true },
   reserveCreated = true,
   recipientCode = "RCP_test12345",
   providerDomain = "test",
@@ -88,6 +92,7 @@ function makeHarness({
     },
     async finalizeTransfer(input) {
       calls.push({ method: "finalizeTransfer", input });
+      if (finalizeError) throw finalizeError;
       if (input.otp === "000000" && verifyError === "invalid_otp") {
         throw Object.assign(new Error("provider rejected OTP"), { code: "PAYMENT_PROVIDER_UNAVAILABLE" });
       }
@@ -102,7 +107,8 @@ function makeHarness({
     },
     async resendTransferOtp(input) {
       calls.push({ method: "resendTransferOtp", input });
-      return { requested: true };
+      if (resendError) throw resendError;
+      return resendResponse;
     },
     async verifyTransfer(input) {
       calls.push({ method: "verifyTransfer", input });
@@ -149,6 +155,19 @@ function makeHarness({
       calls.push({ method: "getRequestByReference", reference: value });
       return value === reference ? request : null;
     },
+    async recordPostSettlementReversalSignal(input) {
+      calls.push({ method: "recordPostSettlementReversalSignal", input });
+      if (input.reference !== reference || request.status !== "successful") {
+        return { found: input.reference === reference, matched: false, requestStatus: request.status };
+      }
+      return {
+        found: true,
+        matched: true,
+        duplicate: false,
+        caseId: requestId,
+        status: "review_required",
+      };
+    },
     async getRequest(ownerUid, id) {
       calls.push({ method: "getRequest", ownerUid, id });
       return ownerUid === "customer-a" && id === requestId ? request : null;
@@ -164,6 +183,45 @@ function makeHarness({
     async getRequestForAdmin(id) {
       calls.push({ method: "getRequestForAdmin", id });
       return id === requestId ? request : null;
+    },
+    async beginOtpResendAttempt(input) {
+      calls.push({ method: "beginOtpResendAttempt", input });
+      if (request.otpResendAttemptId) {
+        throw Object.assign(new Error("OTP resend in progress"), { code: "OTP_RESEND_IN_PROGRESS" });
+      }
+      if (request.otpResendOutcomeUnknown === true) {
+        throw Object.assign(new Error("OTP resend outcome is unknown"), {
+          code: "TRANSFER_OTP_RESEND_RECONCILIATION_REQUIRED",
+        });
+      }
+      if (request.status !== "pending" || request.providerStatus !== "otp") {
+        throw Object.assign(new Error("OTP not pending"), { code: "WITHDRAWAL_OTP_NOT_PENDING" });
+      }
+      const attemptId = "11111111-1111-4111-8111-111111111111";
+      request.otpResendAttemptId = attemptId;
+      request.otpResendAttemptStartedAt = new Date();
+      request.otpResendAttemptOperatorUid = input.operatorUid;
+      return { attemptId, request: { ...request, id: requestId } };
+    },
+    async completeOtpResendAttempt(input) {
+      calls.push({ method: "completeOtpResendAttempt", input });
+      if (input.outcome === "provider_outcome_unknown") request.otpResendOutcomeUnknown = true;
+      if (request.otpResendAttemptId === input.attemptId) {
+        request.otpResendAttemptId = null;
+        request.otpResendAttemptStartedAt = null;
+        request.otpResendAttemptOperatorUid = null;
+      }
+      return { recorded: true, duplicate: false, released: true };
+    },
+    async recoverOtpResendAttempt(input) {
+      calls.push({ method: "recoverOtpResendAttempt", input });
+      request.otpResendOutcomeUnknown = true;
+      if (request.otpResendAttemptId === input.attemptId) {
+        request.otpResendAttemptId = null;
+        request.otpResendAttemptStartedAt = null;
+        request.otpResendAttemptOperatorUid = null;
+      }
+      return { recovered: true, outcome: "provider_outcome_unknown" };
     },
     async listAllRequestsForAdmin(input) {
       calls.push({ method: "listAllRequestsForAdmin", input });
@@ -204,6 +262,7 @@ function makeHarness({
         throw Object.assign(new Error("OTP not pending"), { code: "WITHDRAWAL_OTP_NOT_PENDING" });
       }
       request.providerStatus = "otp_processing";
+      request.otpFinalizationClaimId = "33333333-3333-4333-8333-333333333333";
       return { ...request, providerTransferCode: request.providerTransferCode, id: requestId };
     },
     async releaseOtpFinalization(input) {
@@ -215,6 +274,9 @@ function makeHarness({
     },
     async markPending(input) {
       calls.push({ method: "markPending", input });
+      if (request.providerStatus === "otp_processing" && request.otpFinalizationClaimId) {
+        return { status: "pending", claimPreserved: true };
+      }
       request.status = "pending";
       request.providerStatus = input.providerStatus;
       request.providerVerificationReason = input.verificationReason || null;
@@ -258,7 +320,7 @@ function makeHarness({
       exists: true,
       data: () => ({
         withdrawalEnabled: enabled,
-        withdrawalFeeMinor: 10000,
+        withdrawalFeeMinor,
         withdrawalMinimumMinor: 100000,
         withdrawalMonitorThresholdMinor: 10000000,
         withdrawalOwnerApprovalThresholdMinor: 50000000,
@@ -301,6 +363,21 @@ test("withdrawal configuration must be enabled before a test beneficiary is crea
     (error) => error.code === "WITHDRAWALS_DISABLED",
   );
   assert.equal(calls.some((call) => call.method === "createTransferRecipient"), false);
+});
+
+test("customer withdrawals fail closed when enabled settings have a zero fee", async () => {
+  const { service, calls } = makeHarness({ enabled: true, withdrawalFeeMinor: 0 });
+  await assert.rejects(
+    service.createRequest({
+      ownerUid: "customer-a",
+      amount: "2000.00",
+      beneficiaryId,
+      idempotencyKey,
+    }),
+    (error) => error.code === "WITHDRAWAL_SETTINGS_INVALID",
+  );
+  assert.equal(calls.some((call) => call.method === "reserve"), false);
+  assert.equal(calls.some((call) => call.method === "initiateTransfer"), false);
 });
 
 test("requires the minimum amount and uses the fee to compute the net Test Mode transfer", async () => {
@@ -373,6 +450,42 @@ test("releases the reserved amount when Paystack explicitly reports failure", as
   assert.equal(calls.some((call) => call.method === "releaseReservation"
     && call.input.providerStatus === "failed"), true);
   assert.equal(calls.some((call) => call.method === "settleSuccess"), false);
+});
+
+test("does not release a reservation for a failed transfer whose provider details do not match", async () => {
+  for (const overrides of [
+    { providerDomain: "live" },
+    { verifiedAmountMinor: 189999 },
+    { verifiedRecipientCode: "RCP_other99999" },
+  ]) {
+    const { service, calls } = makeHarness({ verificationStatus: "failed", ...overrides });
+    const result = await service.createRequest({
+      ownerUid: "customer-a",
+      amount: "2000.00",
+      beneficiaryId,
+      idempotencyKey,
+    });
+    assert.equal(result.status, "pending");
+    assert.equal(calls.some((call) => call.method === "releaseReservation"), false);
+    const pending = calls.find((call) => call.method === "markPending");
+    assert.ok(pending);
+    assert.equal(pending.input.verificationReason, "transfer_details_mismatch");
+  }
+});
+
+test("does not release a reservation for a reversed transfer whose provider details do not match", async () => {
+  const { service, calls } = makeHarness({
+    verificationStatus: "reversed",
+    verifiedRecipientCode: "RCP_other99999",
+  });
+  const result = await service.createRequest({
+    ownerUid: "customer-a",
+    amount: "2000.00",
+    beneficiaryId,
+    idempotencyKey,
+  });
+  assert.equal(result.status, "pending");
+  assert.equal(calls.some((call) => call.method === "releaseReservation"), false);
 });
 
 test("does not debit the wallet when a provider verification has a beneficiary mismatch", async () => {
@@ -470,6 +583,42 @@ test("lists only safe Paystack OTP approval details for the owner queue", async 
   assert.equal(calls.some((call) => call.method === "listOtpPendingRequests"), true);
 });
 
+test("approval verification does not race an active OTP finalization claim", async () => {
+  const { service, calls, request } = makeHarness({
+    initiatedStatus: "otp",
+    verificationStatus: "otp",
+  });
+  await service.createRequest({
+    ownerUid: "customer-a", amount: "2000.00", beneficiaryId, idempotencyKey,
+  });
+  request.providerStatus = "otp_processing";
+  request.otpFinalizationClaimId = "33333333-3333-4333-8333-333333333333";
+  request.otpFinalizationClaimedAt = new Date();
+  await assert.rejects(
+    () => service.verifyPaystackTransferApproval({ requestId }),
+    (error) => error.code === "OTP_APPROVAL_IN_PROGRESS",
+  );
+  assert.equal(calls.some((call) => call.method === "verifyTransfer"), false);
+});
+
+test("approval verification refuses malformed OTP finalization lease metadata", async () => {
+  const { service, calls, request } = makeHarness({
+    initiatedStatus: "otp",
+    verificationStatus: "otp",
+  });
+  await service.createRequest({
+    ownerUid: "customer-a", amount: "2000.00", beneficiaryId, idempotencyKey,
+  });
+  request.providerStatus = "otp_processing";
+  request.otpFinalizationClaimId = "33333333-3333-4333-8333-333333333333";
+  request.otpFinalizationClaimedAt = "not-a-timestamp";
+  await assert.rejects(
+    () => service.verifyPaystackTransferApproval({ requestId }),
+    (error) => error.code === "OTP_APPROVAL_CLAIM_STATE_INVALID",
+  );
+  assert.equal(calls.some((call) => call.method === "verifyTransfer"), false);
+});
+
 test("finalizes an OTP transfer server-side and settles only after exact Test Mode verification", async () => {
   const { service, calls, request } = makeHarness({
     initiatedStatus: "otp",
@@ -494,7 +643,39 @@ test("finalizes an OTP transfer server-side and settles only after exact Test Mo
   assert.equal(Object.hasOwn(request, "otp"), false);
   assert.equal(calls.some((call) => call.method === "settleSuccess"), true);
   assert.equal(calls.some((call) => call.method === "releaseOtpFinalization"
-    && call.input.restoreOtp === true), true);
+    && call.input.restoreOtp === true
+    && call.input.claimId === "33333333-3333-4333-8333-333333333333"), true);
+});
+
+test("an unconfirmed OTP finalization becomes unknown and requires a separate status check before retry", async () => {
+  const { service, calls, request } = makeHarness({
+    initiatedStatus: "otp",
+    verificationStatus: "otp",
+    finalizeError: new Error("provider response interrupted"),
+  });
+  await service.createRequest({
+    ownerUid: "customer-a", amount: "2000.00", beneficiaryId, idempotencyKey,
+  });
+  const result = await service.finalizePaystackTransferOtp({
+    requestId, otp: "123456", operatorUid: "configured-super-admin",
+  });
+  assert.equal(result.status, "pending");
+  assert.equal(request.providerStatus, "unknown");
+  const release = calls.find((call) => call.method === "releaseOtpFinalization");
+  assert.equal(release.input.restoreOtp, false);
+  assert.equal(calls.filter((call) => call.method === "finalizeTransfer").length, 1);
+
+  await assert.rejects(
+    () => service.finalizePaystackTransferOtp({
+      requestId, otp: "123456", operatorUid: "configured-super-admin",
+    }),
+    (error) => error.code === "WITHDRAWAL_OTP_NOT_PENDING",
+  );
+  assert.equal(calls.filter((call) => call.method === "finalizeTransfer").length, 1);
+
+  const checked = await service.verifyPaystackTransferApproval({ requestId });
+  assert.equal(checked.status, "pending");
+  assert.equal(request.providerStatus, "otp");
 });
 
 test("rejects malformed Paystack OTP before claiming the transfer", async () => {
@@ -512,17 +693,115 @@ test("rejects malformed Paystack OTP before claiming the transfer", async () => 
   assert.equal(calls.some((call) => call.method === "finalizeTransfer"), false);
 });
 
-test("resends an OTP only for the same pending Test Mode transfer", async () => {
+test("resend persists an operator-attributed intent before the provider call and a safe receipt after acknowledgement", async () => {
   const { service, calls } = makeHarness({ initiatedStatus: "otp", verificationStatus: "pending" });
   await service.createRequest({
     ownerUid: "customer-a", amount: "2000.00", beneficiaryId, idempotencyKey,
   });
-  const result = await service.resendPaystackTransferOtp({ requestId });
+  const result = await service.resendPaystackTransferOtp({
+    requestId, operatorUid: "configured-super-admin",
+  });
+  const intent = calls.find((call) => call.method === "beginOtpResendAttempt");
   const resend = calls.find((call) => call.method === "resendTransferOtp");
+  const receipt = calls.find((call) => call.method === "completeOtpResendAttempt");
+  assert.equal(intent.input.operatorUid, "configured-super-admin");
   assert.equal(resend.input.transferCode, "TRF_test12345");
+  assert.ok(calls.indexOf(intent) < calls.indexOf(resend));
+  assert.ok(calls.indexOf(resend) < calls.indexOf(receipt));
+  assert.equal(receipt.input.outcome, "provider_acknowledged");
   assert.equal(result.status, "pending");
+  assert.match(result.message, /does not confirm SMS delivery/i);
   assert.equal(calls.some((call) => call.method === "initiateTransfer"), true);
   assert.equal(calls.filter((call) => call.method === "initiateTransfer").length, 1);
+});
+
+test("OTP resend requires an authenticated operator before creating an attempt", async () => {
+  const { service, calls } = makeHarness({ initiatedStatus: "otp", verificationStatus: "pending" });
+  await service.createRequest({
+    ownerUid: "customer-a", amount: "2000.00", beneficiaryId, idempotencyKey,
+  });
+  await assert.rejects(
+    () => service.resendPaystackTransferOtp({ requestId }),
+    /authenticated super administrator/i,
+  );
+  assert.equal(calls.some((call) => call.method === "beginOtpResendAttempt"), false);
+  assert.equal(calls.some((call) => call.method === "resendTransferOtp"), false);
+});
+
+test("unknown OTP resend responses verify the exact same transfer and permanently block another resend", async () => {
+  const { service, calls, request } = makeHarness({
+    initiatedStatus: "otp", verificationStatus: "otp", resendError: new Error("response interrupted"),
+  });
+  await service.createRequest({
+    ownerUid: "customer-a", amount: "2000.00", beneficiaryId, idempotencyKey,
+  });
+  await assert.rejects(
+    () => service.resendPaystackTransferOtp({ requestId, operatorUid: "configured-super-admin" }),
+    (error) => error.code === "TRANSFER_OTP_RESEND_RECONCILIATION_REQUIRED",
+  );
+  const verify = calls.find((call) => call.method === "verifyTransfer");
+  const receipt = calls.find((call) => call.method === "completeOtpResendAttempt");
+  assert.ok(verify);
+  assert.equal(receipt.input.outcome, "provider_outcome_unknown");
+  assert.ok(calls.indexOf(verify) < calls.indexOf(receipt));
+  assert.equal(request.otpResendOutcomeUnknown, true);
+  await assert.rejects(
+    () => service.resendPaystackTransferOtp({ requestId, operatorUid: "configured-super-admin" }),
+    (error) => error.code === "TRANSFER_OTP_RESEND_RECONCILIATION_REQUIRED",
+  );
+  assert.equal(calls.filter((call) => call.method === "resendTransferOtp").length, 1);
+});
+
+test("interrupted OTP resend stays locked when same-reference verification is unavailable", async () => {
+  const { service, calls, request } = makeHarness({
+    initiatedStatus: "otp",
+    verificationStatus: "otp",
+    resendError: new Error("response interrupted"),
+    verifyError: new Error("verification unavailable"),
+  });
+  await service.createRequest({
+    ownerUid: "customer-a", amount: "2000.00", beneficiaryId, idempotencyKey,
+  });
+  await assert.rejects(
+    () => service.resendPaystackTransferOtp({ requestId, operatorUid: "configured-super-admin" }),
+    (error) => error.code === "TRANSFER_OTP_RESEND_RECONCILIATION_REQUIRED",
+  );
+  assert.ok(request.otpResendAttemptId);
+  assert.equal(calls.some((call) => call.method === "completeOtpResendAttempt"), false);
+});
+
+test("a stale OTP resend is recovered separately from a new provider command", async () => {
+  const { service, calls, request } = makeHarness({
+    initiatedStatus: "otp", verificationStatus: "otp",
+  });
+  await service.createRequest({
+    ownerUid: "customer-a", amount: "2000.00", beneficiaryId, idempotencyKey,
+  });
+  request.otpResendAttemptId = "22222222-2222-4222-8222-222222222222";
+  request.otpResendAttemptStartedAt = new Date(Date.now() - 121_000);
+  request.otpResendAttemptOperatorUid = "previous-super-admin";
+
+  const recovered = await service.resendPaystackTransferOtp({
+    requestId, operatorUid: "configured-super-admin",
+  });
+  const verifyIndex = calls.findIndex((call) => call.method === "verifyTransfer");
+  const recoverIndex = calls.findIndex((call) => call.method === "recoverOtpResendAttempt");
+  assert.equal(recovered.status, "pending");
+  assert.match(recovered.message, /further resends are blocked/i);
+  assert.ok(verifyIndex >= 0 && verifyIndex < recoverIndex);
+  assert.equal(calls.some((call) => call.method === "beginOtpResendAttempt"), false);
+  assert.equal(calls.some((call) => call.method === "resendTransferOtp"), false);
+  assert.equal(request.otpResendAttemptId, null);
+  assert.equal(request.otpResendOutcomeUnknown, true);
+
+  // Recovery records uncertainty; a later explicit command still cannot resend.
+  await assert.rejects(
+    () => service.resendPaystackTransferOtp({
+      requestId, operatorUid: "configured-super-admin",
+    }),
+    (error) => error.code === "TRANSFER_OTP_RESEND_RECONCILIATION_REQUIRED",
+  );
+  assert.equal(calls.filter((call) => call.method === "resendTransferOtp").length, 0);
 });
 
 test("a different or missing approval request cannot be finalized", async () => {
@@ -598,6 +877,34 @@ test("reconciles a signed transfer event using the trusted withdrawal record and
   assert.equal(calls.some((call) => call.method === "getRequestByReference" && call.reference === reference), true);
   assert.equal(calls.some((call) => call.method === "verifyTransfer"), true);
   assert.equal(calls.some((call) => call.method === "settleSuccess"), true);
+});
+
+
+test("post-settlement reversed webhook opens a review case without provider verification or wallet settlement", async () => {
+  const { service, calls, request } = makeHarness();
+  request.status = "successful";
+  request.ledgerId = "synthetic-ledger-link";
+  const eventId = "e".repeat(64);
+
+  const result = await service.reconcileTransferWebhook({
+    reference,
+    eventType: "transfer.reversed",
+    eventId,
+  });
+
+  assert.deepEqual(result, {
+    found: true,
+    status: "reversal_review_required",
+    caseId: requestId,
+    duplicateSignal: false,
+  });
+  assert.deepEqual(calls.find(call => call.method === "recordPostSettlementReversalSignal").input, {
+    reference,
+    eventId,
+  });
+  assert.equal(calls.some(call => call.method === "verifyTransfer"), false);
+  assert.equal(calls.some(call => call.method === "releaseReservation"), false);
+  assert.equal(calls.some(call => call.method === "settleSuccess"), false);
 });
 
 test("ignores a transfer webhook reference not belonging to a KizzPay withdrawal", async () => {

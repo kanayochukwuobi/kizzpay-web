@@ -60,7 +60,12 @@ export default function AdminFeatureControlsPage() {
   const loadSettings = useCallback(async () => {
     setError("");
     try {
-      const response = await fetch(`${apiBase}/api/platform/features`, { cache: "no-store" });
+      if (!user) throw new Error("The owner administrator session is unavailable.");
+      const token = await user.getIdToken();
+      const response = await fetch(`${apiBase}/api/admin/platform/features`, {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store",
+      });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Could not load platform settings.");
       const available = data.walletComingSoon !== false;
@@ -93,7 +98,7 @@ export default function AdminFeatureControlsPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load platform settings.");
     }
-  }, []);
+  }, [user]);
 
   useEffect(() => {
     let active = true;

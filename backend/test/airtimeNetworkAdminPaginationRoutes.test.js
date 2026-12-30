@@ -5,10 +5,10 @@ import { createServer } from "node:http";
 import { createAirtimeNetworkAdminPaginationRouter } from "../src/airtimeNetworkAdminPaginationRoutes.js";
 
 const SECRET = "test-only-airtime-network-cursor-secret";
-async function withApi({ readCollectionPage = async () => ({ documents: [], hasMore: false, nextCursor: null }), cursorSecret = SECRET, pageSize = 2, requireAdmin = (_req, _res, next) => next() } = {}, run) {
+async function withApi({ readCollectionPage = async () => ({ documents: [], hasMore: false, nextCursor: null }), cursorSecret = SECRET, pageSize = 2, requireAdmin = (_req, _res, next) => next(), recordReadAccess = async () => {} } = {}, run) {
   const app = express();
   app.use("/api", createAirtimeNetworkAdminPaginationRouter({
-    readCollectionPage, cursorSecret, pageSize,
+    readCollectionPage, cursorSecret, pageSize, recordReadAccess,
     requireFirebaseAuth: (_req, _res, next) => next(), requireAdmin,
   }));
   const server = createServer(app);
@@ -37,6 +37,38 @@ test("admin airtime network page is bounded and returns normalized records", asy
       orderBy: [{ field: "__name__", direction: "asc" }],
       limit: 2, startAfter: [],
     }]);
+  });
+});
+
+test("admin airtime network page sanitizes legacy fields and blocks reads when audit fails", async () => {
+  await withApi({
+    recordReadAccess: async (_req, action) => { assert.equal(action, "admin_airtime_networks_page"); },
+    readCollectionPage: async () => ({
+      documents: [{
+        id: "legacy",
+        data: {
+          name: { nested: "not text" }, code: "???", logoUrl: "javascript:alert(1)",
+          prefixes: ["0803", 803, "bad", "1234567", "0803", "0701"],
+          status: "unknown", active: true, sortOrder: "not-a-number",
+        },
+      }], hasMore: false, nextCursor: null,
+    }),
+  }, async (base) => {
+    const response = await fetch(base + "/api/admin/airtime-networks/page");
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.deepEqual(body.networks[0], {
+      id: "legacy", name: "", code: "", logoUrl: "", prefixes: ["0803", "0701"],
+      status: "active", active: true, sortOrder: 0,
+    });
+  });
+  let sourceRead = false;
+  await withApi({
+    recordReadAccess: async () => { throw new Error("audit unavailable"); },
+    readCollectionPage: async () => { sourceRead = true; return { documents: [], hasMore: false, nextCursor: null }; },
+  }, async (base) => {
+    assert.equal((await fetch(base + "/api/admin/airtime-networks/page")).status, 503);
+    assert.equal(sourceRead, false);
   });
 });
 

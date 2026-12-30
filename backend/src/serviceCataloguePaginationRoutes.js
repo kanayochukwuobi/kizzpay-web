@@ -1,5 +1,6 @@
 import express from "express";
 import { createDataPlanCursorCodec } from "./dataPlanCursor.js";
+import { createAdminReadAccessMiddleware } from "./adminReadAccessAudit.js";
 
 const CUSTOMER_PAGE_SIZE = 24;
 const ADMIN_PAGE_SIZE = 50;
@@ -21,10 +22,10 @@ function mapService({ id, data = {} }) {
 }
 
 export function createServiceCataloguePaginationRouter({
-  readCollectionPage, requireFirebaseAuth, requireAdmin, cursorSecret,
+  readCollectionPage, requireFirebaseAuth, requireAdmin, recordReadAccess, cursorSecret,
   customerPageSize = CUSTOMER_PAGE_SIZE, adminPageSize = ADMIN_PAGE_SIZE,
 }) {
-  if (typeof readCollectionPage !== "function" || !requireFirebaseAuth || !requireAdmin) {
+  if (typeof readCollectionPage !== "function" || !requireFirebaseAuth || !requireAdmin || typeof recordReadAccess !== "function") {
     throw new TypeError("Paginated service catalogue readers and administrator middleware are required.");
   }
   if (![customerPageSize, adminPageSize].every((n) => Number.isInteger(n) && n >= 1 && n <= 100)) {
@@ -33,6 +34,7 @@ export function createServiceCataloguePaginationRouter({
   const codec = typeof cursorSecret === "string" && Buffer.byteLength(cursorSecret, "utf8") >= 32
     ? createDataPlanCursorCodec({ secret: cursorSecret }) : null;
   const router = express.Router();
+  const auditRead = createAdminReadAccessMiddleware({ recordReadAccess, action: "admin_service_catalogue_page" });
 
   async function readPage(req, res, admin) {
     if (!codec) return res.status(503).json({ error: "Service catalogue pagination is not configured." });
@@ -78,6 +80,6 @@ export function createServiceCataloguePaginationRouter({
   }
 
   router.get("/services/page", (req, res) => readPage(req, res, false));
-  router.get("/admin/services/page", requireFirebaseAuth, requireAdmin, (req, res) => readPage(req, res, true));
+  router.get("/admin/services/page", requireFirebaseAuth, requireAdmin, auditRead, (req, res) => readPage(req, res, true));
   return router;
 }

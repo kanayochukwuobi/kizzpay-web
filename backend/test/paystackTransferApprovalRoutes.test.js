@@ -20,6 +20,7 @@ async function withApi({ authenticated = true, superAdmin = true, service } = {}
       if (!superAdmin) return res.status(403).json({ error: "Super administrator access is required." });
       return next();
     },
+    recordReadAccess: async () => {},
     withdrawalService: service || {
       async listPaystackTransferApprovals() {
         calls.push({ method: "list" });
@@ -123,7 +124,37 @@ test("resend and verify endpoints pass only the selected withdrawal ID", async (
     assert.equal(resend.status, 200);
     assert.equal(verify.status, 200);
     assert.deepEqual(calls.filter((call) => call.method !== "list").map((call) => call.input), [
-      { requestId: id }, { requestId: id },
+      { requestId: id, operatorUid: "configured-owner-uid" }, { requestId: id },
     ]);
+  });
+});
+
+
+test("an expired OTP finalization lease requires status verification before another code", async () => {
+  const id = "d".repeat(64);
+  const service = {
+    async listPaystackTransferApprovals() { return []; },
+    async verifyPaystackTransferApproval() { return { status: "pending", message: "Checked." }; },
+    async resendPaystackTransferOtp() { return { status: "pending", message: "Resent." }; },
+    async finalizePaystackTransferOtp() {
+      const error = new Error("The previous OTP approval lease expired. Verify the existing transfer status before submitting another OTP.");
+      error.code = "OTP_APPROVAL_RECONCILIATION_REQUIRED";
+      throw error;
+    },
+  };
+  await withApi({ service }, async (base, calls) => {
+    const response = await fetch(base + "/api/admin/paystack-transfer-approvals/" + id + "/finalize", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer valid-owner-token",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ otp: "123456" }),
+    });
+    const body = await response.json();
+    assert.equal(response.status, 409);
+    assert.equal(body.code, "OTP_APPROVAL_RECONCILIATION_REQUIRED");
+    assert.match(body.error, /verify the existing transfer status/i);
+    assert.equal(calls.length, 0);
   });
 });

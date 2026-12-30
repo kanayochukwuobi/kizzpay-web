@@ -15,6 +15,8 @@ type SecurityEvent = {
   id: string;
   category: string;
   action?: string | null;
+  attemptedAction?: string | null;
+  outcome?: string | null;
   severity: string;
   statusCode: number;
   method: string;
@@ -134,10 +136,11 @@ export default function AdminSecurityPage() {
           <div>
             <span className="kp-portal-kicker">PLATFORM SECURITY</span>
             <h1>Security activity</h1>
-            <p>Review account session activity, blocked requests, authentication failures and server errors.</p>
+            <p>Review administrative changes, account session activity, blocked requests, authentication failures and server errors.</p>
           </div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <Link href="/admin/payment-reconciliation" className="kp-portal-secondary">Payment reconciliation</Link>
+            <Link href="/admin/read-access-audit" className="kp-portal-secondary">Read-access audit</Link>
             <button type="button" className="kp-portal-secondary" onClick={() => loadFirstPage().catch((error) => {
                 setPageLoadFailed(true);
                 setNotice(error instanceof Error ? error.message : "Refresh failed.");
@@ -163,6 +166,7 @@ export default function AdminSecurityPage() {
                 <b>{(event.action || event.category).split("_").join(" ")} · HTTP {event.statusCode}</b>
                 <span>{event.method} {event.path} · {event.occurredAt ? new Date(event.occurredAt).toLocaleString() : "Time unavailable"}</span>
                 <span>{event.actorUid ? "Account: " + event.actorUid : "Unauthenticated request"}{event.ipHash ? " · Network hash: " + event.ipHash.slice(0, 12) : ""}</span>
+                {event.outcome && <span>Outcome: {event.outcome.split("_").join(" ")}{event.attemptedAction ? " · Attempted: " + event.attemptedAction.split("_").join(" ") : ""}</span>}
                 {event.resourceType && <span>Resource: {event.resourceType}{event.resourceId ? " · ID: " + event.resourceId : ""}</span>}
                 {event.changedFields && event.changedFields.length > 0 && <span>Changed fields: {event.changedFields.join(", ")}</span>}
                 {event.userAgent && <span>{event.userAgent}</span>}
@@ -178,7 +182,7 @@ export default function AdminSecurityPage() {
         </section>
         <section className="kp-portal-notice">
           <span><ShieldCheck size={19} /></span>
-          <div><b>Privacy and retention</b><p>Raw IP addresses and authentication tokens are not stored in this log. Network hashes are available only when SECURITY_LOG_HMAC_SECRET is configured. Events have a 90-day expiry timestamp. Automatic deletion requires the updated Firestore index configuration to be deployed and may take up to 24 hours after expiry.</p></div>
+          <div><b>Privacy and retention</b><p>Raw IP addresses and authentication tokens are not stored in this log. Network hashes are available only when SECURITY_LOG_HMAC_SECRET is configured. Events receive a 90-day expiry timestamp, but this does not enable automatic deletion by itself. A separate Firestore TTL policy for the securityEvents collection must be configured and verified.</p></div>
         </section>
       </div>
     </main>

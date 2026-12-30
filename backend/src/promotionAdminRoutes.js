@@ -1,11 +1,14 @@
 import express from "express";
+import { randomUUID } from "node:crypto";
+import { createAdminAuditOutboxEvent } from "./adminAuditOutbox.js";
 import { safePublicUrl } from "./safePublicUrl.js";
 
 const PLACEMENTS = new Set(["dashboard", "more_services", "airtime", "games", "gift_cards", "foreign_numbers", "cable_tv", "electricity", "fund_wallet", "both"]);
+const AUDIT_FIELDS = new Set(["label", "title", "description", "action", "imageUrl", "linkUrl", "placement", "order", "active"]);
 
-function badRequest(message) {
+function httpError(status, message) {
   const error = new Error(message);
-  error.status = 400;
+  error.status = status;
   return error;
 }
 
@@ -23,9 +26,15 @@ function validatePromotion(input) {
     || !Number.isInteger(order) || order < 0 || order > 100000
     || typeof input?.active !== "boolean"
     || (imageUrl && !safePublicUrl(imageUrl)) || (linkUrl && !safePublicUrl(linkUrl))) {
-    throw badRequest("The promotion details are invalid or incomplete.");
+    throw httpError(400, "The promotion details are invalid or incomplete.");
   }
   return { label, title, description, action, imageUrl: safePublicUrl(imageUrl), linkUrl: safePublicUrl(linkUrl), placement, order, active: input.active };
+}
+
+function validDocumentId(value) {
+  return typeof value === "string" && value.length > 0 && value !== "." && value !== ".."
+    && !value.includes("/") && !/^__.*__$/.test(value)
+    && Buffer.byteLength(value, "utf8") <= 1500;
 }
 
 export function createPromotionAdminRouter({ getDb, requireFirebaseAuth, requireAdmin }) {
@@ -35,58 +44,89 @@ export function createPromotionAdminRouter({ getDb, requireFirebaseAuth, require
   const router = express.Router();
   router.use(requireFirebaseAuth, requireAdmin);
 
-  router.post("/", async (req, res) => {
+  async function mutate(req, res, operation) {
     try {
-      const promotion = validatePromotion(req.body);
+      const db = getDb();
+      const actorUid = typeof req.firebaseUser?.uid === "string" ? req.firebaseUser.uid : "";
+      if (!actorUid) throw httpError(401, "A verified administrator identity is required.");
+
+      let promotion = null;
+      if (operation === "create" || operation === "update") promotion = validatePromotion(req.body);
+      if (operation === "active" && typeof req.body?.active !== "boolean") {
+        throw httpError(400, "Promotion active must be a boolean.");
+      }
+
+      const suppliedId = String(req.params.id || "").trim();
+      if (operation !== "create" && !validDocumentId(suppliedId)) {
+        throw httpError(400, "The promotion identifier is invalid.");
+      }
+      const ref = operation === "create"
+        ? db.collection("promotions").doc()
+        : db.collection("promotions").doc(suppliedId);
+      const auditEventId = randomUUID();
+      const auditRef = db.collection("adminAuditOutbox").doc(auditEventId);
       const timestamp = new Date().toISOString();
-      const ref = await getDb().collection("promotions").add({ ...promotion, createdAt: timestamp, updatedAt: timestamp });
-      req.adminAuditResourceId = ref.id;
-      return res.set("Cache-Control", "no-store").status(201).json({ id: ref.id, promotion });
+
+      const result = await db.runTransaction(async (transaction) => {
+        if (operation !== "create") {
+          const snapshot = await transaction.get(ref);
+          if (!snapshot.exists) throw httpError(404, "The promotion was not found.");
+        }
+
+        let response;
+        if (operation === "create") {
+          transaction.create(ref, { ...promotion, createdAt: timestamp, updatedAt: timestamp });
+          response = { id: ref.id, promotion };
+        } else if (operation === "update") {
+          transaction.set(ref, { ...promotion, updatedAt: timestamp }, { merge: true });
+          response = { id: ref.id, promotion };
+        } else if (operation === "active") {
+          transaction.set(ref, { active: req.body.active, updatedAt: timestamp }, { merge: true });
+          response = { id: ref.id, active: req.body.active };
+        } else {
+          transaction.delete(ref);
+          response = { id: ref.id, deleted: true };
+        }
+
+        transaction.create(auditRef, createAdminAuditOutboxEvent({
+          eventId: auditEventId,
+          action: operation === "create" ? "promotion_created"
+            : operation === "delete" ? "promotion_deleted"
+              : operation === "active" ? "promotion_active_changed" : "promotion_updated",
+          actorUid,
+          resourceType: "promotions",
+          resourceId: ref.id,
+          changedFields: operation === "delete" ? []
+            : operation === "active" ? ["active"]
+              : Object.keys(promotion).filter((field) => AUDIT_FIELDS.has(field)),
+          method: operation === "create" ? "POST"
+            : operation === "delete" ? "DELETE"
+              : operation === "active" ? "PATCH" : "PUT",
+          occurredAt: timestamp,
+        }));
+        return response;
+      });
+
+      req.adminAuditDurable = true;
+      return res.set("Cache-Control", "no-store")
+        .status(operation === "create" ? 201 : 200).json(result);
     } catch (error) {
       const status = Number.isInteger(error?.status) ? error.status : 500;
-      if (status === 500) console.error("Admin promotion create failed:", error?.message);
-      return res.status(status).json({ error: status === 500 ? "Unable to save the promotion." : error.message });
+      if (status === 500) console.error("Admin promotion mutation failed:", error?.code || "write_failed");
+      const messages = {
+        create: "Unable to save the promotion.",
+        update: "Unable to update the promotion.",
+        active: "Unable to update the promotion status.",
+        delete: "Unable to delete the promotion.",
+      };
+      return res.status(status).json({ error: status === 500 ? messages[operation] : error.message });
     }
-  });
+  }
 
-  router.put("/:id", async (req, res) => {
-    try {
-      const promotion = validatePromotion(req.body);
-      const ref = getDb().collection("promotions").doc(req.params.id);
-      if (!(await ref.get()).exists) return res.status(404).json({ error: "The promotion was not found." });
-      await ref.set({ ...promotion, updatedAt: new Date().toISOString() }, { merge: true });
-      return res.set("Cache-Control", "no-store").json({ id: ref.id, promotion });
-    } catch (error) {
-      const status = Number.isInteger(error?.status) ? error.status : 500;
-      if (status === 500) console.error("Admin promotion update failed:", error?.message);
-      return res.status(status).json({ error: status === 500 ? "Unable to update the promotion." : error.message });
-    }
-  });
+  router.post("/", (req, res) => mutate(req, res, "create"));
+  router.put("/:id", (req, res) => mutate(req, res, "update"));
+  router.patch("/:id/active", (req, res) => mutate(req, res, "active"));
+  router.delete("/:id", (req, res) => mutate(req, res, "delete"));
 
-  router.patch("/:id/active", async (req, res) => {
-    try {
-      if (typeof req.body?.active !== "boolean") throw badRequest("Promotion active must be a boolean.");
-      const ref = getDb().collection("promotions").doc(req.params.id);
-      if (!(await ref.get()).exists) return res.status(404).json({ error: "The promotion was not found." });
-      await ref.set({ active: req.body.active, updatedAt: new Date().toISOString() }, { merge: true });
-      return res.set("Cache-Control", "no-store").json({ id: ref.id, active: req.body.active });
-    } catch (error) {
-      const status = Number.isInteger(error?.status) ? error.status : 500;
-      if (status === 500) console.error("Admin promotion status update failed:", error?.message);
-      return res.status(status).json({ error: status === 500 ? "Unable to update the promotion status." : error.message });
-    }
-  });
-
-  router.delete("/:id", async (req, res) => {
-    try {
-      const ref = getDb().collection("promotions").doc(req.params.id);
-      if (!(await ref.get()).exists) return res.status(404).json({ error: "The promotion was not found." });
-      await ref.delete();
-      return res.set("Cache-Control", "no-store").json({ id: ref.id, deleted: true });
-    } catch (error) {
-      console.error("Admin promotion delete failed:", error?.message);
-      return res.status(500).json({ error: "Unable to delete the promotion." });
-    }
-  });
   return router;
 }

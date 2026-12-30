@@ -1,51 +1,43 @@
 import express from "express";
+import { createAdminReadAccessMiddleware } from "../adminReadAccessAudit.js";
+import { createBoundedUserRateLimiter } from "../security/boundedUserRateLimiter.js";
 
 const REQUEST_ID_PATTERN = /^[a-f0-9]{64}$/;
 const OTP_PATTERN = /^\d{6}$/;
 
 function createUserRateLimit({ windowMs, maxRequests, operation }) {
-  const buckets = new Map();
-  return (req, res, next) => {
-    const uid = typeof req.firebaseUser?.uid === "string" ? req.firebaseUser.uid : "";
-    const requestId = typeof req.params?.requestId === "string" ? req.params.requestId : "";
-    const key = uid + ":" + operation + ":" + requestId;
-    const now = Date.now();
-    let bucket = buckets.get(key);
-    if (!bucket || now - bucket.startedAt >= windowMs) {
-      bucket = { startedAt: now, count: 0 };
-      buckets.set(key, bucket);
-    }
-    bucket.count += 1;
-    if (bucket.count > maxRequests) {
-      return res.status(429).set("Cache-Control", "no-store").json({
-        error: "Too many transfer approval attempts. Please wait before trying again.",
-        code: "TRANSFER_APPROVAL_RATE_LIMITED",
-      });
-    }
-    if (buckets.size > 5000) {
-      for (const [entryKey, entry] of buckets) {
-        if (now - entry.startedAt >= windowMs) buckets.delete(entryKey);
-        if (buckets.size <= 4000) break;
-      }
-    }
-    return next();
-  };
+  return createBoundedUserRateLimiter({
+    windowMs, maxRequests,
+    keyFor: (req) => (req.firebaseUser?.uid || "") + ":" + operation + ":" + (req.params?.requestId || ""),
+    message: "Too many transfer approval attempts. Please wait before trying again.",
+    code: "TRANSFER_APPROVAL_RATE_LIMITED",
+    noStore: true,
+  });
 }
 
 function sendApprovalError(res, error, fallback) {
   const code = typeof error?.code === "string" ? error.code : "";
   const status = code === "WITHDRAWAL_NOT_FOUND" ? 404
-    : ["WITHDRAWAL_OTP_NOT_PENDING", "OTP_APPROVAL_IN_PROGRESS"].includes(code) ? 409
+    : ["WITHDRAWAL_OTP_NOT_PENDING", "OTP_APPROVAL_IN_PROGRESS", "OTP_APPROVAL_CLAIM_STATE_INVALID",
+      "OTP_APPROVAL_RECONCILIATION_REQUIRED", "OTP_FINALIZATION_RATE_LIMIT_STATE_INVALID", "OTP_RESEND_IN_PROGRESS",
+      "TRANSFER_OTP_RESEND_RECONCILIATION_REQUIRED"].includes(code) ? 409
       : code === "TRANSFER_OTP_INVALID" ? 400
-        : code === "TRANSFER_OTP_RATE_LIMITED" ? 429
+        : ["TRANSFER_OTP_RATE_LIMITED", "TRANSFER_OTP_RESEND_RATE_LIMITED"].includes(code) ? 429
           : 503;
   const message = [
     "WITHDRAWAL_NOT_FOUND",
     "WITHDRAWAL_OTP_NOT_PENDING",
     "OTP_APPROVAL_IN_PROGRESS",
+    "OTP_APPROVAL_CLAIM_STATE_INVALID",
+    "OTP_APPROVAL_RECONCILIATION_REQUIRED",
+    "OTP_FINALIZATION_RATE_LIMIT_STATE_INVALID",
+    "TRANSFER_OTP_RATE_LIMITED",
+    "OTP_RESEND_IN_PROGRESS",
+    "TRANSFER_OTP_RESEND_RECONCILIATION_REQUIRED",
     "TRANSFER_OTP_INVALID",
     "TRANSFER_OTP_FINALIZATION_FAILED",
     "TRANSFER_OTP_RESEND_FAILED",
+    "TRANSFER_OTP_ATTEMPT_RECORDING_FAILED",
   ].includes(code) && typeof error?.message === "string"
     ? error.message
     : fallback;
@@ -58,9 +50,10 @@ function sendApprovalError(res, error, fallback) {
 export function createPaystackTransferApprovalRouter({
   requireFirebaseAuth,
   requireSuperAdmin,
+  recordReadAccess,
   withdrawalService,
 }) {
-  if (typeof requireFirebaseAuth !== "function" || typeof requireSuperAdmin !== "function") {
+  if (typeof requireFirebaseAuth !== "function" || typeof requireSuperAdmin !== "function" || typeof recordReadAccess !== "function") {
     throw new TypeError("Super administrator authentication middleware is required.");
   }
   if (!withdrawalService
@@ -76,7 +69,7 @@ export function createPaystackTransferApprovalRouter({
 
   router.get("/admin/paystack-transfer-approvals", createUserRateLimit({
     windowMs: 60_000, maxRequests: 30, operation: "list",
-  }), async (_req, res) => {
+  }), createAdminReadAccessMiddleware({ recordReadAccess, action: "paystack_transfer_approvals_page" }), async (_req, res) => {
     try {
       const approvals = await withdrawalService.listPaystackTransferApprovals();
       return res.set("Cache-Control", "no-store").json({ approvals });
@@ -116,6 +109,7 @@ export function createPaystackTransferApprovalRouter({
     try {
       const result = await withdrawalService.resendPaystackTransferOtp({
         requestId: req.params.requestId,
+        operatorUid: req.firebaseUser.uid,
       });
       return res.set("Cache-Control", "no-store").json(result);
     } catch (error) {

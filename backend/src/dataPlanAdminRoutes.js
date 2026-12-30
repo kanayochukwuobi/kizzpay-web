@@ -1,6 +1,9 @@
 import express from "express";
+import { randomUUID } from "node:crypto";
+import { createAdminAuditOutboxEvent } from "./adminAuditOutbox.js";
 import { dataPlanCategoryDocumentId, normalizeDataPlanCategoryKey } from "./dataPlanCategoryModel.js";
 import { createDataPlanCursorCodec } from "./dataPlanCursor.js";
+import { createAdminReadAccessMiddleware } from "./adminReadAccessAudit.js";
 
 const ADMIN_PAGE_SIZE = 50;
 const MIGRATION_STATE_PATH = "catalogueMigrationState/dataPlanCategories";
@@ -10,6 +13,31 @@ function httpError(status, message) {
   const error = new Error(message);
   error.status = status;
   return error;
+}
+
+function mapAdminPlan({ id, data = {} }) {
+  const legacyCode = typeof data.code === "string" ? data.code : "";
+  const categoryOrder = Number(data.categoryOrder);
+  const sortOrder = Number(data.sortOrder);
+  const price = Number(data.price);
+  return {
+    id,
+    name: typeof data.name === "string" ? data.name : "",
+    networkId: typeof data.networkId === "string" ? data.networkId : "",
+    networkCode: typeof data.networkCode === "string" ? data.networkCode : legacyCode,
+    networkName: typeof data.networkName === "string" ? data.networkName : "",
+    ...(legacyCode ? { code: legacyCode } : {}),
+    dataAmount: String(data.dataAmount || data.volume || ""),
+    validity: typeof data.validity === "string" ? data.validity : "",
+    price: Number.isFinite(price) && price >= 0 ? price : 0,
+    category: typeof data.category === "string" ? data.category : "",
+    categoryLabel: typeof data.categoryLabel === "string" ? data.categoryLabel : "",
+    categoryOrder: Number.isFinite(categoryOrder) && categoryOrder >= 0 ? categoryOrder : 0,
+    description: typeof data.description === "string" ? data.description : "",
+    featured: data.featured === true,
+    sortOrder: Number.isFinite(sortOrder) && sortOrder >= 0 ? sortOrder : 0,
+    status: data.status === "active" ? "active" : "disabled",
+  };
 }
 
 function validatePlan(input) {
@@ -24,18 +52,22 @@ function validatePlan(input) {
   const sortOrder = Number(input?.sortOrder ?? 0);
   const status = input?.status ?? "active";
 
-  if (!name || name.length > 100 || !networkId || !dataAmount || !validity
-    || !categoryLabel || !categoryKey || !Number.isFinite(price) || price <= 0
-    || !Number.isFinite(categoryOrder) || categoryOrder < 0
-    || !Number.isFinite(sortOrder) || sortOrder < 0
+  const description = String(input?.description || "").trim();
+  if (!name || name.length > 100 || !networkId || networkId.length > 128
+    || networkId.includes("/") || networkId === "." || networkId === ".."
+    || !dataAmount || dataAmount.length > 40 || !validity || validity.length > 40
+    || !categoryLabel || categoryLabel.length > 60 || !categoryKey
+    || !Number.isFinite(price) || price <= 0 || price > 100_000_000
+    || !Number.isSafeInteger(categoryOrder) || categoryOrder < 0 || categoryOrder > 100_000
+    || !Number.isSafeInteger(sortOrder) || sortOrder < 0 || sortOrder > 100_000
+    || description.length > 240
     || !["active", "disabled"].includes(status)
     || (input?.featured !== undefined && typeof input.featured !== "boolean")) {
     throw httpError(400, "The data plan details are invalid or incomplete.");
   }
   return {
     name, networkId, dataAmount, validity, price, category: categoryKey,
-    categoryLabel, categoryOrder, sortOrder, status,
-    description: String(input?.description || "").trim(),
+    categoryLabel, categoryOrder, sortOrder, status, description,
     featured: input?.featured === true,
   };
 }
@@ -75,9 +107,9 @@ function combineDeltas(items) {
 }
 
 export function createDataPlanAdminRouter({
-  getDb, requireFirebaseAuth, requireAdmin, readCollectionPage, readDocument, cursorSecret,
+  getDb, requireFirebaseAuth, requireAdmin, recordReadAccess, readCollectionPage, readDocument, cursorSecret,
 }) {
-  if (typeof getDb !== "function" || !requireFirebaseAuth || !requireAdmin) {
+  if (typeof getDb !== "function" || !requireFirebaseAuth || !requireAdmin || typeof recordReadAccess !== "function") {
     throw new TypeError("Firestore and administrator middleware are required.");
   }
   if (typeof readCollectionPage !== "function" || typeof readDocument !== "function") {
@@ -89,7 +121,7 @@ export function createDataPlanAdminRouter({
   const router = express.Router();
   router.use(requireFirebaseAuth, requireAdmin);
 
-  router.get("/", async (req, res) => {
+  router.get("/", createAdminReadAccessMiddleware({ recordReadAccess, action: "admin_data_plans_page" }), async (req, res) => {
     if (!cursorCodec) {
       return res.status(503).json({ error: "Admin catalogue pagination is not configured." });
     }
@@ -115,12 +147,7 @@ export function createDataPlanAdminRouter({
         limit: ADMIN_PAGE_SIZE,
         startAfter,
       });
-      const plans = page.documents.map(({ id, data = {} }) => ({
-        id,
-        ...data,
-        dataAmount: String(data.dataAmount || data.volume || ""),
-        status: data.status === "active" ? "active" : "disabled",
-      }));
+      const plans = page.documents.map(mapAdminPlan);
       const nextCursor = page.hasMore && page.nextCursor
         ? cursorCodec.encode({ ...ADMIN_CURSOR_SCOPE, values: page.nextCursor })
         : null;
@@ -143,6 +170,12 @@ export function createDataPlanAdminRouter({
       }
       const input = operation === "delete" || operation === "status"
         ? null : validatePlan(req.body);
+      const actorUid = typeof req.firebaseUser?.uid === "string" ? req.firebaseUser.uid : "";
+      if (!actorUid) throw httpError(401, "A verified administrator identity is required.");
+      // Created once per request, outside the transaction callback, so Firestore
+      // transaction retries reuse the same outbox document identity.
+      const auditEventId = randomUUID();
+      const auditRef = db.collection("adminAuditOutbox").doc(auditEventId);
 
       const result = await db.runTransaction(async (transaction) => {
         const migrationStateRef = db.doc("catalogueMigrationState/dataPlanCategories");
@@ -241,19 +274,46 @@ export function createDataPlanAdminRouter({
           }, { merge: true });
         }
 
+        const timestamp = new Date().toISOString();
+        let mutationResult;
         if (operation === "delete") {
           transaction.delete(planRef);
-          return { id: planRef.id, deleted: true };
+          mutationResult = { id: planRef.id, deleted: true };
+        } else {
+          transaction.set(planRef, {
+            ...next,
+            ...(current ? {} : { createdAt: timestamp }),
+            updatedAt: timestamp,
+          }, { merge: false });
+          mutationResult = { id: planRef.id, plan: next };
         }
-        const timestamp = new Date().toISOString();
-        transaction.set(planRef, {
-          ...next,
-          ...(current ? {} : { createdAt: timestamp }),
-          updatedAt: timestamp,
-        }, { merge: false });
-        return { id: planRef.id, plan: next };
+
+        const safeChangedFields = Object.keys(
+          req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : {},
+        )
+          .filter((field) => /^[a-zA-Z][a-zA-Z0-9_]{0,49}$/.test(field)
+            && !/password|token|secret|otp|email|phone|nin|bvn|identity|account|card|payment|pin|credential|authorization/i.test(field))
+          .slice(0, 30)
+          .sort();
+        transaction.create(auditRef, createAdminAuditOutboxEvent({
+          eventId: auditEventId,
+          action: operation === "create" ? "data_plan_created"
+            : operation === "delete" ? "data_plan_deleted"
+              : operation === "status" ? "data_plan_status_changed" : "data_plan_updated",
+          actorUid,
+          resourceType: "dataPlans",
+          resourceId: planRef.id,
+          changedFields: operation === "delete" ? [] : safeChangedFields,
+          method: operation === "create" ? "POST"
+            : operation === "delete" ? "DELETE"
+              : operation === "status" ? "PATCH" : "PUT",
+          occurredAt: timestamp,
+        }));
+        return mutationResult;
       });
 
+      // Both writes committed. Suppress the legacy post-response success event.
+      req.adminAuditDurable = true;
       return res.set("Cache-Control", "no-store").status(operation === "create" ? 201 : 200).json(result);
     } catch (error) {
       const status = Number.isInteger(error?.status) ? error.status : 500;

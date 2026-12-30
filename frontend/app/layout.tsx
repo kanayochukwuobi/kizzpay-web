@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 import "./auth.css";
 import "./dashboard.css";
+import "./admin/admin-workspace.css";
 import { AuthProvider } from "@/components/AuthProvider";
 
 export const metadata: Metadata = {

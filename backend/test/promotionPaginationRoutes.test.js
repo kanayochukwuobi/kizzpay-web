@@ -5,10 +5,10 @@ import { createServer } from "node:http";
 import { createPromotionPaginationRouter } from "../src/promotionPaginationRoutes.js";
 
 const SECRET = "test-only-promotion-cursor-secret-32-bytes";
-async function withApi({ readCollectionPage = async () => ({ documents: [], hasMore: false, nextCursor: null }), cursorSecret = SECRET, pageSize = 2 } = {}, run) {
+async function withApi({ readCollectionPage = async () => ({ documents: [], hasMore: false, nextCursor: null }), cursorSecret = SECRET, pageSize = 2, recordReadAccess = async () => {} } = {}, run) {
   const app = express();
   app.use("/api", createPromotionPaginationRouter({
-    readCollectionPage, cursorSecret, customerPageSize: pageSize, adminPageSize: pageSize,
+    readCollectionPage, cursorSecret, recordReadAccess, customerPageSize: pageSize, adminPageSize: pageSize,
     requireFirebaseAuth: (_req, _res, next) => next(),
     requireAdmin: (_req, _res, next) => next(),
   }));
@@ -93,6 +93,25 @@ test("admin promotion page is bounded and includes inactive campaigns", async ()
     assert.deepEqual(query[1].filters, []);
     assert.deepEqual(query[1].orderBy, [{ field: "__name__", direction: "asc" }]);
     assert.equal(query[1].limit, 2);
+  });
+});
+
+test("admin promotion listing is audited before reading and fails closed on audit error", async () => {
+  const order = [];
+  await withApi({
+    recordReadAccess: async (_req, action) => { order.push("audit:" + action); },
+    readCollectionPage: async () => { order.push("read:promotions"); return { documents: [], hasMore: false, nextCursor: null }; },
+  }, async (base) => {
+    assert.equal((await fetch(base + "/api/admin/promotions/page")).status, 200);
+    assert.deepEqual(order, ["audit:admin_promotions_page", "read:promotions"]);
+  });
+  let sourceRead = false;
+  await withApi({
+    recordReadAccess: async () => { throw new Error("audit unavailable"); },
+    readCollectionPage: async () => { sourceRead = true; return { documents: [], hasMore: false, nextCursor: null }; },
+  }, async (base) => {
+    assert.equal((await fetch(base + "/api/admin/promotions/page")).status, 503);
+    assert.equal(sourceRead, false);
   });
 });
 

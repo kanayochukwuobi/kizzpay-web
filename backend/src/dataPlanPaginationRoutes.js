@@ -1,9 +1,16 @@
 import express from "express";
 import { createDataPlanCursorCodec } from "./dataPlanCursor.js";
 import { normalizeDataPlanCategoryKey } from "./dataPlanCategoryModel.js";
+import { inspectServiceAvailability } from "./catalogueAvailability.js";
 
 const PAGE_SIZE = 24;
 const MIGRATION_STATE_PATH = "catalogueMigrationState/dataPlanCategories";
+
+function validDocumentId(value) {
+  return typeof value === "string" && value.length > 0
+    && value !== "." && value !== ".." && !value.includes("/")
+    && !/^__.*__$/.test(value) && Buffer.byteLength(value, "utf8") <= 1500;
+}
 
 function mapPlan(document) {
   const data = document.data || {};
@@ -26,6 +33,7 @@ function mapPlan(document) {
 
 export function createDataPlanPaginationRouter({
   readCollectionPage,
+  readServiceCataloguePage = readCollectionPage,
   readDocument,
   cursorSecret,
   pageSize = PAGE_SIZE,
@@ -56,9 +64,20 @@ export function createDataPlanPaginationRouter({
     return true;
   }
 
+  async function requireActiveNetwork(networkId, res) {
+    const network = await readDocument("airtimeNetworks/" + networkId);
+    const data = network?.data || {};
+    const status = data.status || (data.active === true ? "active" : "disabled");
+    if (!network || status !== "active") {
+      res.status(404).json({ error: "The selected network is unavailable." });
+      return false;
+    }
+    return true;
+  }
+
   router.get("/data-plan-categories", async (req, res) => {
     const networkId = String(req.query.networkId || "").trim();
-    if (!networkId || networkId.length > 128) {
+    if (!networkId || networkId.length > 128 || !validDocumentId(networkId)) {
       return res.status(400).json({ error: "A valid networkId is required." });
     }
     if (!cursorCodec) {
@@ -66,6 +85,10 @@ export function createDataPlanPaginationRouter({
     }
     try {
       if (!await requireMigrationReady(res)) return;
+      const service = await inspectServiceAvailability(readServiceCataloguePage, "Mobile Data");
+      if (service.inconsistent) return res.status(503).json({ error: "Mobile Data availability is temporarily unavailable." });
+      if (!service.active) return res.status(404).json({ error: "Mobile Data is currently unavailable." });
+      if (!await requireActiveNetwork(networkId, res)) return;
       const categoryPage = await readCollectionPage("dataPlanCategories", {
         filters: [["networkId", "==", networkId]],
         orderBy: [{ field: "__name__", direction: "asc" }],
@@ -98,7 +121,7 @@ export function createDataPlanPaginationRouter({
     const networkId = String(req.query.networkId || "").trim();
     const category = normalizeDataPlanCategoryKey(req.query.category);
     const token = req.query.cursor === undefined ? "" : String(req.query.cursor);
-    if (!networkId || networkId.length > 128 || !category) {
+    if (!networkId || networkId.length > 128 || !validDocumentId(networkId) || !category) {
       return res.status(400).json({ error: "A valid networkId and category are required." });
     }
     if (!cursorCodec) {
@@ -120,6 +143,10 @@ export function createDataPlanPaginationRouter({
 
     try {
       if (!await requireMigrationReady(res)) return;
+      const service = await inspectServiceAvailability(readCollectionPage, "Mobile Data");
+      if (service.inconsistent) return res.status(503).json({ error: "Mobile Data availability is temporarily unavailable." });
+      if (!service.active) return res.status(404).json({ error: "Mobile Data is currently unavailable." });
+      if (!await requireActiveNetwork(networkId, res)) return;
       const page = await readCollectionPage("dataPlans", {
         filters: [
           ["networkId", "==", networkId],

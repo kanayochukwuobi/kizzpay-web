@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 
 const scrypt = promisify(scryptCallback);
 const PIN_PATTERN = /^\d{4}$/;
+const PIN_SALT_PATTERN = /^[a-f0-9]{32}$/i;
 const LOCK_THRESHOLD = 5;
 const LOCK_DURATION_MS = 30 * 60 * 1000;
 
@@ -25,6 +26,29 @@ function assertPin(pin) {
   if (typeof pin !== "string" || !PIN_PATTERN.test(pin)) {
     throw new TypeError("Use a four-digit transaction PIN.");
   }
+}
+
+function assertNewPin(pin) {
+  assertPin(pin);
+  const digits = pin.split("").map(Number);
+  const repeated = digits.every((digit) => digit === digits[0]);
+  const ascending = digits.every((digit, index) => index === 0 || digit === digits[index - 1] + 1);
+  const descending = digits.every((digit, index) => index === 0 || digit === digits[index - 1] - 1);
+  const commonPatterns = new Set(["1212", "2020", "2580", "0852", "1470", "7410", "2468", "1357", "6969"]);
+  if (repeated || ascending || descending || commonPatterns.has(pin)) {
+    throw pinError("Choose a less predictable four-digit transaction PIN.", "TRANSACTION_PIN_TOO_WEAK");
+  }
+}
+
+function isValidStoredPinRecord(value) {
+  if (!value || typeof value !== "object"
+    || typeof value.pinSalt !== "string" || !PIN_SALT_PATTERN.test(value.pinSalt)
+    || typeof value.pinHash !== "string"
+    || !Number.isSafeInteger(value.failedAttempts) || value.failedAttempts < 0
+    || !Number.isSafeInteger(value.lockedUntil) || value.lockedUntil < 0) return false;
+
+  const decoded = Buffer.from(value.pinHash, "base64");
+  return decoded.length === 64 && decoded.toString("base64") === value.pinHash;
 }
 
 export function createTransactionPinService({
@@ -52,6 +76,10 @@ export function createTransactionPinService({
     }
   }
 
+  function invalidStoredRecord() {
+    return pinError("Transaction PIN security data requires support review.", "TRANSACTION_PIN_RECORD_INVALID");
+  }
+
   async function deriveHash(pin, salt) {
     const keyedInput = createHmac("sha256", pepper).update(pin, "utf8").digest();
     const derived = await scrypt(keyedInput, Buffer.from(salt, "hex"), 64, {
@@ -64,13 +92,13 @@ export function createTransactionPinService({
     const snapshot = await getRef(uid).get();
     return Object.freeze({
       available: configured,
-      isSet: snapshot.exists === true && typeof snapshot.data()?.pinHash === "string",
+      isSet: snapshot.exists === true && isValidStoredPinRecord(snapshot.data()),
     });
   }
 
   async function setPin({ uid, pin, confirmPin }) {
     requireConfigured();
-    assertPin(pin);
+    assertNewPin(pin);
     assertPin(confirmPin);
     if (pin !== confirmPin) {
       throw pinError("The PIN entries do not match.", "TRANSACTION_PIN_CONFIRMATION_MISMATCH");
@@ -100,11 +128,13 @@ export function createTransactionPinService({
     assertPin(pin);
     const ref = getRef(uid);
     const snapshot = await ref.get();
-    if (!snapshot.exists || typeof snapshot.data()?.pinHash !== "string") {
+    if (!snapshot.exists) {
       throw pinError("Set up your transaction PIN before making this withdrawal.", "TRANSACTION_PIN_NOT_SET");
     }
     const original = snapshot.data();
-    const lockUntil = Number(original.lockedUntil) || 0;
+    if (!isValidStoredPinRecord(original)) throw invalidStoredRecord();
+
+    const lockUntil = original.lockedUntil;
     if (lockUntil > now()) {
       throw pinError("Too many incorrect PIN attempts. Try again after the security lock expires.", "TRANSACTION_PIN_LOCKED", {
         retryAfterSeconds: Math.max(1, Math.ceil((lockUntil - now()) / 1000)),
@@ -121,10 +151,11 @@ export function createTransactionPinService({
         throw pinError("The transaction PIN has changed. Refresh and try again.", "TRANSACTION_PIN_STATE_CHANGED");
       }
       const latest = latestSnapshot.data();
+      if (!isValidStoredPinRecord(latest)) throw invalidStoredRecord();
       if (latest.pinSalt !== original.pinSalt || latest.pinHash !== original.pinHash) {
         throw pinError("The transaction PIN has changed. Refresh and try again.", "TRANSACTION_PIN_STATE_CHANGED");
       }
-      const latestLock = Number(latest.lockedUntil) || 0;
+      const latestLock = latest.lockedUntil;
       if (latestLock > now()) return { lockedUntil: latestLock };
 
       if (matches) {
@@ -132,7 +163,7 @@ export function createTransactionPinService({
         return { valid: true };
       }
       const attempts = latestLock > 0 && latestLock <= now()
-        ? 1 : (Number(latest.failedAttempts) || 0) + 1;
+        ? 1 : latest.failedAttempts + 1;
       const nextLockedUntil = attempts >= LOCK_THRESHOLD ? now() + LOCK_DURATION_MS : 0;
       transaction.update(ref, { failedAttempts: attempts, lockedUntil: nextLockedUntil, updatedAt: now() });
       return { valid: false, lockedUntil: nextLockedUntil };
@@ -151,7 +182,7 @@ export function createTransactionPinService({
 
   async function changePin({ uid, currentPin, newPin, confirmPin }) {
     requireConfigured();
-    assertPin(newPin);
+    assertNewPin(newPin);
     assertPin(confirmPin);
     if (newPin !== confirmPin) {
       throw pinError("The new PIN entries do not match.", "TRANSACTION_PIN_CONFIRMATION_MISMATCH");
@@ -166,11 +197,13 @@ export function createTransactionPinService({
       throw pinError("Set up your transaction PIN before changing it.", "TRANSACTION_PIN_NOT_SET");
     }
     const current = currentSnapshot.data();
+    if (!isValidStoredPinRecord(current)) throw invalidStoredRecord();
     const salt = makeRandomBytes(16).toString("hex");
     const pinHash = await deriveHash(newPin, salt);
     await db.runTransaction(async (transaction) => {
       const latestSnapshot = await transaction.get(ref);
-      if (!latestSnapshot.exists || latestSnapshot.data()?.pinHash !== current.pinHash
+      if (!latestSnapshot.exists || !isValidStoredPinRecord(latestSnapshot.data())
+        || latestSnapshot.data()?.pinHash !== current.pinHash
         || latestSnapshot.data()?.pinSalt !== current.pinSalt) {
         throw pinError("The transaction PIN changed during this update. Refresh and try again.", "TRANSACTION_PIN_STATE_CHANGED");
       }
