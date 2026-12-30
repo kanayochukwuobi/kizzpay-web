@@ -30,6 +30,18 @@ type ReconciliationRecord = {
   updatedAt: string | null;
 };
 
+type FundingRequestReconciliationRecord = {
+  id: string;
+  reference: string;
+  ownerUid: string;
+  amountMinor: number | null;
+  currency: string;
+  requestStatus: string;
+  integrity: string;
+  duplicateReferenceStatus: string;
+  createdAt: string | null;
+};
+
 function formatAmount(amountMinor: number | null, currency: string) {
   if (amountMinor === null || currency !== "NGN") return "Amount unavailable";
   return new Intl.NumberFormat("en-NG", {
@@ -49,8 +61,12 @@ export default function AdminPaymentReconciliationPage() {
   const [records, setRecords] = useState<ReconciliationRecord[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
+  const [fundingRequestRecords, setFundingRequestRecords] = useState<FundingRequestReconciliationRecord[]>([]);
+  const [fundingRequestNextCursor, setFundingRequestNextCursor] = useState<string | null>(null);
+  const [fundingRequestHasMore, setFundingRequestHasMore] = useState(false);
   const [checking, setChecking] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [loadingFundingRequestsMore, setLoadingFundingRequestsMore] = useState(false);
   const [notice, setNotice] = useState("");
 
   const requestPage = useCallback(async (cursor?: string) => {
@@ -74,12 +90,41 @@ export default function AdminPaymentReconciliationPage() {
     return result;
   }, [user, router]);
 
+  const requestFundingRequestPage = useCallback(async (cursor?: string) => {
+    if (!user) throw new Error("Your administrator session has expired. Sign in again.");
+    const token = await user.getIdToken();
+    const base = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+    const query = cursor ? "?cursor=" + encodeURIComponent(cursor) : "";
+    const response = await fetch(base + "/api/admin/payment-reconciliation/funding-requests/page" + query, {
+      headers: { Authorization: "Bearer " + token },
+      cache: "no-store",
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      if (response.status === 403) {
+        router.replace("/admin");
+        throw new Error("Funding-request reconciliation is restricted to authorized super administrators.");
+      }
+      if (response.status === 401) router.replace("/admin/login");
+      throw new Error(result.error || "Funding-request reconciliation could not be loaded.");
+    }
+    return result;
+  }, [user, router]);
+
   const loadFirstPage = useCallback(async () => {
-    const result = await requestPage();
+    const [result, fundingRequestResult] = await Promise.all([
+      requestPage(),
+      requestFundingRequestPage(),
+    ]);
     setRecords(Array.isArray(result.records) ? result.records as ReconciliationRecord[] : []);
     setNextCursor(typeof result.nextCursor === "string" ? result.nextCursor : null);
     setHasMore(result.hasMore === true);
-  }, [requestPage]);
+    setFundingRequestRecords(Array.isArray(fundingRequestResult.records)
+      ? fundingRequestResult.records as FundingRequestReconciliationRecord[] : []);
+    setFundingRequestNextCursor(typeof fundingRequestResult.nextCursor === "string"
+      ? fundingRequestResult.nextCursor : null);
+    setFundingRequestHasMore(fundingRequestResult.hasMore === true);
+  }, [requestPage, requestFundingRequestPage]);
 
   const loadMore = useCallback(async () => {
     if (!nextCursor || loadingMore) return;
@@ -100,6 +145,27 @@ export default function AdminPaymentReconciliationPage() {
       setLoadingMore(false);
     }
   }, [nextCursor, loadingMore, requestPage]);
+
+  const loadMoreFundingRequests = useCallback(async () => {
+    if (!fundingRequestNextCursor || loadingFundingRequestsMore) return;
+    setLoadingFundingRequestsMore(true);
+    try {
+      const result = await requestFundingRequestPage(fundingRequestNextCursor);
+      setFundingRequestRecords((current) => {
+        const known = new Set(current.map((record) => record.id));
+        const incoming = Array.isArray(result.records)
+          ? result.records as FundingRequestReconciliationRecord[] : [];
+        return [...current, ...incoming.filter((record) => !known.has(record.id))];
+      });
+      setFundingRequestNextCursor(typeof result.nextCursor === "string" ? result.nextCursor : null);
+      setFundingRequestHasMore(result.hasMore === true);
+      setNotice("");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not load more funding requests.");
+    } finally {
+      setLoadingFundingRequestsMore(false);
+    }
+  }, [fundingRequestNextCursor, loadingFundingRequestsMore, requestFundingRequestPage]);
 
   useEffect(() => {
     let cancelled = false;
@@ -177,6 +243,34 @@ export default function AdminPaymentReconciliationPage() {
           {hasMore && <div style={{ display: "flex", justifyContent: "center", paddingTop: 16 }}>
             <button type="button" className="kp-portal-secondary" onClick={loadMore} disabled={loadingMore}>
               {loadingMore ? "Loading..." : "Load older payments"}
+            </button>
+          </div>}
+        </section>
+
+        <section className="kp-portal-panel">
+          <div className="kp-portal-panel-heading">
+            <div>
+              <h2>Funding-request reservations</h2>
+              <p>Reverse check of each idempotency reservation against its payment parent.</p>
+            </div>
+          </div>
+          {fundingRequestRecords.length === 0 ? (
+            <p className="kp-portal-empty">No funding-request reservation records were found.</p>
+          ) : fundingRequestRecords.map((record) => (
+            <article className="kp-portal-promo-row" key={record.id}>
+              <div className="kp-portal-promo-placeholder"><ShieldCheck size={20} /></div>
+              <div className="kp-portal-promo-copy">
+                <b>{formatAmount(record.amountMinor, record.currency)} · {label(record.integrity)}</b>
+                <span>Reservation: {label(record.requestStatus)} · Duplicate reference: {label(record.duplicateReferenceStatus)}</span>
+                <span>Reference: {record.reference} · Customer: {record.ownerUid}</span>
+                <span>{record.createdAt ? "Created " + new Date(record.createdAt).toLocaleString() : "Creation time unavailable"}</span>
+              </div>
+              <span className="kp-portal-status">{record.integrity === "matching" && record.duplicateReferenceStatus === "unique" ? "matched" : "review"}</span>
+            </article>
+          ))}
+          {fundingRequestHasMore && <div style={{ display: "flex", justifyContent: "center", paddingTop: 16 }}>
+            <button type="button" className="kp-portal-secondary" onClick={loadMoreFundingRequests} disabled={loadingFundingRequestsMore}>
+              {loadingFundingRequestsMore ? "Loading..." : "Load older reservations"}
             </button>
           </div>}
         </section>
