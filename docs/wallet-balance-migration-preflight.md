@@ -210,7 +210,7 @@ It must not clear, delete, reset, or complete a marker, and must not retry the o
 
 ## 11. Fixture-based test coverage
 
-The fixture suite in `backend/test/walletBalancePreflight.test.js` currently contains 17 tests covering:
+The fixture suite in `backend/test/walletBalancePreflight.test.js` currently exercises 23 test cases covering:
 
 1. A consistent snapshot is reported as `READY_FOR_MANUAL_REVIEW`, with a masked owner key and `migrationAuthorized: false`.
 2. Owner discovery includes users and owners found only in ledger, payment, funding-request, withdrawal-request, wallet-summary, and migration-marker collections.
@@ -229,8 +229,14 @@ The fixture suite in `backend/test/walletBalancePreflight.test.js` currently con
 15. Duplicate withdrawal references are rejected.
 16. A `running` migration marker is blocked and remains unchanged.
 17. Orphan documents are reported without exposing their raw document IDs.
+18. Negative ledger-derived balances are blocked.
+19. Cumulative ledger totals that exceed JavaScript safe-integer bounds are blocked.
+20. Unsupported migration-marker versions are blocked without being changed.
+21. Unknown payment and withdrawal statuses are classified for manual review.
+22. A failed withdrawal with an unexpected deterministic ledger journal is blocked.
+23. A reversed withdrawal with an unexpected deterministic ledger journal is blocked.
 
-The suite is automatically included by `backend/scripts/runUnitTests.js`, which discovers `*.test.js` files. It has not been executed in this work session. Negative-balance/overflow, unsupported marker versions, unknown status values, and failed/reversed-withdrawal journal cases remain additional fixture coverage to add. Pagination and Firestore read failures belong to the future collector and are not exercised by this pure analyzer suite.
+The suite is automatically included by `backend/scripts/runUnitTests.js`, which discovers `*.test.js` files. It has not been executed in this work session. Pagination and Firestore read failures belong to the future collector and are not exercised by this pure analyzer suite.
 
 These tests use static fixture data only. They do not initialize a provider, create checkout sessions, post ledger entries, mutate wallet balances, or call any payment/withdrawal settlement path.
 
