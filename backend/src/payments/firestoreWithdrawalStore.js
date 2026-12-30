@@ -1,12 +1,22 @@
 import { createHash, randomUUID } from "node:crypto";
+import {
+  createAdminAuditOutboxEvent,
+  createWithdrawalReversalAuditOutboxEvent,
+  createWithdrawalServiceAuditOutboxEvent,
+} from "../adminAuditOutbox.js";
 import { createLedgerTransaction } from "../wallet/ledgerModel.js";
 import { buildWalletBalanceDocumentId, buildWalletBalanceMigrationDocumentId } from "../wallet/walletBalanceIds.js";
 import { buildLedgerDocumentId } from "../wallet/firestoreLedgerStore.js";
+import { containsLegacyWalletField } from "../wallet/legacyWalletFieldDetector.js";
 
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const validOwner = (value) => typeof value === "string" && value.trim().length > 0 && value.length <= 128;
 const validId = (value) => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 const validTransferCode = (value) => typeof value === "string" && /^TRF_[A-Za-z0-9_-]{4,100}$/.test(value);
+const validUuid = (value) => typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+const OTP_RESEND_LEASE_MS = 120_000;
+const OTP_RESEND_OUTCOMES = new Set(["provider_acknowledged", "provider_outcome_unknown"]);
+const MAX_ACTIVE_RESERVATIONS_FOR_ADMIN_INTEGRITY = 500;
 const PROVIDER_VERIFICATION_REASONS = new Set([
   "wrong_provider_environment",
   "reference_mismatch",
@@ -25,10 +35,11 @@ function fail(message, code) {
 }
 
 function balanceParts(data, ownerUid) {
-  const reservedMinor = data.reservedMinor === undefined ? 0 : data.reservedMinor;
+  const reservedMinor = data.reservedMinor;
   if (data.ownerUid !== ownerUid || data.walletType !== "spend" || data.currency !== "NGN"
     || !Number.isSafeInteger(data.balanceMinor) || data.balanceMinor < 0
-    || !Number.isSafeInteger(reservedMinor) || reservedMinor < 0 || reservedMinor > data.balanceMinor) {
+    || !Object.hasOwn(data, "reservedMinor") || !Number.isSafeInteger(reservedMinor)
+    || reservedMinor < 0 || reservedMinor > data.balanceMinor) {
     throw fail("The stored Spend Wallet balance is invalid.", "WALLET_BALANCE_SUMMARY_INVALID");
   }
   return { balanceMinor: data.balanceMinor, reservedMinor };
@@ -76,7 +87,156 @@ function timestampMillis(value) {
   return NaN;
 }
 
-function adminWithdrawalView(id, data, nowMs) {
+function matchesLedgerTransaction(actual, expected) {
+  if (!actual || typeof actual !== "object"
+    || actual.schemaVersion !== expected.schemaVersion
+    || actual.ownerUid !== expected.ownerUid
+    || actual.transactionType !== expected.transactionType
+    || actual.idempotencyKey !== expected.idempotencyKey
+    || actual.currency !== expected.currency
+    || actual.totalMinor !== expected.totalMinor
+    || actual.createdAt !== expected.createdAt
+    || !Array.isArray(actual.entries)
+    || actual.entries.length !== expected.entries.length) return false;
+
+  const entryFields = [
+    "accountKind", "accountId", "ownerUid", "walletType",
+    "systemAccount", "currency", "direction", "amountMinor",
+  ];
+  return expected.entries.every((entry, index) =>
+    entryFields.every((field) => actual.entries[index]?.[field] === entry[field])
+  );
+}
+
+/**
+ * Read-only check that a withdrawal's saved ledger link agrees with the
+ * deterministic wallet journal expected from the request details.
+ * This function never writes to financial records.
+ */
+/**
+ * Compares the owner's aggregate held balance with all active withdrawal
+ * requests. This is a read-only diagnostic; it does not repair or release funds.
+ */
+async function readOwnerReservationIntegrity(db, ownerUid) {
+  if (!validOwner(ownerUid)) return "invalid_request_record";
+  try {
+    const normalizedOwner = ownerUid.trim();
+    const activeSnapshot = await db.collection("withdrawalRequests")
+      .where("ownerUid", "==", normalizedOwner)
+      .where("status", "in", ["reserved", "pending"])
+      .limit(MAX_ACTIVE_RESERVATIONS_FOR_ADMIN_INTEGRITY + 1)
+      .get();
+    const activeDocuments = Array.isArray(activeSnapshot.docs) ? activeSnapshot.docs : [];
+    if (activeDocuments.length > MAX_ACTIVE_RESERVATIONS_FOR_ADMIN_INTEGRITY) {
+      return "verification_limit_exceeded";
+    }
+
+    let expectedReservedMinor = 0;
+    for (const document of activeDocuments) {
+      const request = document.data() || {};
+      if (request.ownerUid !== normalizedOwner
+        || !Number.isSafeInteger(request.amountMinor) || request.amountMinor <= 0) {
+        return "invalid_active_request";
+      }
+      expectedReservedMinor += request.amountMinor;
+      if (!Number.isSafeInteger(expectedReservedMinor)) return "invalid_active_request";
+    }
+
+    const balanceRef = db.collection("walletAccounts")
+      .doc(buildWalletBalanceDocumentId(normalizedOwner, "spend", "NGN"));
+    const balanceSnapshot = await balanceRef.get();
+    if (!balanceSnapshot.exists) return "wallet_summary_missing";
+
+    let wallet;
+    try {
+      wallet = balanceParts(balanceSnapshot.data() || {}, normalizedOwner);
+    } catch {
+      return "wallet_summary_invalid";
+    }
+    return wallet.reservedMinor === expectedReservedMinor
+      ? "verified" : "reservation_mismatch";
+  } catch {
+    return "verification_unavailable";
+  }
+}
+
+async function readWithdrawalLedgerIntegrity(db, requestId, request) {
+  const ownerUid = request?.ownerUid;
+  const amountMinor = request?.amountMinor;
+  const feeMinor = request?.feeMinor;
+  const transferAmountMinor = request?.transferAmountMinor;
+  if (!validId(requestId) || !validOwner(ownerUid)
+    || !Number.isSafeInteger(amountMinor) || amountMinor <= 0
+    || !Number.isSafeInteger(feeMinor) || feeMinor < 0
+    || !Number.isSafeInteger(transferAmountMinor) || transferAmountMinor <= 0
+    || !Number.isSafeInteger(feeMinor + transferAmountMinor)
+    || amountMinor !== feeMinor + transferAmountMinor
+    || typeof request.createdAt !== "string" || !Number.isFinite(Date.parse(request.createdAt))) {
+    return "invalid_request_record";
+  }
+
+  const normalizedOwner = ownerUid.trim();
+  const idempotencyKey = "withdrawal:" + requestId;
+  const expectedLedgerId = buildLedgerDocumentId(normalizedOwner, idempotencyKey);
+  const expectedLedger = createLedgerTransaction({
+    ownerUid: normalizedOwner,
+    transactionType: "wallet_withdrawal",
+    idempotencyKey,
+    currency: "NGN",
+    createdAt: request.createdAt,
+    entries: [
+      {
+        accountKind: "wallet",
+        accountId: "spend_NGN",
+        ownerUid: normalizedOwner,
+        walletType: "spend",
+        currency: "NGN",
+        direction: "debit",
+        amountMinor,
+      },
+      {
+        accountKind: "system",
+        systemAccount: "withdrawal_clearing",
+        currency: "NGN",
+        direction: "credit",
+        amountMinor: transferAmountMinor,
+      },
+      ...(feeMinor > 0 ? [{
+        accountKind: "system",
+        systemAccount: "withdrawal_fee_revenue",
+        currency: "NGN",
+        direction: "credit",
+        amountMinor: feeMinor,
+      }] : []),
+    ],
+  });
+  const expectedFingerprint = hash(JSON.stringify(expectedLedger));
+  const ledgerIdMatches = request.ledgerId === expectedLedgerId;
+  let ledgerSnapshot;
+  try {
+    ledgerSnapshot = await db.collection("walletLedger").doc(expectedLedgerId).get();
+  } catch {
+    return "verification_unavailable";
+  }
+
+  if (!ledgerSnapshot.exists) {
+    return request.status === "successful" || request.ledgerId
+      ? "missing_ledger" : "not_applicable";
+  }
+  if (request.status !== "successful") return "ledger_without_successful_status";
+  if (!ledgerIdMatches) return "request_link_mismatch";
+
+  const stored = ledgerSnapshot.data() || {};
+  if (stored.ownerUid !== normalizedOwner
+    || stored.idempotencyKey !== idempotencyKey
+    || stored.fingerprint !== expectedFingerprint
+    || !matchesLedgerTransaction(stored.transaction, expectedLedger)) {
+    return "ledger_mismatch";
+  }
+  return "verified";
+}
+
+function adminWithdrawalView(id, data, nowMs, ledgerIntegrity = "not_applicable", reservationIntegrity = "not_checked") {
   const claimTime = timestampMillis(data.ownerApprovalProcessingAt);
   const recoverableApproval = data.ownerApprovalStatus === "approved"
     && data.status === "reserved" && Number.isFinite(claimTime)
@@ -112,6 +272,8 @@ function adminWithdrawalView(id, data, nowMs) {
     }),
     createdAt: data.createdAt,
     settledAt: data.settledAt || null,
+    ledgerIntegrity,
+    reservationIntegrity,
   });
 }
 
@@ -179,7 +341,7 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
       if (!validOwner(ownerUid) || !Number.isInteger(limit) || limit < 1 || limit > 100) {
         throw new TypeError("A valid beneficiary owner and page size are required.");
       }
-      const snapshot = await beneficiaryCollection.where("ownerUid", "==", ownerUid.trim()).limit(limit).get();
+      const snapshot = await beneficiaryCollection.where("ownerUid", "==", ownerUid.trim()).orderBy("createdAt", "desc").limit(limit).get();
       return Object.freeze(snapshot.docs
         .map((doc) => beneficiaryView(doc.id, doc.data()))
         .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))));
@@ -217,11 +379,13 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
       const beneficiaryRef = beneficiaryCollection.doc(input.beneficiaryId);
       const balanceRef = db.collection("walletAccounts")
         .doc(buildWalletBalanceDocumentId(ownerUid, "spend", "NGN"));
+      const userRef = db.collection("users").doc(ownerUid);
       const migrationRef = db.collection("walletBalanceMigrations")
         .doc(buildWalletBalanceMigrationDocumentId(ownerUid));
       const fingerprint = hash(JSON.stringify([
         ownerUid, input.amountMinor, input.feeMinor, input.transferAmountMinor,
         input.minimumMinor, input.beneficiaryId,
+        input.riskTier || "standard", input.ownerApprovalRequired === true,
       ]));
       const reference = "kizzpay_wd_" + randomUUID().replaceAll("-", "");
 
@@ -234,11 +398,16 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           }
           return Object.freeze({ created: false, request: Object.freeze({ id: requestId, ...existing }) });
         }
-        const [beneficiarySnapshot, migrationSnapshot, balanceSnapshot] = await Promise.all([
+        const [userSnapshot, beneficiarySnapshot, migrationSnapshot, balanceSnapshot] = await Promise.all([
+          transaction.get(userRef),
           transaction.get(beneficiaryRef),
           transaction.get(migrationRef),
           transaction.get(balanceRef),
         ]);
+        if (userSnapshot.exists && containsLegacyWalletField(userSnapshot.data() || {})) {
+          throw fail("Legacy wallet information requires manual review before a new withdrawal can be reserved.",
+            "WALLET_BALANCE_MIGRATION_REQUIRED");
+        }
         if (!beneficiarySnapshot.exists || beneficiarySnapshot.data()?.ownerUid !== ownerUid
           || beneficiarySnapshot.data()?.status !== "active") {
           throw fail("The selected bank account was not found.", "WITHDRAWAL_BENEFICIARY_NOT_FOUND");
@@ -303,6 +472,141 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
       return Object.freeze({ id: snapshot.docs[0].id, ...snapshot.docs[0].data() });
     },
 
+    async recordPostSettlementReversalSignal({ reference, eventId }) {
+      if (typeof reference !== "string" || !/^kizzpay_wd_[a-f0-9]{32}$/.test(reference)
+        || typeof eventId !== "string" || !/^[a-f0-9]{64}$/.test(eventId)) {
+        throw new TypeError("A valid signed withdrawal reversal signal is required.");
+      }
+
+      const matchingRequests = requestCollection.where("reference", "==", reference).limit(2);
+      const caseCollection = db.collection("withdrawalReversalCases");
+      const signalCollection = db.collection("withdrawalReversalSignals");
+      const auditCollection = db.collection("adminAuditOutbox");
+      // Keep the event identity stable across Firestore transaction retries.
+      const auditEventId = randomUUID();
+      const auditEventRef = auditCollection.doc(auditEventId);
+
+      return db.runTransaction(async (transaction) => {
+        const requestMatches = await transaction.get(matchingRequests);
+        const matches = Array.isArray(requestMatches.docs) ? requestMatches.docs : [];
+        if (matches.length === 0) return Object.freeze({ found: false, matched: false });
+        if (matches.length !== 1) {
+          throw fail("The withdrawal reference is ambiguous and requires manual investigation.",
+            "WITHDRAWAL_REFERENCE_AMBIGUOUS");
+        }
+
+        const requestDocument = matches[0];
+        const requestId = requestDocument.id;
+        const request = requestDocument.data() || {};
+        if (!validId(requestId) || !validOwner(request.ownerUid)) {
+          throw fail("The settled withdrawal record is incomplete and requires manual investigation.",
+            "WITHDRAWAL_REVERSAL_CASE_CONFLICT");
+        }
+        if (request.status !== "successful") {
+          return Object.freeze({
+            found: true,
+            matched: false,
+            requestStatus: request.status || "unknown",
+          });
+        }
+
+        const caseRef = caseCollection.doc(requestId);
+        const signalId = hash(requestId + "\0" + eventId);
+        const signalRef = signalCollection.doc(signalId);
+        const [caseSnapshot, signalSnapshot] = await Promise.all([
+          transaction.get(caseRef),
+          transaction.get(signalRef),
+        ]);
+
+        if (signalSnapshot.exists) {
+          const existingCase = caseSnapshot.exists ? caseSnapshot.data() || {} : {};
+          if (!caseSnapshot.exists || existingCase.requestId !== requestId
+            || existingCase.status !== "review_required") {
+            throw fail("The existing reversal signal does not point to an open review case.",
+              "WITHDRAWAL_REVERSAL_CASE_CONFLICT");
+          }
+          return Object.freeze({
+            found: true,
+            matched: true,
+            duplicate: true,
+            caseId: requestId,
+            status: "review_required",
+          });
+        }
+
+        const occurredAtMs = now();
+        if (!Number.isSafeInteger(occurredAtMs) || occurredAtMs < 0) {
+          throw new TypeError("The reversal review clock must return a valid millisecond timestamp.");
+        }
+        const occurredAt = new Date(occurredAtMs).toISOString();
+        transaction.create(signalRef, {
+          requestId,
+          eventId,
+          eventType: "transfer.reversed",
+          receivedAt: occurredAt,
+        });
+
+        if (!caseSnapshot.exists) {
+          transaction.create(caseRef, {
+            requestId,
+            ownerUid: request.ownerUid.trim(),
+            status: "review_required",
+            source: "paystack_webhook",
+            providerEventType: "transfer.reversed",
+            signalCount: 1,
+            firstWebhookEventId: eventId,
+            lastWebhookEventId: eventId,
+            firstSignalAt: occurredAt,
+            lastSignalAt: occurredAt,
+            originalSettlementLedgerPresent: typeof request.ledgerId === "string" && request.ledgerId.length > 0,
+            followUpRequired: false,
+            createdAt: occurredAt,
+            updatedAt: occurredAt,
+          });
+        } else {
+          const currentCase = caseSnapshot.data() || {};
+          if (currentCase.status !== "review_required" || currentCase.requestId !== requestId) {
+            throw fail("The existing withdrawal reversal case requires separate manual investigation.",
+              "WITHDRAWAL_REVERSAL_CASE_CONFLICT");
+          }
+          const signalCount = Number.isSafeInteger(currentCase.signalCount) && currentCase.signalCount >= 1
+            ? currentCase.signalCount : 1;
+          if (signalCount >= 1_000_000) {
+            throw fail("The withdrawal reversal signal limit has been reached.",
+              "WITHDRAWAL_REVERSAL_SIGNAL_LIMIT");
+          }
+          transaction.update(caseRef, {
+            signalCount: signalCount + 1,
+            lastWebhookEventId: eventId,
+            lastSignalAt: occurredAt,
+            updatedAt: occurredAt,
+          });
+        }
+
+        const auditChangedFields = caseSnapshot.exists
+          ? ["lastSignalAt", "signalCount", "updatedAt"]
+          : ["createdAt", "firstSignalAt", "lastSignalAt", "signalCount", "status", "updatedAt"];
+        const auditEvent = createWithdrawalReversalAuditOutboxEvent({
+          eventId: auditEventId,
+          sourceEventId: eventId,
+          resourceId: requestId,
+          changedFields: auditChangedFields,
+          occurredAt,
+        });
+        // The durable case, deduplication receipt and unified audit record
+        // either all commit or all roll back together.
+        transaction.create(auditEventRef, auditEvent);
+
+        return Object.freeze({
+          found: true,
+          matched: true,
+          duplicate: false,
+          caseId: requestId,
+          status: "review_required",
+        });
+      });
+    },
+
     async getRequest(ownerUid, requestId) {
       if (!validOwner(ownerUid) || !validId(requestId)) throw new TypeError("A valid withdrawal request is required.");
       const snapshot = await requestCollection.doc(requestId).get();
@@ -314,7 +618,7 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
       if (!validOwner(ownerUid) || !Number.isInteger(limit) || limit < 1 || limit > 100) {
         throw new TypeError("A valid withdrawal owner and page size are required.");
       }
-      const snapshot = await requestCollection.where("ownerUid", "==", ownerUid.trim()).limit(limit).get();
+      const snapshot = await requestCollection.where("ownerUid", "==", ownerUid.trim()).orderBy("createdAt", "desc").limit(limit).get();
       return Object.freeze(snapshot.docs
         .map((doc) => withdrawalView(doc.id, doc.data()))
         .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))));
@@ -336,8 +640,22 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
       const snapshot = await query.limit(limit + 1).get();
       const hasMore = snapshot.docs.length > limit;
       const pageDocs = hasMore ? snapshot.docs.slice(0, limit) : snapshot.docs;
-      const withdrawals = pageDocs.map((document) =>
-        adminWithdrawalView(document.id, document.data(), now()));
+      const owners = [...new Set(pageDocs
+        .map((document) => document.data()?.ownerUid)
+        .filter(validOwner)
+        .map((ownerUid) => ownerUid.trim()))];
+      const reservationResults = await Promise.all(owners.map(async (ownerUid) => [
+        ownerUid,
+        await readOwnerReservationIntegrity(db, ownerUid),
+      ]));
+      const reservationByOwner = new Map(reservationResults);
+
+      const withdrawals = await Promise.all(pageDocs.map(async (document) => {
+        const data = document.data();
+        const ledgerIntegrity = await readWithdrawalLedgerIntegrity(db, document.id, data);
+        const reservationIntegrity = reservationByOwner.get(data?.ownerUid?.trim?.()) || "invalid_request_record";
+        return adminWithdrawalView(document.id, data, now(), ledgerIntegrity, reservationIntegrity);
+      }));
       return Object.freeze({
         withdrawals: Object.freeze(withdrawals),
         nextCursor: hasMore && pageDocs.length ? pageDocs[pageDocs.length - 1].id : null,
@@ -349,6 +667,10 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
         throw new TypeError("A valid owner approval request is required.");
       }
       const ref = requestCollection.doc(requestId);
+      const eventId = randomUUID();
+      const auditRef = db.collection("adminAuditOutbox").doc(eventId);
+      const occurredAtMs = now();
+      const occurredAt = new Date(occurredAtMs).toISOString();
       return db.runTransaction(async (transaction) => {
         const snapshot = await transaction.get(ref);
         if (!snapshot.exists) throw fail("Withdrawal request was not found.", "WITHDRAWAL_NOT_FOUND");
@@ -357,14 +679,12 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           throw fail("This withdrawal is not awaiting owner approval.", "WITHDRAWAL_OWNER_APPROVAL_NOT_REQUIRED");
         }
         const claimedAt = current.ownerApprovalProcessingAt;
-        const claimedAtMs = claimedAt instanceof Date ? claimedAt.getTime()
-          : typeof claimedAt?.toMillis === "function" ? claimedAt.toMillis()
-            : typeof claimedAt === "string" ? Date.parse(claimedAt) : NaN;
+        const claimedAtMs = timestampMillis(claimedAt);
         if (current.ownerApprovalStatus === "approved") {
           if (!Number.isFinite(claimedAtMs)) {
             throw fail("This withdrawal has already been approved.", "WITHDRAWAL_OWNER_APPROVAL_NOT_REQUIRED");
           }
-          if (now() - claimedAtMs < 120_000) {
+          if (occurredAtMs - claimedAtMs < 120_000) {
             throw fail("This withdrawal approval is already being processed.", "WITHDRAWAL_OWNER_APPROVAL_IN_PROGRESS");
           }
         }
@@ -377,8 +697,8 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           id: requestId,
           ownerApprovalStatus: "approved",
           ownerApprovedBy: operatorUid.trim(),
-          ownerApprovedAt: current.ownerApprovedAt || new Date(now()).toISOString(),
-          ownerApprovalProcessingAt: new Date(now()),
+          ownerApprovedAt: current.ownerApprovedAt || occurredAt,
+          ownerApprovalProcessingAt: new Date(occurredAtMs),
         };
         transaction.update(ref, {
           ownerApprovalStatus: "approved",
@@ -387,6 +707,21 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           ownerApprovalProcessingAt: updated.ownerApprovalProcessingAt,
           updatedAt: serverTimestamp(),
         });
+        transaction.create(auditRef, createAdminAuditOutboxEvent({
+          eventId,
+          action: recovered ? "withdrawal_owner_approval_recovered" : "withdrawal_owner_approval_started",
+          actorUid: operatorUid.trim(),
+          resourceType: "withdrawalRequests",
+          resourceId: requestId,
+          changedFields: [
+            "ownerApprovalProcessingAt",
+            "ownerApprovalStatus",
+            "ownerApprovedAt",
+            "ownerApprovedBy",
+          ],
+          method: "POST",
+          occurredAt,
+        }));
         return Object.freeze({ ...updated, ownerApprovalRecovered: recovered });
       });
     },
@@ -396,6 +731,10 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
         throw new TypeError("A valid owner approval completion is required.");
       }
       const ref = requestCollection.doc(requestId);
+      const eventId = randomUUID();
+      const auditRef = db.collection("adminAuditOutbox").doc(eventId);
+      const occurredAtMs = now();
+      const occurredAt = new Date(occurredAtMs).toISOString();
       return db.runTransaction(async (transaction) => {
         const snapshot = await transaction.get(ref);
         if (!snapshot.exists) throw fail("Withdrawal request was not found.", "WITHDRAWAL_NOT_FOUND");
@@ -408,6 +747,16 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           ownerApprovalCompletedAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+        transaction.create(auditRef, createAdminAuditOutboxEvent({
+          eventId,
+          action: "withdrawal_owner_approval_completed",
+          actorUid: operatorUid.trim(),
+          resourceType: "withdrawalRequests",
+          resourceId: requestId,
+          changedFields: ["ownerApprovalCompletedAt", "ownerApprovalProcessingAt"],
+          method: "POST",
+          occurredAt,
+        }));
         return Object.freeze({ status: "approved" });
       });
     },
@@ -417,6 +766,10 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
         throw new TypeError("A valid owner approval release is required.");
       }
       const ref = requestCollection.doc(requestId);
+      const eventId = randomUUID();
+      const auditRef = db.collection("adminAuditOutbox").doc(eventId);
+      const occurredAtMs = now();
+      const occurredAt = new Date(occurredAtMs).toISOString();
       return db.runTransaction(async (transaction) => {
         const snapshot = await transaction.get(ref);
         if (!snapshot.exists) return Object.freeze({ released: false });
@@ -430,6 +783,22 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           ownerApprovalProcessingAt: null,
           updatedAt: serverTimestamp(),
         });
+        transaction.create(auditRef, createAdminAuditOutboxEvent({
+          eventId,
+          action: "withdrawal_owner_approval_released",
+          actorUid: operatorUid.trim(),
+          resourceType: "withdrawalRequests",
+          resourceId: requestId,
+          changedFields: [
+            "ownerApprovalProcessingAt",
+            "ownerApprovalStatus",
+            "ownerApprovedAt",
+            "ownerApprovedBy",
+          ],
+          method: "POST",
+          occurredAt,
+          severity: "warning",
+        }));
         return Object.freeze({ released: true });
       });
     },
@@ -438,7 +807,11 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
       if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
         throw new TypeError("A valid transfer approval page size is required.");
       }
-      const snapshot = await requestCollection.where("status", "==", "pending").limit(limit).get();
+      const snapshot = await requestCollection
+        .where("status", "==", "pending")
+        .where("providerStatus", "in", ["otp", "unknown", "otp_processing"])
+        .limit(limit)
+        .get();
       return Object.freeze(snapshot.docs
         .map((doc) => ({ id: doc.id, ...doc.data() }))
         .filter((request) => {
@@ -449,7 +822,8 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           const claimedAtMs = claimedAt instanceof Date ? claimedAt.getTime()
             : typeof claimedAt?.toMillis === "function" ? claimedAt.toMillis()
               : typeof claimedAt === "string" ? Date.parse(claimedAt) : NaN;
-          return Number.isFinite(claimedAtMs) && now() - claimedAtMs >= 120_000;
+          // Invalid lease metadata remains visible for owner-only review.
+          return !Number.isFinite(claimedAtMs) || now() - claimedAtMs >= 120_000;
         })
         .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))));
     },
@@ -461,17 +835,274 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
       return Object.freeze({ id: snapshot.id, ...snapshot.data() });
     },
 
+    async beginOtpResendAttempt({ requestId, operatorUid }) {
+      if (!validId(requestId) || !validOwner(operatorUid)) {
+        throw new TypeError("A valid OTP resend request and authenticated operator are required.");
+      }
+      const normalizedOperator = operatorUid.trim();
+      const attemptId = randomUUID();
+      const startedAtMs = now();
+      if (!Number.isSafeInteger(startedAtMs) || startedAtMs < 0) {
+        throw new TypeError("The OTP resend clock must return a valid millisecond timestamp.");
+      }
+      const startedAt = new Date(startedAtMs);
+      const requestRef = requestCollection.doc(requestId);
+      const attemptRef = db.collection("paystackTransferAttempts").doc(attemptId);
+
+      return db.runTransaction(async (transaction) => {
+        const snapshot = await transaction.get(requestRef);
+        if (!snapshot.exists) throw fail("Withdrawal request was not found.", "WITHDRAWAL_NOT_FOUND");
+        const current = snapshot.data() || {};
+        if (current.status !== "pending" || current.providerStatus !== "otp"
+          || !validTransferCode(current.providerTransferCode)) {
+          throw fail("This transfer is not awaiting Paystack OTP approval.", "WITHDRAWAL_OTP_NOT_PENDING");
+        }
+        if (current.otpResendAttemptId) {
+          throw fail(
+            "A previous OTP resend is still being reconciled. Verify the same transfer before trying again.",
+            "OTP_RESEND_IN_PROGRESS",
+          );
+        }
+        if (current.otpResendOutcomeUnknown === true) {
+          throw fail(
+            "The previous OTP resend outcome is unknown. Further resend requests are blocked to avoid duplicate notifications. Use an OTP already received or request manual review.",
+            "TRANSFER_OTP_RESEND_RECONCILIATION_REQUIRED",
+          );
+        }
+        if (current.otpResendOutcomeUnknown != null && typeof current.otpResendOutcomeUnknown !== "boolean") {
+          throw fail(
+            "The stored OTP resend outcome requires manual review.",
+            "OTP_RESEND_OUTCOME_STATE_INVALID",
+          );
+        }
+
+        const resendWindowStartedAtMs = timestampMillis(current.otpResendWindowStartedAt);
+        let nextWindowStartedAt = startedAt;
+        let nextWindowCount = 1;
+        if (current.otpResendWindowStartedAt != null) {
+          if (!Number.isFinite(resendWindowStartedAtMs) || resendWindowStartedAtMs > startedAtMs
+            || !Number.isSafeInteger(current.otpResendWindowCount)
+            || current.otpResendWindowCount < 1 || current.otpResendWindowCount > 2) {
+            throw fail("The stored OTP resend rate-limit state requires review.", "OTP_RESEND_RATE_LIMIT_STATE_INVALID");
+          }
+          if (startedAtMs - resendWindowStartedAtMs < 600_000) {
+            if (current.otpResendWindowCount >= 2) {
+              throw fail("The OTP resend limit has been reached. Wait before requesting another code.",
+                "TRANSFER_OTP_RESEND_RATE_LIMITED");
+            }
+            nextWindowStartedAt = current.otpResendWindowStartedAt;
+            nextWindowCount = current.otpResendWindowCount + 1;
+          }
+        } else if (current.otpResendWindowCount != null) {
+          throw fail("The stored OTP resend rate-limit state requires review.", "OTP_RESEND_RATE_LIMIT_STATE_INVALID");
+        }
+
+        const attempt = {
+          schemaVersion: 1,
+          attemptId,
+          requestId,
+          actorUid: normalizedOperator,
+          operation: "otp_resend",
+          status: "started",
+          startedAt,
+        };
+        transaction.create(attemptRef, attempt);
+        transaction.update(requestRef, {
+          otpResendAttemptId: attemptId,
+          otpResendAttemptStartedAt: startedAt,
+          otpResendAttemptOperatorUid: normalizedOperator,
+          otpResendWindowStartedAt: nextWindowStartedAt,
+          otpResendWindowCount: nextWindowCount,
+          updatedAt: serverTimestamp(),
+        });
+        return Object.freeze({
+          attemptId,
+          request: Object.freeze({ id: requestId, ...current }),
+        });
+      });
+    },
+
+    async completeOtpResendAttempt({ requestId, operatorUid, attemptId, outcome }) {
+      if (!validId(requestId) || !validOwner(operatorUid) || !validUuid(attemptId)
+        || !OTP_RESEND_OUTCOMES.has(outcome)) {
+        throw new TypeError("A valid OTP resend result receipt is required.");
+      }
+      const normalizedOperator = operatorUid.trim();
+      const requestRef = requestCollection.doc(requestId);
+      const attemptRef = db.collection("paystackTransferAttempts").doc(attemptId);
+      const receiptRef = db.collection("paystackTransferAttemptResults").doc(attemptId);
+      const completedAtMs = now();
+      if (!Number.isSafeInteger(completedAtMs) || completedAtMs < 0) {
+        throw new TypeError("The OTP resend clock must return a valid millisecond timestamp.");
+      }
+      const completedAt = new Date(completedAtMs);
+
+      return db.runTransaction(async (transaction) => {
+        const [requestSnapshot, attemptSnapshot, receiptSnapshot] = await Promise.all([
+          transaction.get(requestRef),
+          transaction.get(attemptRef),
+          transaction.get(receiptRef),
+        ]);
+        if (!attemptSnapshot.exists) {
+          throw fail("The OTP resend attempt could not be verified.", "OTP_RESEND_ATTEMPT_NOT_FOUND");
+        }
+        const attempt = attemptSnapshot.data() || {};
+        const attemptKeys = Object.keys(attempt).sort();
+        const expectedAttemptKeys = [
+          "actorUid", "attemptId", "operation", "requestId", "schemaVersion", "startedAt", "status",
+        ];
+        if (JSON.stringify(attemptKeys) !== JSON.stringify(expectedAttemptKeys)
+          || attempt.schemaVersion !== 1 || attempt.attemptId !== attemptId
+          || attempt.requestId !== requestId || attempt.actorUid !== normalizedOperator
+          || attempt.operation !== "otp_resend" || attempt.status !== "started"
+          || !Number.isFinite(timestampMillis(attempt.startedAt))) {
+          throw fail("The OTP resend attempt does not match this request and operator.", "OTP_RESEND_ATTEMPT_CONFLICT");
+        }
+
+        const receipt = {
+          schemaVersion: 1,
+          attemptId,
+          requestId,
+          actorUid: normalizedOperator,
+          operation: "otp_resend",
+          outcome,
+          completedAt,
+        };
+        if (receiptSnapshot.exists) {
+          const existing = receiptSnapshot.data() || {};
+          const receiptKeys = Object.keys(existing).sort();
+          const expectedReceiptKeys = [
+            "actorUid", "attemptId", "completedAt", "operation", "outcome", "requestId", "schemaVersion",
+          ];
+          if (JSON.stringify(receiptKeys) !== JSON.stringify(expectedReceiptKeys)
+            || existing.schemaVersion !== 1 || existing.attemptId !== attemptId
+            || existing.requestId !== requestId || existing.actorUid !== normalizedOperator
+            || existing.operation !== "otp_resend" || !OTP_RESEND_OUTCOMES.has(existing.outcome)
+            || !Number.isFinite(timestampMillis(existing.completedAt)) || existing.outcome !== outcome) {
+            throw fail("The OTP resend result conflicts with its existing receipt.", "OTP_RESEND_RECEIPT_CONFLICT");
+          }
+        } else {
+          transaction.create(receiptRef, receipt);
+        }
+
+        let released = false;
+        if (requestSnapshot.exists) {
+          const currentRequest = requestSnapshot.data() || {};
+          const updates = { updatedAt: serverTimestamp() };
+          if (outcome === "provider_outcome_unknown") {
+            updates.otpResendOutcomeUnknown = true;
+          }
+          if (currentRequest.otpResendAttemptId === attemptId) {
+            updates.otpResendAttemptId = null;
+            updates.otpResendAttemptStartedAt = null;
+            updates.otpResendAttemptOperatorUid = null;
+            released = true;
+          }
+          transaction.update(requestRef, updates);
+        }
+        return Object.freeze({ recorded: true, duplicate: receiptSnapshot.exists, released });
+      });
+    },
+
+    async recoverOtpResendAttempt({ requestId, attemptId }) {
+      if (!validId(requestId) || !validUuid(attemptId)) {
+        throw new TypeError("A valid stale OTP resend attempt is required.");
+      }
+      const requestRef = requestCollection.doc(requestId);
+      const attemptRef = db.collection("paystackTransferAttempts").doc(attemptId);
+      const receiptRef = db.collection("paystackTransferAttemptResults").doc(attemptId);
+      const recoveredAtMs = now();
+      if (!Number.isSafeInteger(recoveredAtMs) || recoveredAtMs < 0) {
+        throw new TypeError("The OTP resend clock must return a valid millisecond timestamp.");
+      }
+      const recoveredAt = new Date(recoveredAtMs);
+
+      return db.runTransaction(async (transaction) => {
+        const [requestSnapshot, attemptSnapshot, receiptSnapshot] = await Promise.all([
+          transaction.get(requestRef),
+          transaction.get(attemptRef),
+          transaction.get(receiptRef),
+        ]);
+        if (!requestSnapshot.exists || requestSnapshot.data()?.otpResendAttemptId !== attemptId) {
+          return Object.freeze({ recovered: false });
+        }
+        if (!attemptSnapshot.exists) {
+          throw fail("The interrupted OTP resend attempt is missing its durable intent.", "OTP_RESEND_ATTEMPT_CONFLICT");
+        }
+        const current = requestSnapshot.data() || {};
+        const attempt = attemptSnapshot.data() || {};
+        const attemptKeys = Object.keys(attempt).sort();
+        const expectedAttemptKeys = [
+          "actorUid", "attemptId", "operation", "requestId", "schemaVersion", "startedAt", "status",
+        ];
+        const startedAtMs = timestampMillis(current.otpResendAttemptStartedAt);
+        if (JSON.stringify(attemptKeys) !== JSON.stringify(expectedAttemptKeys)
+          || attempt.schemaVersion !== 1 || attempt.attemptId !== attemptId
+          || attempt.requestId !== requestId || attempt.operation !== "otp_resend"
+          || attempt.status !== "started" || attempt.actorUid !== current.otpResendAttemptOperatorUid
+          || !Number.isFinite(startedAtMs) || recoveredAtMs - startedAtMs < OTP_RESEND_LEASE_MS) {
+          throw fail(
+            "The interrupted OTP resend is not ready for recovery. Verify the same transfer before retrying.",
+            "OTP_RESEND_IN_PROGRESS",
+          );
+        }
+
+        let recoveredOutcome = "provider_outcome_unknown";
+        if (!receiptSnapshot.exists) {
+          transaction.create(receiptRef, {
+            schemaVersion: 1,
+            attemptId,
+            requestId,
+            actorUid: attempt.actorUid,
+            operation: "otp_resend",
+            outcome: recoveredOutcome,
+            completedAt: recoveredAt,
+          });
+        } else {
+          const receipt = receiptSnapshot.data() || {};
+          const receiptKeys = Object.keys(receipt).sort();
+          const expectedReceiptKeys = [
+            "actorUid", "attemptId", "completedAt", "operation", "outcome", "requestId", "schemaVersion",
+          ];
+          if (JSON.stringify(receiptKeys) !== JSON.stringify(expectedReceiptKeys)
+            || receipt.schemaVersion !== 1 || receipt.attemptId !== attemptId
+            || receipt.requestId !== requestId || receipt.actorUid !== attempt.actorUid
+            || receipt.operation !== "otp_resend" || !OTP_RESEND_OUTCOMES.has(receipt.outcome)
+            || !Number.isFinite(timestampMillis(receipt.completedAt))) {
+            throw fail("The interrupted OTP resend has an invalid result receipt.", "OTP_RESEND_RECEIPT_CONFLICT");
+          }
+          recoveredOutcome = receipt.outcome;
+        }
+
+        transaction.update(requestRef, {
+          ...(recoveredOutcome === "provider_outcome_unknown" ? { otpResendOutcomeUnknown: true } : {}),
+          otpResendAttemptId: null,
+          otpResendAttemptStartedAt: null,
+          otpResendAttemptOperatorUid: null,
+          updatedAt: serverTimestamp(),
+        });
+        return Object.freeze({ recovered: true, outcome: recoveredOutcome });
+      });
+    },
+
     async claimOtpFinalization({ requestId, operatorUid }) {
       if (!validId(requestId) || !validOwner(operatorUid)) {
         throw new TypeError("A valid transfer approval request is required.");
       }
       const ref = requestCollection.doc(requestId);
+      const eventId = randomUUID();
+      const auditRef = db.collection("adminAuditOutbox").doc(eventId);
+      const occurredAt = new Date(now()).toISOString();
       return db.runTransaction(async (transaction) => {
         const snapshot = await transaction.get(ref);
         if (!snapshot.exists) {
           throw fail("Withdrawal request was not found.", "WITHDRAWAL_NOT_FOUND");
         }
         const current = snapshot.data();
+        if (current.otpResendAttemptId) {
+          throw fail("An OTP resend is still being reconciled. Verify the same transfer before approving it.",
+            "OTP_RESEND_IN_PROGRESS");
+        }
         if (current.status !== "pending"
           || !["otp", "otp_processing"].includes(current.providerStatus)
           || !validTransferCode(current.providerTransferCode)) {
@@ -481,47 +1112,138 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
         const claimedAtMs = claimedAt instanceof Date ? claimedAt.getTime()
           : typeof claimedAt?.toMillis === "function" ? claimedAt.toMillis()
             : typeof claimedAt === "string" ? Date.parse(claimedAt) : NaN;
-        if (current.providerStatus === "otp_processing" && Number.isFinite(claimedAtMs)
-          && now() - claimedAtMs < 120_000) {
-          throw fail("Another approval attempt is already being processed.", "OTP_APPROVAL_IN_PROGRESS");
+        if (current.providerStatus === "otp_processing") {
+          if (!Number.isFinite(claimedAtMs)) {
+            throw fail(
+              "The existing OTP approval claim has invalid lease data. Verify the transfer status before approving it.",
+              "OTP_APPROVAL_CLAIM_STATE_INVALID",
+            );
+          }
+          if (now() - claimedAtMs < 120_000) {
+            throw fail("Another approval attempt is already being processed.", "OTP_APPROVAL_IN_PROGRESS");
+          }
+          throw fail(
+            "The previous OTP approval lease expired. Verify the existing transfer status before submitting another OTP.",
+            "OTP_APPROVAL_RECONCILIATION_REQUIRED",
+          );
         }
+        const currentTimeMs = now();
+        if (!Number.isSafeInteger(currentTimeMs) || currentTimeMs < 0) {
+          throw new TypeError("The OTP finalization clock must return a valid millisecond timestamp.");
+        }
+        let nextWindowStartedAt = new Date(currentTimeMs);
+        let nextWindowCount = 1;
+        const hasWindowStart = current.transferFinalizationWindowStartedAt != null;
+        const hasWindowCount = current.transferFinalizationWindowCount != null;
+        if (hasWindowStart !== hasWindowCount) {
+          throw fail(
+            "The stored OTP finalization rate-limit state requires manual review.",
+            "OTP_FINALIZATION_RATE_LIMIT_STATE_INVALID",
+          );
+        }
+        if (hasWindowStart) {
+          const windowStartedAtMs = timestampMillis(current.transferFinalizationWindowStartedAt);
+          if (!Number.isFinite(windowStartedAtMs) || windowStartedAtMs > currentTimeMs
+            || !Number.isSafeInteger(current.transferFinalizationWindowCount)
+            || current.transferFinalizationWindowCount < 1 || current.transferFinalizationWindowCount > 5) {
+            throw fail(
+              "The stored OTP finalization rate-limit state requires manual review.",
+              "OTP_FINALIZATION_RATE_LIMIT_STATE_INVALID",
+            );
+          }
+          if (currentTimeMs - windowStartedAtMs < 600_000) {
+            if (current.transferFinalizationWindowCount >= 5) {
+              throw fail(
+                "Too many OTP finalization attempts. Wait before requesting another approval.",
+                "TRANSFER_OTP_RATE_LIMITED",
+              );
+            }
+            nextWindowStartedAt = current.transferFinalizationWindowStartedAt;
+            nextWindowCount = current.transferFinalizationWindowCount + 1;
+          }
+        }
+
+        const claimId = randomUUID();
         const claimed = {
           ...current,
           id: requestId,
           providerStatus: "otp_processing",
-          otpFinalizationClaimedAt: new Date(now()),
+          otpFinalizationClaimId: claimId,
+          otpFinalizationClaimedAt: new Date(currentTimeMs),
           otpFinalizationOperatorUid: operatorUid.trim(),
+          transferFinalizationWindowStartedAt: nextWindowStartedAt,
+          transferFinalizationWindowCount: nextWindowCount,
         };
         transaction.update(ref, {
           providerStatus: "otp_processing",
+          otpFinalizationClaimId: claimId,
           otpFinalizationClaimedAt: claimed.otpFinalizationClaimedAt,
           otpFinalizationOperatorUid: claimed.otpFinalizationOperatorUid,
+          transferFinalizationWindowStartedAt: nextWindowStartedAt,
+          transferFinalizationWindowCount: nextWindowCount,
           updatedAt: serverTimestamp(),
         });
+        transaction.create(auditRef, createAdminAuditOutboxEvent({
+          eventId,
+          action: "withdrawal_otp_finalization_claimed",
+          actorUid: operatorUid.trim(),
+          resourceType: "withdrawalRequests",
+          resourceId: requestId,
+          changedFields: [
+            "providerStatus", "transferFinalizationWindowCount",
+            "transferFinalizationWindowStartedAt", "updatedAt",
+          ],
+          method: "POST",
+          occurredAt,
+          severity: "info",
+        }));
         return Object.freeze(claimed);
       });
     },
 
-    async releaseOtpFinalization({ ownerUid, requestId, restoreOtp = true }) {
-      if (!validOwner(ownerUid) || !validId(requestId) || typeof restoreOtp !== "boolean") {
+    async releaseOtpFinalization({ ownerUid, requestId, claimId, restoreOtp = true }) {
+      if (!validOwner(ownerUid) || !validId(requestId) || !validUuid(claimId)
+        || typeof restoreOtp !== "boolean") {
         throw new TypeError("A valid transfer approval release is required.");
       }
       const ref = requestCollection.doc(requestId);
+      const eventId = randomUUID();
+      const auditRef = db.collection("adminAuditOutbox").doc(eventId);
+      const occurredAt = new Date(now()).toISOString();
       return db.runTransaction(async (transaction) => {
         const snapshot = await transaction.get(ref);
         if (!snapshot.exists || snapshot.data()?.ownerUid !== ownerUid.trim()) {
           return Object.freeze({ released: false });
         }
         const current = snapshot.data();
-        if (current.status !== "pending" || current.providerStatus !== "otp_processing") {
+        // A delayed request may release only its original claim, never a newer
+        // claim recovered by another operator.
+        if (current.otpFinalizationClaimId !== claimId
+          || current.status !== "pending" || current.providerStatus !== "otp_processing") {
           return Object.freeze({ released: false });
         }
         transaction.update(ref, {
           providerStatus: restoreOtp ? "otp" : "unknown",
+          otpFinalizationClaimId: null,
           otpFinalizationClaimedAt: null,
           otpFinalizationOperatorUid: null,
           updatedAt: serverTimestamp(),
         });
+        const operatorUid = validOwner(current.otpFinalizationOperatorUid)
+          ? current.otpFinalizationOperatorUid.trim() : null;
+        const auditEvent = operatorUid
+          ? createAdminAuditOutboxEvent({
+            eventId, action: "withdrawal_otp_finalization_released",
+            actorUid: operatorUid, resourceType: "withdrawalRequests",
+            resourceId: requestId, changedFields: ["providerStatus", "updatedAt"],
+            method: "POST", occurredAt, severity: "warning",
+          })
+          : createWithdrawalServiceAuditOutboxEvent({
+            eventId, action: "withdrawal_otp_finalization_released",
+            resourceId: requestId, changedFields: ["providerStatus", "updatedAt"],
+            occurredAt, severity: "warning",
+          });
+        transaction.create(auditRef, auditEvent);
         return Object.freeze({ released: true });
       });
     },
@@ -537,6 +1259,9 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
         throw new TypeError("A valid withdrawal request and provider verification summary are required.");
       }
       const ref = requestCollection.doc(requestId);
+      const eventId = randomUUID();
+      const auditRef = db.collection("adminAuditOutbox").doc(eventId);
+      const occurredAt = new Date(now()).toISOString();
       return db.runTransaction(async (transaction) => {
         const snapshot = await transaction.get(ref);
         if (!snapshot.exists || snapshot.data()?.ownerUid !== ownerUid.trim()) {
@@ -546,18 +1271,47 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
         if (current.status === "successful" || ["failed", "reversed"].includes(current.status)) {
           return Object.freeze({ status: current.status });
         }
+        if (current.providerStatus === "otp_processing") {
+          const claimStartedAtMs = timestampMillis(current.otpFinalizationClaimedAt);
+          const currentTimeMs = now();
+          if (!validUuid(current.otpFinalizationClaimId)
+            || !Number.isSafeInteger(currentTimeMs) || !Number.isFinite(claimStartedAtMs)
+            || claimStartedAtMs > currentTimeMs) {
+            throw fail(
+              "The existing OTP approval claim has invalid lease data. Keep the request on hold for manual review.",
+              "OTP_APPROVAL_CLAIM_STATE_INVALID",
+            );
+          }
+          if (currentTimeMs - claimStartedAtMs < 120_000) {
+            // A webhook or separate status read must not clear an active
+            // finalization claim while its provider command may still be running.
+            return Object.freeze({ status: "pending", claimPreserved: true });
+          }
+        }
         const safeStatus = ["pending", "otp", "success", "unknown"].includes(providerStatus)
           ? providerStatus : "unknown";
+        const meaningfulTransition = current.status !== "pending"
+          || current.providerStatus !== safeStatus
+          || current.providerVerificationReason !== verificationReason;
         transaction.update(ref, {
           status: "pending",
           providerStatus: safeStatus,
           providerVerificationReason: verificationReason,
           providerReportedAmountMinor,
           ...(validTransferCode(transferCode) ? { providerTransferCode: transferCode } : {}),
+          otpFinalizationClaimId: null,
           otpFinalizationClaimedAt: null,
           otpFinalizationOperatorUid: null,
           updatedAt: serverTimestamp(),
         });
+        if (meaningfulTransition) {
+          transaction.create(auditRef, createWithdrawalServiceAuditOutboxEvent({
+            eventId, action: "withdrawal_marked_pending",
+            resourceId: requestId,
+            changedFields: ["providerStatus", "providerVerificationReason", "status"],
+            occurredAt, severity: "warning",
+          }));
+        }
         return Object.freeze({ status: "pending" });
       });
     },
@@ -608,6 +1362,9 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
         currency: "NGN", createdAt: initial.createdAt, entries,
       });
       const fingerprint = hash(JSON.stringify(ledgerRecord));
+      const auditEventId = randomUUID();
+      const auditRef = db.collection("adminAuditOutbox").doc(auditEventId);
+      const auditOccurredAt = new Date(now()).toISOString();
 
       return db.runTransaction(async (transaction) => {
         const [requestSnapshot, ledgerSnapshot, migrationSnapshot, balanceSnapshot] = await Promise.all([
@@ -657,10 +1414,18 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           providerVerificationReason: null,
           providerReportedAmountMinor: null,
           providerTransferCode: validTransferCode(transferCode) ? transferCode : current.providerTransferCode || null,
+          otpFinalizationClaimId: null,
           otpFinalizationClaimedAt: null,
           otpFinalizationOperatorUid: null,
           ledgerId, settledAt: serverTimestamp(), updatedAt: serverTimestamp(),
         });
+        transaction.create(auditRef, createWithdrawalServiceAuditOutboxEvent({
+          eventId: auditEventId,
+          action: "withdrawal_settled",
+          resourceId: requestId,
+          changedFields: ["ledgerId", "providerStatus", "settledAt", "status"],
+          occurredAt: auditOccurredAt,
+        }));
         return Object.freeze({
           status: "settled",
           request: withdrawalView(requestId, {
@@ -679,6 +1444,9 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
       const requestRef = requestCollection.doc(requestId);
       const balanceRef = db.collection("walletAccounts")
         .doc(buildWalletBalanceDocumentId(normalizedOwner, "spend", "NGN"));
+      const auditEventId = randomUUID();
+      const auditRef = db.collection("adminAuditOutbox").doc(auditEventId);
+      const auditOccurredAt = new Date(now()).toISOString();
       return db.runTransaction(async (transaction) => {
         const [requestSnapshot, balanceSnapshot] = await Promise.all([
           transaction.get(requestRef), transaction.get(balanceRef),
@@ -705,12 +1473,25 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           providerStatus,
           providerVerificationReason: null,
           providerReportedAmountMinor: null,
+          otpFinalizationClaimId: null,
+          otpFinalizationClaimedAt: null,
+          otpFinalizationOperatorUid: null,
           updatedAt: serverTimestamp(),
         };
         transaction.update(balanceRef, {
           reservedMinor: wallet.reservedMinor - current.amountMinor, updatedAt: serverTimestamp(),
         });
         transaction.update(requestRef, updated);
+        transaction.create(auditRef, createWithdrawalServiceAuditOutboxEvent({
+          eventId: auditEventId,
+          action: providerStatus === "reversed"
+            ? "withdrawal_pre_settlement_reversal_released"
+            : "withdrawal_failed_reservation_released",
+          resourceId: requestId,
+          changedFields: ["providerStatus", "status"],
+          occurredAt: auditOccurredAt,
+          severity: "warning",
+        }));
         return Object.freeze({
           status: providerStatus,
           request: withdrawalView(requestId, { ...current, ...updated }),

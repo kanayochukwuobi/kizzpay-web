@@ -1,0 +1,104 @@
+import { FieldPath, Timestamp } from "firebase-admin/firestore";
+import { collectWalletBalancePreflightSnapshot } from "./walletBalancePreflightCollector.js";
+import { validateWalletPreflightReadTime } from "./walletPreflightReadTime.js";
+
+function fail(code, message) {
+  const error = new Error(message);
+  error.code = code;
+  return error;
+}
+
+function timestampToRfc3339(value) {
+  const seconds = Number(value?.seconds);
+  const nanoseconds = Number(value?.nanoseconds);
+  if (!Number.isSafeInteger(seconds) || !Number.isInteger(nanoseconds)
+    || nanoseconds < 0 || nanoseconds >= 1_000_000_000) {
+    throw fail("PREFLIGHT_READ_TIME_UNAVAILABLE", "Firestore did not return a valid snapshot timestamp.");
+  }
+  const date = new Date(seconds * 1000);
+  if (!Number.isFinite(date.getTime())) {
+    throw fail("PREFLIGHT_READ_TIME_UNAVAILABLE", "Firestore returned an out-of-range snapshot timestamp.");
+  }
+  return date.toISOString().slice(0, 19) + "." + String(nanoseconds).padStart(9, "0") + "Z";
+}
+
+/**
+ * Runs the paged snapshot collector inside one Firestore Admin read-only
+ * transaction at a caller-selected readTime. The transaction is never given
+ * write operations by this adapter.
+ *
+ * This is intentionally separate from backend/scripts/backfillWalletBalances.js.
+ * It does not import, invoke, or share code with the balance-writing backfill.
+ */
+export async function collectFirestoreWalletBalancePreflightSnapshot({
+  db,
+  readTime,
+  snapshotMode = "recent",
+  pitrEnabled = false,
+  earliestVersionTime,
+  validationNowMs = Date.now(),
+  pageSize,
+  maxDocuments,
+  maxSerializedBytes,
+  maxPagesPerCollection,
+  maxTotalPages,
+  maxDurationMs,
+  clock = () => new Date().toISOString(),
+} = {}) {
+  if (!db || typeof db.collection !== "function" || typeof db.runTransaction !== "function") {
+    throw fail("PREFLIGHT_CONFIGURATION_INVALID", "A Firestore Admin database is required.");
+  }
+
+  const validatedTime = validateWalletPreflightReadTime({
+    readTime,
+    mode: snapshotMode,
+    pitrEnabled,
+    earliestVersionTime,
+    nowMs: validationNowMs,
+  });
+  const readTimestamp = new Timestamp(validatedTime.seconds, validatedTime.nanoseconds);
+  const canonicalReadTime = validatedTime.canonicalReadTime;
+
+  return db.runTransaction(async (transaction) => {
+    const readPage = async ({ collection, pageSize: requestedPageSize, cursor }) => {
+      const collectionRef = db.collection(collection);
+      let query = collectionRef
+        .orderBy(FieldPath.documentId(), "asc")
+        .limit(requestedPageSize + 1);
+      if (cursor !== null) {
+        query = query.startAfter(cursor);
+      }
+
+      const snapshot = await transaction.get(query);
+      const hasMore = snapshot.docs.length > requestedPageSize;
+      const pageDocs = hasMore
+        ? snapshot.docs.slice(0, requestedPageSize)
+        : snapshot.docs;
+      return {
+        documents: pageDocs.map((document) => ({
+          id: document.id,
+          data: document.data(),
+        })),
+        hasMore,
+        nextCursor: hasMore && pageDocs.length
+          ? pageDocs[pageDocs.length - 1].id : null,
+        readTime: timestampToRfc3339(snapshot.readTime),
+      };
+    };
+
+    return collectWalletBalancePreflightSnapshot({
+      readPage,
+      readTime: canonicalReadTime,
+      pageSize,
+      maxDocuments,
+      maxSerializedBytes,
+      maxPagesPerCollection,
+      maxTotalPages,
+      maxDurationMs,
+      now: clock,
+    });
+  }, {
+    readOnly: true,
+    readTime: readTimestamp,
+  });
+}

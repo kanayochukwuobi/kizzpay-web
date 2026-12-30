@@ -10,12 +10,12 @@ const payment = {
   customerEmail: "customer@example.com",
 };
 
-function jsonResponse(data, { status = 200, ok = true } = {}) {
+function jsonResponse(data, { status = 200, ok = true, meta = undefined } = {}) {
   return {
     ok,
     status,
     async json() {
-      return { status: true, data };
+      return { status: true, data, ...(meta === undefined ? {} : { meta }) };
     },
   };
 }
@@ -199,7 +199,7 @@ test("Paystack verification accepts blank optional metadata when the unique Test
   assert.equal(result.amountMatchMode, "exact_amount");
 });
 
-test("Paystack Test Mode refund lookup identifies processed and pending refunds by transaction ID", async () => {
+test("Paystack Test Mode refund lookup filters by the provider transaction ID and validates every refund row", async () => {
   let refundStatus = "processed";
   const provider = createPaystackTestProvider({
     secretKey: "sk_test_example123",
@@ -208,7 +208,9 @@ test("Paystack Test Mode refund lookup identifies processed and pending refunds 
       return jsonResponse([{
         id: 123, transaction: 987654, domain: "test", currency: "NGN",
         amount: 250000, status: refundStatus, reference: "refund_ref_123",
-      }]);
+        customer_note: "must not persist", merchant_note: "also private",
+        createdAt: "2026-12-30T09:00:00.000Z", updatedAt: "2026-12-30T09:05:00.000Z",
+      }], { meta: { total: 1, skipped: 0, perPage: "100", page: 1, pageCount: 1 } });
     },
   });
   const expected = { transactionId: 987654, expectedAmountMinor: 250000, expectedCurrency: "NGN" };
@@ -216,10 +218,131 @@ test("Paystack Test Mode refund lookup identifies processed and pending refunds 
   assert.equal(processed.status, "processed");
   assert.equal(processed.refundAmountMinor, 250000);
   assert.equal(processed.refundReference, "refund_ref_123");
+  assert.equal(processed.refundProviderUpdatedAt, "2026-12-30T09:05:00.000Z");
+  assert.equal(processed.transactionId, 987654);
+  assert.equal(processed.transactionAmountMinor, 250000);
+  assert.equal(processed.refundCount, 1);
+  assert.deepEqual(processed.refunds, [{
+    providerRefundId: 123,
+    transactionId: 987654,
+    status: "processed",
+    amountMinor: 250000,
+    currency: "NGN",
+    domain: "test",
+    refundReference: "refund_ref_123",
+    providerUpdatedAt: "2026-12-30T09:05:00.000Z",
+  }]);
+  assert.equal(processed.refunds[0].customer_note, undefined);
+  assert.equal(processed.refunds[0].merchant_note, undefined);
   refundStatus = "pending";
   const pending = await provider.listRefundsForTransaction(expected);
   assert.equal(pending.status, "pending");
   assert.equal(pending.refundAmountMinor, 250000);
+});
+
+test("Paystack Test Mode refund lookup rejects a missing numeric transaction ID", async () => {
+  const provider = createPaystackTestProvider({
+    secretKey: "sk_test_example123",
+    fetchImpl: async () => {
+      throw new Error("provider request must not be made");
+    },
+  });
+  await assert.rejects(
+    provider.listRefundsForTransaction({
+      expectedAmountMinor: 250000,
+      expectedCurrency: "NGN",
+    }),
+    /Valid Test Mode transaction details/,
+  );
+});
+
+test("Paystack Test Mode refund lookup collects every page before classifying refunds", async () => {
+  const requestedPages = [];
+  const provider = createPaystackTestProvider({
+    secretKey: "sk_test_example123",
+    fetchImpl: async (url) => {
+      requestedPages.push(url);
+      const page = Number(new URL(url).searchParams.get("page"));
+      const firstPageRecords = Array.from({ length: 100 }, (_, index) => ({
+        id: 201 + index, transaction: 987654, domain: "test", currency: "NGN",
+        amount: 1000, status: "processed", reference: `refund_part_${201 + index}`,
+        createdAt: "2026-12-30T08:00:00.000Z", updatedAt: "2026-12-30T08:05:00.000Z",
+      }));
+      return page === 1
+        ? jsonResponse(firstPageRecords, {
+          meta: { total: 101, skipped: 0, perPage: "100", page: 1, pageCount: 2 },
+        })
+        : jsonResponse([{
+          id: 301, transaction: 987654, domain: "test", currency: "NGN",
+          amount: 150000, status: "processed", reference: "refund_part_301",
+          createdAt: "2026-12-30T08:00:00.000Z", updatedAt: "2026-12-30T08:05:00.000Z",
+        }], { meta: { total: 101, skipped: 100, perPage: "100", page: 2, pageCount: 2 } });
+    },
+  });
+  const result = await provider.listRefundsForTransaction({
+    transactionId: 987654, expectedAmountMinor: 250000, expectedCurrency: "NGN",
+  });
+  assert.equal(requestedPages.length, 2);
+  assert.deepEqual(requestedPages.map((url) => new URL(url).searchParams.get("page")), ["1", "2"]);
+  assert.equal(result.status, "processed");
+  assert.equal(result.refundAmountMinor, 250000);
+  assert.equal(result.refundCount, 101);
+  assert.equal(result.refundReference, "refund_part_201");
+});
+
+test("Paystack Test Mode refund lookup rejects histories beyond the bounded journal size", async () => {
+  const provider = createPaystackTestProvider({
+    secretKey: "sk_test_example123",
+    fetchImpl: async () => jsonResponse(Array.from({ length: 100 }, (_, index) => ({
+      id: index + 1, transaction: 987654, domain: "test", currency: "NGN",
+      amount: 100, status: "processed", reference: "refund_record_" + (index + 1),
+      createdAt: "2026-12-30T08:00:00.000Z", updatedAt: "2026-12-30T08:05:00.000Z",
+    })), { meta: { total: 201, skipped: 0, perPage: 100, page: 1, pageCount: 3 } }),
+  });
+  await assert.rejects(
+    provider.listRefundsForTransaction({
+      transactionId: 987654, expectedAmountMinor: 250000, expectedCurrency: "NGN",
+    }),
+    { code: "PAYMENT_PROVIDER_RESPONSE_INVALID" },
+  );
+});
+
+test("Paystack Test Mode refund lookup fails closed when pagination is incomplete or exceeds its bound", async () => {
+  const provider = createPaystackTestProvider({
+    secretKey: "sk_test_example123",
+    fetchImpl: async (url) => {
+      const page = Number(new URL(url).searchParams.get("page"));
+      const firstPageRecords = Array.from({ length: 100 }, (_, index) => ({
+        id: 1000 + index, transaction: 987654, domain: "test", currency: "NGN",
+        amount: 1, status: "processed",
+      }));
+      return page === 1
+        ? jsonResponse(firstPageRecords, { meta: { total: 1001, skipped: 0, perPage: 100, page: 1, pageCount: 11 } })
+        : jsonResponse([], { meta: { total: 1001, skipped: 100, perPage: 100, page, pageCount: 11 } });
+    },
+  });
+  await assert.rejects(
+    provider.listRefundsForTransaction({
+      transactionId: 987654, expectedAmountMinor: 250000, expectedCurrency: "NGN",
+    }),
+    { code: "PAYMENT_PROVIDER_RESPONSE_INVALID" },
+  );
+});
+
+test("Paystack Test Mode refund lookup rejects inconsistent page metadata and impossible totals", async () => {
+  const provider = createPaystackTestProvider({
+    secretKey: "sk_test_example123",
+    fetchImpl: async (_url) => jsonResponse([{
+      id: 301, transaction: 987654, domain: "test", currency: "NGN",
+      amount: 260000, status: "processed", reference: "refund_too_large",
+    }], { meta: { total: 1, skipped: 0, perPage: 100, page: 1, pageCount: 1 } }),
+  });
+  await assert.rejects(
+    provider.listRefundsForTransaction({
+      transactionId: 987654, expectedAmountMinor: 250000, expectedCurrency: "NGN",
+    }),
+    { code: "PAYMENT_PROVIDER_RESPONSE_INVALID" },
+  );
 });
 
 test("Paystack verification accepts customer-paid fees while matching the original requested amount", async () => {
@@ -241,6 +364,33 @@ test("Paystack verification accepts customer-paid fees while matching the origin
   assert.equal(result.feeMinor, 2000);
   assert.equal(result.amountMatches, true);
   assert.equal(result.amountMatchMode, "customer_paid_fee");
+});
+
+test("Paystack verification accepts a customer-paid fee when Test Mode omits the fees field", async () => {
+  const provider = createPaystackTestProvider({
+    secretKey: "sk_test_example123",
+    fetchImpl: async () => jsonResponse({
+      reference: payment.reference,
+      domain: "test",
+      amount: payment.amountMinor + 153,
+      requested_amount: payment.amountMinor,
+      currency: "NGN",
+      status: "success",
+      metadata: { customer_uid: payment.customerUid, kizzpay_reference: payment.reference },
+    }),
+  });
+  const result = await provider.verify({
+    reference: payment.reference,
+    expectedAmountMinor: payment.amountMinor,
+    expectedCurrency: "NGN",
+    expectedCustomerUid: payment.customerUid,
+  });
+  assert.equal(result.verified, true);
+  assert.equal(result.amountMatches, true);
+  assert.equal(result.amountMatchMode, "customer_paid_fee");
+  assert.equal(result.amountMinor, payment.amountMinor + 153);
+  assert.equal(result.requestedAmountMinor, payment.amountMinor);
+  assert.equal(result.feeMinor, 153);
 });
 
 test("Paystack verification accepts the exact requested amount when KizzPay absorbs fees", async () => {
@@ -797,4 +947,64 @@ test("Paystack Test Mode transfer verification recognises an expired abandoned O
   });
   assert.equal(result.status, "failed");
   assert.equal(result.providerStatus, "abandoned");
+});
+
+test("Paystack Test Mode refund lookup rejects a page response whose page metadata does not match the request", async () => {
+  const provider = createPaystackTestProvider({
+    secretKey: "sk_test_example123",
+    fetchImpl: async () => jsonResponse([], {
+      meta: { total: 1, skipped: 0, perPage: 100, page: 2, pageCount: 1 },
+    }),
+  });
+  await assert.rejects(
+    provider.listRefundsForTransaction({
+      transactionId: 987654, expectedAmountMinor: 250000, expectedCurrency: "NGN",
+    }),
+    { code: "PAYMENT_PROVIDER_RESPONSE_INVALID" },
+  );
+});
+
+test("Paystack Test Mode refund lookup rejects unsupported refund states instead of ignoring them", async () => {
+  const provider = createPaystackTestProvider({
+    secretKey: "sk_test_example123",
+    fetchImpl: async () => jsonResponse([{
+      id: 401, transaction: 987654, domain: "test", currency: "NGN",
+      amount: 250000, status: "completed", reference: "refund_unknown_status",
+    }], { meta: { total: 1, skipped: 0, perPage: 100, page: 1, pageCount: 1 } }),
+  });
+  await assert.rejects(
+    provider.listRefundsForTransaction({
+      transactionId: 987654, expectedAmountMinor: 250000, expectedCurrency: "NGN",
+    }),
+    { code: "PAYMENT_PROVIDER_RESPONSE_INVALID" },
+  );
+});
+
+
+
+test("Paystack refund lookup supports snake_case timestamps and exposes no version for unversioned rows", async () => {
+  let refund = {
+    id: 501, transaction: 987654, domain: "test", currency: "NGN",
+    amount: 250000, status: "failed", reference: "refund_snake_case_501",
+    created_at: "2026-12-30T10:00:00.000Z",
+    updated_at: "2026-12-30T10:15:00.000Z",
+  };
+  const provider = createPaystackTestProvider({
+    secretKey: "sk_test_example123",
+    fetchImpl: async () => jsonResponse([refund], {
+      meta: { total: 1, skipped: 0, perPage: 100, page: 1, pageCount: 1 },
+    }),
+  });
+  const expected = { transactionId: 987654, expectedAmountMinor: 250000, expectedCurrency: "NGN" };
+  const versioned = await provider.listRefundsForTransaction(expected);
+  assert.equal(versioned.status, "failed");
+  assert.equal(versioned.refundProviderUpdatedAt, "2026-12-30T10:15:00.000Z");
+
+  refund = {
+    id: 502, transaction: 987654, domain: "test", currency: "NGN",
+    amount: 250000, status: "failed", reference: "refund_missing_timestamp",
+  };
+  const unversioned = await provider.listRefundsForTransaction(expected);
+  assert.equal(unversioned.status, "failed");
+  assert.equal(unversioned.refundProviderUpdatedAt, null);
 });

@@ -1,34 +1,13 @@
 import { Router } from "express";
+import { createBoundedUserRateLimiter } from "../security/boundedUserRateLimiter.js";
 
 function userRateLimit({ windowMs, maxRequests, operation }) {
-  const buckets = new Map();
-  return (req, res, next) => {
-    const uid = req.firebaseUser?.uid;
-    if (!uid) return res.status(401).json({ error: "Authentication is required." });
-    const now = Date.now();
-    const key = operation + ":" + uid;
-    let bucket = buckets.get(key);
-    if (!bucket || now - bucket.startedAt >= windowMs) {
-      bucket = { startedAt: now, count: 0 };
-      buckets.set(key, bucket);
-    }
-    bucket.count += 1;
-    if (bucket.count > maxRequests) {
-      res.set("Retry-After", String(Math.max(1, Math.ceil((bucket.startedAt + windowMs - now) / 1000))));
-      return res.status(429).set("Cache-Control", "no-store").json({
-        error: "Too many withdrawal requests. Please wait and try again.",
-      });
-    }
-    if (buckets.size > 10_000) {
-      for (const [bucketKey, value] of buckets) {
-        if (now - value.startedAt >= windowMs) buckets.delete(bucketKey);
-      }
-      while (buckets.size > 10_000) buckets.delete(buckets.keys().next().value);
-    }
-    res.set("RateLimit-Limit", String(maxRequests));
-    res.set("RateLimit-Remaining", String(Math.max(0, maxRequests - bucket.count)));
-    next();
-  };
+  return createBoundedUserRateLimiter({
+    windowMs, maxRequests, keyFor: (req) => operation + ":" + (req.firebaseUser?.uid || ""),
+    message: "Too many withdrawal requests. Please wait and try again.",
+    noStore: true,
+    includeRateLimitHeaders: true,
+  });
 }
 
 function statusForError(error) {

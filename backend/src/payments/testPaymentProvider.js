@@ -40,6 +40,7 @@ export function createTestPaymentProvider() {
         amountMinor,
         currency,
         customerUid: customerUid.trim(),
+        transactionId: payments.size + 1,
         status: "pending",
         createdAt: new Date().toISOString(),
       });
@@ -56,7 +57,7 @@ export function createTestPaymentProvider() {
     async verify({ reference, expectedAmountMinor, expectedCurrency, expectedCustomerUid }) {
       const payment = payments.get(reference);
       if (!payment) {
-        return Object.freeze({ verified: false, status: "not_found" });
+        return Object.freeze({ verified: false, status: "not_found", domain: "test" });
       }
 
       const matches = payment.amountMinor === expectedAmountMinor
@@ -67,8 +68,31 @@ export function createTestPaymentProvider() {
         verified: matches && payment.status === "success",
         status: matches ? payment.status : "mismatch",
         reference: payment.reference,
+        transactionId: payment.transactionId,
         amountMinor: payment.amountMinor,
         currency: payment.currency,
+        domain: "test",
+      });
+    },
+
+    async listRefundsForTransaction({ transactionId, expectedAmountMinor, expectedCurrency }) {
+      if (!Number.isSafeInteger(transactionId) || transactionId <= 0
+        || !Number.isSafeInteger(expectedAmountMinor) || expectedAmountMinor <= 0
+        || !SUPPORTED_CURRENCIES.has(expectedCurrency)) {
+        throw new TypeError("Valid local test refund lookup details are required.");
+      }
+      return Object.freeze({
+        status: "none",
+        refundAmountMinor: 0,
+        processedAmountMinor: 0,
+        refundReference: null,
+        refundProviderUpdatedAt: null,
+        refundCount: 0,
+        transactionId,
+        transactionAmountMinor: expectedAmountMinor,
+        refunds: Object.freeze([]),
+        domain: "test",
+        currency: expectedCurrency,
       });
     },
 
@@ -93,6 +117,7 @@ export function createTestPaymentProvider() {
         status: "success",
         amountMinor: completed.amountMinor,
         currency: completed.currency,
+        domain: "test",
       });
     },
   });

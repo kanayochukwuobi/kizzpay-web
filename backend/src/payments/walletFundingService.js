@@ -3,6 +3,20 @@ import { createLedgerTransaction } from "../wallet/ledgerModel.js";
 import { parseAmountToMinorUnits } from "../wallet/walletModel.js";
 
 const PAYMENT_CURRENCY = "NGN";
+
+// Paystack documents a three-year refund-list history window. Use 1,095 days
+// as a conservative bound so leap-year edge dates never claim unseen history.
+const PAYSTACK_REFUND_HISTORY_WINDOW_MS = 1_095 * 24 * 60 * 60 * 1000;
+
+function hasCompleteRefundHistoryWindow(createdAt, now) {
+  if (typeof createdAt !== "string") return false;
+  const createdAtMs = Date.parse(createdAt);
+  const current = now();
+  const currentMs = current instanceof Date ? current.getTime() : Number.NaN;
+  return Number.isFinite(createdAtMs) && Number.isFinite(currentMs)
+    && createdAtMs <= currentMs
+    && currentMs - createdAtMs <= PAYSTACK_REFUND_HISTORY_WINDOW_MS;
+}
 const MIN_FUNDING_MINOR = 10000; // ₦100.00
 const RECHECKABLE_PAYMENT_STATUSES = new Set(["pending", "failed", "abandoned", "cancelled", "initialization_failed"]);
 
@@ -41,6 +55,10 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
       providerAmountMatchMode: current.providerAmountMatchMode || null,
       refundStatus: current.refundStatus || null,
       refundAmountMinor: Number.isSafeInteger(current.refundAmountMinor) ? current.refundAmountMinor : null,
+      refundProcessedAmountMinor: Number.isSafeInteger(current.refundProcessedAmountMinor)
+        ? current.refundProcessedAmountMinor : 0,
+      refundRecordCount: Number.isSafeInteger(current.refundRecordCount) ? current.refundRecordCount : 0,
+      refundSettlementRequired: current.refundSettlementRequired === true,
       refundReference: typeof current.refundReference === "string" ? current.refundReference : null,
       checkoutAbandoned: current.customerCheckoutState === "abandoned" && current.status !== "credited",
     };
@@ -52,7 +70,9 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
       }
       if (["pending", "processing", "needs_attention"].includes(current.refundStatus)) {
         return Object.freeze({ reference, status: "refund_pending", credited: false,
-          previouslyCredited: true, amountMinor: current.amountMinor, currency: current.currency, ...diagnostics });
+          previouslyCredited: true,
+          ...(diagnostics.refundProcessedAmountMinor > 0 ? { walletReconciliationRequired: true } : {}),
+          amountMinor: current.amountMinor, currency: current.currency, ...diagnostics });
       }
       return Object.freeze({ reference, status: "credited", credited: true, alreadyCredited: true,
         amountMinor: current.amountMinor, currency: current.currency,
@@ -64,6 +84,11 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
     }
     if (["pending", "processing", "needs_attention"].includes(current.refundStatus)) {
       return Object.freeze({ reference, status: "refund_pending", credited: false,
+        amountMinor: current.amountMinor, currency: current.currency, ...diagnostics });
+    }
+    if (current.customerCheckoutState === "abandoned" && current.status === "pending") {
+      return Object.freeze({ reference, status: "abandoned", credited: false,
+        alreadyResolved: true, paymentStatus: "pending",
         amountMinor: current.amountMinor, currency: current.currency, ...diagnostics });
     }
     if (["failed", "abandoned", "cancelled", "initialization_failed"].includes(current.status)) {
@@ -84,12 +109,29 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
       if (!payment || payment.ownerUid !== ownerUid.trim()) {
         throw safePaymentError("Payment was not found.", "PAYMENT_NOT_FOUND");
       }
-      if (payment.status === "credited"
-        || ["refunded", "partially_refunded"].includes(payment.status)) {
-        return currentPaymentResult(reference, payment.ownerUid);
+
+      // Leaving the hosted page is not proof that payment failed. Ask Paystack
+      // first so a transaction that already succeeded is credited normally.
+      // If verification is unavailable or still pending, close only the customer
+      // checkout session and retain the original payment for later reconciliation.
+      let verified = null;
+      try {
+        verified = await this.verify({ ownerUid: payment.ownerUid, reference });
+      } catch {
+        // Provider/network failure must not strand the customer on the funding form.
       }
-      await paymentStore.markCheckoutAbandoned(reference, payment.ownerUid);
-      return currentPaymentResult(reference, payment.ownerUid);
+      if (verified && verified.status !== "pending") return verified;
+
+      const latest = await paymentStore.get(reference);
+      if (!latest || latest.ownerUid !== ownerUid.trim()) {
+        throw safePaymentError("Payment was not found.", "PAYMENT_NOT_FOUND");
+      }
+      if (latest.status === "credited"
+        || ["refunded", "partially_refunded"].includes(latest.status)) {
+        return currentPaymentResult(reference, latest.ownerUid);
+      }
+      await paymentStore.markCheckoutAbandoned(reference, latest.ownerUid);
+      return currentPaymentResult(reference, latest.ownerUid);
     },
 
     async initialize({ ownerUid, amount, customerEmail, idempotencyKey = randomUUID() }) {
@@ -189,7 +231,7 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
       });
     },
 
-    async verify({ ownerUid, reference }) {
+    async verify({ ownerUid, reference, requireRefundObservation = false }) {
       if (typeof ownerUid !== "string" || !ownerUid.trim()) {
         throw new TypeError("An authenticated wallet owner is required.");
       }
@@ -213,8 +255,49 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
         expectedCurrency: payment.currency, expectedCustomerUid: payment.ownerUid,
       });
       let refundCheck = null;
-      if (Number.isSafeInteger(result.transactionId) && result.transactionId > 0
-        && typeof provider.listRefundsForTransaction === "function") {
+      const isProviderSuccess = result?.verified === true
+        && ["successful", "success"].includes(result.status);
+      const refundLookupRequired = payment.status === "credited" || isProviderSuccess;
+
+      async function refundLookupUnavailable(reason = "refund_lookup_unavailable") {
+        if (payment.status !== "credited" && typeof paymentStore.markPending === "function") {
+          try {
+            await paymentStore.markPending(reference, payment.ownerUid, result?.providerStatus, {
+              reason,
+              reportedAmountMinor: result?.amountMinor,
+              requestedAmountMinor: result?.requestedAmountMinor,
+              feeMinor: result?.feeMinor,
+              amountMatchMode: result?.amountMatchMode,
+              domain: result?.domain,
+            });
+          } catch (error) {
+            if (error?.code !== "PAYMENT_STATE_CONFLICT") throw error;
+          }
+        }
+        const previouslyCredited = payment.status === "credited";
+        return Object.freeze({
+          reference,
+          status: previouslyCredited ? "refund_verification_unavailable" : "pending",
+          credited: false,
+          ...(previouslyCredited ? { previouslyCredited: true } : {}),
+          refundVerificationRequired: true,
+          verificationReason: reason,
+          providerStatus: result?.providerStatus || null,
+          providerReportedAmountMinor: result?.amountMinor,
+          providerRequestedAmountMinor: result?.requestedAmountMinor,
+          providerFeeMinor: result?.feeMinor,
+          providerAmountMatchMode: result?.amountMatchMode || null,
+        });
+      }
+
+      if (refundLookupRequired) {
+        if (!hasCompleteRefundHistoryWindow(payment.createdAt, now)) {
+          return refundLookupUnavailable("refund_history_coverage_unavailable");
+        }
+        if (!Number.isSafeInteger(result.transactionId) || result.transactionId <= 0
+          || typeof provider.listRefundsForTransaction !== "function") {
+          return refundLookupUnavailable();
+        }
         try {
           refundCheck = await provider.listRefundsForTransaction({
             transactionId: result.transactionId,
@@ -224,22 +307,34 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
               ? result.amountMinor : payment.amountMinor,
             expectedCurrency: payment.currency,
           });
-        } catch {
-          if (payment.status !== "credited" && typeof paymentStore.markPending === "function") {
-            await paymentStore.markPending(reference, payment.ownerUid, result.providerStatus, {
-              reason: "refund_lookup_unavailable", reportedAmountMinor: result.amountMinor,
-              requestedAmountMinor: result.requestedAmountMinor, feeMinor: result.feeMinor,
-              amountMatchMode: result.amountMatchMode, domain: result.domain,
-            });
+          const providerRefundUpdatedAtMs = typeof refundCheck?.refundProviderUpdatedAt === "string"
+            ? Date.parse(refundCheck.refundProviderUpdatedAt) : Number.NaN;
+          const transactionAmountMinor = Number.isSafeInteger(result.amountMinor)
+            ? result.amountMinor : payment.amountMinor;
+          if (!refundCheck || !["none", "failed", "pending", "processing", "needs_attention",
+            "processed", "partially_refunded"].includes(refundCheck.status)
+            || refundCheck.domain !== "test" || refundCheck.currency !== payment.currency
+            || refundCheck.transactionId !== result.transactionId
+            || refundCheck.transactionAmountMinor !== transactionAmountMinor
+            || !Array.isArray(refundCheck.refunds)
+            || refundCheck.refunds.length !== refundCheck.refundCount
+            || refundCheck.refunds.length > 200
+            || !Number.isSafeInteger(refundCheck.refundAmountMinor)
+            || refundCheck.refundAmountMinor < 0
+            || refundCheck.refundAmountMinor > transactionAmountMinor
+            || (refundCheck.status === "none" && (refundCheck.refundAmountMinor !== 0 || refundCheck.refunds.length !== 0))
+            || (refundCheck.status !== "none" && (refundCheck.refunds.length === 0 || !Number.isFinite(providerRefundUpdatedAtMs)))) {
+            return refundLookupUnavailable("refund_observation_version_unavailable");
           }
-          return Object.freeze({
-            reference, status: payment.status === "credited" ? "credited" : "pending",
-            credited: payment.status === "credited", verificationReason: "refund_lookup_unavailable",
-            providerStatus: result.providerStatus || null, providerReportedAmountMinor: result.amountMinor,
-            providerRequestedAmountMinor: result.requestedAmountMinor, providerFeeMinor: result.feeMinor,
-            providerAmountMatchMode: result.amountMatchMode || null,
-          });
+        } catch {
+          return refundLookupUnavailable();
         }
+      }
+      if (requireRefundObservation === true && refundCheck?.status === "none") {
+        // A refund webhook must not be completed from a stale locally stored
+        // refund status when the current provider lookup has no matching record.
+        const current = await currentPaymentResult(reference, payment.ownerUid);
+        return Object.freeze({ ...current, refundObservationStatus: "none" });
       }
       if (refundCheck && refundCheck.status !== "none") {
         if (typeof paymentStore.markRefundStatus !== "function") {
@@ -247,8 +342,12 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
             verificationReason: "refund_status_storage_unavailable",
             refundStatus: refundCheck.status, refundAmountMinor: refundCheck.refundAmountMinor });
         }
-        await paymentStore.markRefundStatus(reference, payment.ownerUid, refundCheck);
-        if (["pending", "processing", "needs_attention", "processed", "partially_refunded"].includes(refundCheck.status)) {
+        const storedRefund = await paymentStore.markRefundStatus(reference, payment.ownerUid, refundCheck);
+        const effectiveRefundStatus = storedRefund?.refundStatus;
+        if (!["failed", "pending", "processing", "needs_attention", "processed", "partially_refunded"].includes(effectiveRefundStatus)) {
+          return refundLookupUnavailable("refund_status_storage_unavailable");
+        }
+        if (["pending", "processing", "needs_attention", "processed", "partially_refunded"].includes(effectiveRefundStatus)) {
           return currentPaymentResult(reference, payment.ownerUid);
         }
       }
@@ -264,6 +363,7 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
       const amountMatches = result.amountMatches === true
         || (result.amountMatches == null && result.amountMinor === payment.amountMinor);
       const identityMatches = result.reference === payment.reference
+        && result.domain === "test"
         && amountMatches && result.currency === payment.currency;
       const verificationDiagnostics = {
         reason: result.reason || (!amountMatches ? "amount_mismatch" : null),
@@ -365,6 +465,10 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
         amountMinor: payment.amountMinor, currency: PAYMENT_CURRENCY,
         ledgerId: posted.ledgerId, createdAt: payment.createdAt,
         alreadyCredited: posted.status === "already_posted",
+        ...(refundCheck && refundCheck.status !== "none" ? {
+          refundStatus: refundCheck.status,
+          refundAmountMinor: refundCheck.refundAmountMinor,
+        } : {}),
       });
     },
   });

@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { createBoundedUserRateLimiter } from "./boundedUserRateLimiter.js";
 
 function statusFor(error) {
   switch (error?.code) {
@@ -8,11 +9,13 @@ function statusFor(error) {
     case "TRANSACTION_PIN_UNCHANGED":
       return 409;
     case "TRANSACTION_PIN_CONFIRMATION_MISMATCH":
+    case "TRANSACTION_PIN_TOO_WEAK":
     case "TRANSACTION_PIN_INVALID":
       return 400;
     case "TRANSACTION_PIN_LOCKED":
       return 429;
     case "TRANSACTION_PIN_SERVICE_UNAVAILABLE":
+    case "TRANSACTION_PIN_RECORD_INVALID":
       return 503;
     default:
       return error instanceof TypeError ? 400 : 500;
@@ -33,29 +36,11 @@ function sendError(res, error, fallback) {
 }
 
 function userRateLimit({ windowMs, maxRequests }) {
-  const buckets = new Map();
-  return (req, res, next) => {
-    const uid = req.firebaseUser?.uid;
-    if (!uid) return res.status(401).set("Cache-Control", "no-store").json({ error: "Authentication is required." });
-    const now = Date.now();
-    let bucket = buckets.get(uid);
-    if (!bucket || now - bucket.startedAt >= windowMs) {
-      bucket = { startedAt: now, count: 0 };
-      buckets.set(uid, bucket);
-    }
-    bucket.count += 1;
-    if (bucket.count > maxRequests) {
-      const retry = Math.max(1, Math.ceil((bucket.startedAt + windowMs - now) / 1000));
-      return res.status(429).set("Retry-After", String(retry)).set("Cache-Control", "no-store")
-        .json({ error: "Too many PIN changes. Please wait before trying again." });
-    }
-    if (buckets.size > 10_000) {
-      for (const [key, value] of buckets) {
-        if (now - value.startedAt >= windowMs) buckets.delete(key);
-      }
-    }
-    return next();
-  };
+  return createBoundedUserRateLimiter({
+    windowMs, maxRequests,
+    message: "Too many PIN changes. Please wait before trying again.",
+    noStore: true,
+  });
 }
 
 export function createTransactionPinRouter({ requireFirebaseAuth, transactionPinService }) {

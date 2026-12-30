@@ -61,7 +61,7 @@ export default function AdminServiceProductsPage({ serviceKind }: { serviceKind:
     const payload={...form,service:serviceKind,name:form.name.trim(),description:form.description.trim(),imageUrl:form.imageUrl.trim(),category:form.category.trim(),currency:form.currency.trim().toUpperCase(),metadata:form.metadata.trim()};
     if(editing)await adminMutate("/"+encodeURIComponent(editing),"PUT",payload);
     else await adminMutate("","POST",payload);
-    reset();await load();setNotice("Product saved. Private configuration is stored separately from the public catalogue.");
+    reset();await load();setNotice("Product saved. Non-secret product notes are stored separately from the public catalogue.");
   }catch(e){console.error(e);setNotice(e instanceof Error?e.message:"Could not save product.")}finally{setSaving(false)}
 }
  async function remove(item:Item){if(!window.confirm("Delete "+item.name+"?"))return;try{await adminMutate("/"+encodeURIComponent(item.id),"DELETE");await load();setNotice("Product deleted.")}catch(e){console.error(e);setNotice(e instanceof Error?e.message:"Could not delete product.")}}
@@ -82,7 +82,7 @@ export default function AdminServiceProductsPage({ serviceKind }: { serviceKind:
  <label>Price<input type="number" min="0" value={form.price} onChange={e=>setForm({...form,price:Number(e.target.value)})}/></label>
  <label>Currency<input value={form.currency} onChange={e=>setForm({...form,currency:e.target.value.toUpperCase()})}/></label>
  <label>Display order<input type="number" value={form.sortOrder} onChange={e=>setForm({...form,sortOrder:Number(e.target.value)})}/></label>
- <label className="wide">Additional configuration / notes<input value={form.metadata} onChange={e=>setForm({...form,metadata:e.target.value})} placeholder="Provider code, denomination, service details..."/></label>
+ <label className="wide">Non-secret product notes<input maxLength={2000} value={form.metadata} onChange={e=>setForm({...form,metadata:e.target.value})} placeholder="Provider SKU, denomination, package details..."/></label><p className="wide">Do not enter API keys, passwords, access tokens, webhook secrets or private keys. Provider credentials belong in server-side secret management, not catalogue notes.</p>
  <label className="kp-promo-active-toggle"><input type="checkbox" checked={form.active} onChange={e=>setForm({...form,active:e.target.checked})}/> Available to customers</label>
  <div className="wide"><button className="kp-portal-primary" disabled={saving}><Save size={16}/>{saving?"Saving...":"Save product"}</button></div>
  </form></section>

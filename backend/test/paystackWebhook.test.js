@@ -62,6 +62,10 @@ test("webhook secret is optional but validates a configured whsec_ value", () =>
     () => getPaystackWebhookSecret({ PAYSTACK_WEBHOOK_SECRET: "not-a-webhook-secret" }),
     /whsec_/,
   );
+  assert.throws(
+    () => getPaystackWebhookSecret({ PAYSTACK_WEBHOOK_SECRET: "whsec_short" }),
+    /whsec_/,
+  );
 });
 
 test("verifies the timestamped Paystack-Signature against exact raw bytes", () => {
@@ -72,6 +76,12 @@ test("verifies the timestamped Paystack-Signature against exact raw bytes", () =
     webhookSecret: secret,
     now: () => nowMs,
   }), true);
+  assert.equal(verifyPaystackWebhookSignature({
+    rawBody,
+    signatureHeader: makeSignature(rawBody),
+    webhookSecret: "whsec_short",
+    now: () => nowMs,
+  }), false);
 });
 
 test("accepts a matching v1 signature among multiple rotation signatures", () => {

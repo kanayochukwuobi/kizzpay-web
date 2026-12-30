@@ -133,6 +133,41 @@ test("worker logs a sanitized diagnostic for Firestore polling failures", async 
 
 
 
+test("worker retries a refund webhook when the provider refund lookup has not observed it yet", async () => {
+  const refundEvent = {
+    id: "8".repeat(64),
+    eventType: "refund.failed",
+    reference: event.reference,
+    attemptCount: 1,
+  };
+  const calls = { completed: [], rescheduled: [] };
+  const worker = createPaystackWebhookWorker({
+    eventStore: {
+      async listDue() { return [refundEvent]; },
+      async claim(id, leaseToken) { return { claimed: true, event: { ...refundEvent, leaseToken } }; },
+      async complete(id, leaseToken, outcome) { calls.completed.push(outcome); return { status: "completed" }; },
+      async reschedule(id, leaseToken, options) { calls.rescheduled.push(options); return { status: "scheduled" }; },
+    },
+    paymentStore: { async get() { return { ownerUid: "trusted-owner" }; } },
+    fundingService: {
+      async verify(input) {
+        assert.equal(input.requireRefundObservation, true);
+        // An older failed status is stored, but the current provider lookup has no record.
+        return {
+          status: "credited",
+          credited: true,
+          refundStatus: "failed",
+          refundObservationStatus: "none",
+        };
+      },
+    },
+  });
+  const result = await worker.runOnce();
+  assert.equal(result.rescheduled, 1);
+  assert.deepEqual(calls.completed, []);
+  assert.equal(calls.rescheduled[0].errorCode, "REFUND_STATUS_NOT_CONFIRMED");
+});
+
 test("worker completes refund notifications after recording the refund status", async () => {
   const refundEvent = { id: "9".repeat(64), eventType: "refund.pending", reference: event.reference, attemptCount: 1 };
   const completed = [];
@@ -187,9 +222,62 @@ test("worker reconciles transfer outcomes with Paystack before completing the we
     maxDelayMs: 10_000,
   });
   const result = await worker.runOnce();
-  assert.deepEqual(calls.reconciled, [{ reference: transferEvent.reference }]);
+  assert.deepEqual(calls.reconciled, [{
+    reference: transferEvent.reference,
+    eventType: "transfer.success",
+    eventId: transferEvent.id,
+  }]);
   assert.equal(result.completed, 1);
   assert.equal(calls.completed[0].outcome, "withdrawal_successful");
+  assert.equal(calls.rescheduled.length, 0);
+});
+
+
+test("worker records a post-settlement reversal review case before completing the inbox event", async () => {
+  const transferEvent = {
+    id: "c".repeat(64),
+    eventType: "transfer.reversed",
+    reference: "kizzpay_wd_" + "b".repeat(32),
+    attemptCount: 1,
+  };
+  const calls = { reconciled: [], completed: [], rescheduled: [] };
+  const worker = createPaystackWebhookWorker({
+    eventStore: {
+      async listDue() { return [transferEvent]; },
+      async claim(eventId, leaseToken) {
+        return { claimed: true, event: { ...transferEvent, leaseToken } };
+      },
+      async complete(eventId, leaseToken, outcome) {
+        calls.completed.push({ eventId, leaseToken, outcome });
+        return { status: "completed" };
+      },
+      async reschedule(eventId, leaseToken, options) {
+        calls.rescheduled.push(options);
+        return { status: "scheduled" };
+      },
+    },
+    paymentStore: { async get() { throw new Error("transfer events must not query wallet top-ups"); } },
+    fundingService: { async verify() { throw new Error("transfer events must not verify wallet top-ups"); } },
+    withdrawalService: {
+      async reconcileTransferWebhook(input) {
+        calls.reconciled.push(input);
+        return {
+          found: true,
+          status: "reversal_review_required",
+          caseId: "d".repeat(64),
+        };
+      },
+    },
+  });
+
+  const result = await worker.runOnce();
+  assert.deepEqual(calls.reconciled, [{
+    reference: transferEvent.reference,
+    eventType: "transfer.reversed",
+    eventId: transferEvent.id,
+  }]);
+  assert.equal(result.completed, 1);
+  assert.equal(calls.completed[0].outcome, "withdrawal_reversal_review_required");
   assert.equal(calls.rescheduled.length, 0);
 });
 
@@ -222,4 +310,37 @@ test("worker retries a transfer webhook while Paystack still reports a pending t
   const result = await worker.runOnce();
   assert.equal(result.rescheduled, 1);
   assert.equal(calls.rescheduled[0].errorCode, "WITHDRAWAL_PENDING");
+});
+
+test("worker retries a previously credited payment when refund verification is unavailable", async () => {
+  const { worker, calls } = makeWorker({
+    verifyResult: {
+      status: "refund_verification_unavailable",
+      credited: false,
+      previouslyCredited: true,
+      refundVerificationRequired: true,
+      verificationReason: "refund_lookup_unavailable",
+    },
+  });
+  const result = await worker.runOnce();
+  assert.equal(result.rescheduled, 1);
+  assert.equal(calls.completed.length, 0);
+  assert.equal(calls.rescheduled[0].options.errorCode, "PAYMENT_REFUND_VERIFICATION_UNAVAILABLE");
+});
+
+
+
+test("worker records a failed refund separately from the original payment credit", async () => {
+  const { worker, calls } = makeWorker({
+    verifyResult: {
+      status: "credited",
+      credited: true,
+      refundStatus: "failed",
+      refundAmountMinor: 0,
+    },
+  });
+  const result = await worker.runOnce();
+  assert.equal(result.completed, 1);
+  assert.equal(calls.completed[0].outcome, "refund_status_recorded");
+  assert.equal(calls.rescheduled.length, 0);
 });

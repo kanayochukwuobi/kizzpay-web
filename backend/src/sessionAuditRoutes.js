@@ -1,5 +1,5 @@
 import express from "express";
-import { createHmac } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 
 const ALLOWED_ACTIONS = new Set(["login_succeeded", "logout_initiated"]);
 const WINDOW_MS = 60_000;
@@ -9,10 +9,16 @@ export function createSessionAuditRouter({
   requireFirebaseAuth,
   writeEvent,
   hashSecret = "",
+  maxWriteAttempts = 3,
+  retryDelay = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   clock = Date.now,
 }) {
   if (typeof requireFirebaseAuth !== "function" || typeof writeEvent !== "function") {
     throw new TypeError("Session audit authentication and event writer are required.");
+  }
+  if (!Number.isInteger(maxWriteAttempts) || maxWriteAttempts < 1 || maxWriteAttempts > 5
+    || typeof retryDelay !== "function") {
+    throw new TypeError("Session audit persistence retry configuration is invalid.");
   }
 
   const router = express.Router();
@@ -50,6 +56,7 @@ export function createSessionAuditRouter({
       ? createHmac("sha256", hashSecret).update(ip).digest("hex")
       : null;
     const event = {
+      eventId: randomUUID(),
       category: "account_activity",
       action,
       severity: "info",
@@ -64,10 +71,24 @@ export function createSessionAuditRouter({
     };
 
     try {
-      await writeEvent(event);
+      let persisted = false;
+      let lastError;
+      for (let attempt = 1; attempt <= maxWriteAttempts; attempt += 1) {
+        try {
+          await writeEvent(event);
+          persisted = true;
+          break;
+        } catch (error) {
+          lastError = error;
+          if (attempt < maxWriteAttempts) {
+            await retryDelay(Math.min(1_000, 100 * (2 ** (attempt - 1))));
+          }
+        }
+      }
+      if (!persisted) throw lastError;
       return res.status(204).end();
     } catch (error) {
-      console.error("Session audit event could not be persisted:", error?.code || "write_failed");
+      console.error("Session audit event could not be persisted after retries:", error?.code || "write_failed");
       return res.status(503).json({ error: "Session activity could not be recorded." });
     }
   });

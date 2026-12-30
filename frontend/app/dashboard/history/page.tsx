@@ -57,6 +57,12 @@ const dateLabel = (value: string) => {
 };
 const iconFor = (_item: Transaction) => <Image src="/images/kizzpay-logo.png" alt="KizzPay" width={25} height={25} className="kp-transaction-brand-icon" />;
 
+function isAbandonedFundingTransaction(item: Transaction) {
+  const isFundingRecord = item.type.toLowerCase().includes("funding")
+    || Boolean(item.paymentReference || item.reference?.startsWith("kizzpay_"));
+  return isFundingRecord && item.status.toLowerCase() === "abandoned";
+}
+
 
 const FUNDING_RECONCILE_COOLDOWN_MS = 60_000;
 const fundingReconcileCooldowns = new Map<string, number>();
@@ -191,7 +197,8 @@ export default function TransactionHistoryPage() {
         ]);
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "Unable to load history.");
-        const records = Array.isArray(data.transactions) ? data.transactions as Transaction[] : [];
+        const records = (Array.isArray(data.transactions) ? data.transactions as Transaction[] : [])
+        .filter((item) => !isAbandonedFundingTransaction(item));
         if (refreshedAttemptsResponse?.ok) {
           const refreshedAttemptsData = await refreshedAttemptsResponse.json();
           attempts = Array.isArray(refreshedAttemptsData.attempts) ? refreshedAttemptsData.attempts : attempts;
@@ -199,20 +206,25 @@ export default function TransactionHistoryPage() {
         for (const attempt of attempts) {
           if (!attempt || typeof attempt.reference !== "string" || !Number.isSafeInteger(attempt.amountMinor)) continue;
           const refundStatus = typeof attempt.refundStatus === "string" ? attempt.refundStatus : null;
-          const displayStatus = attempt.refundSettlementRequired === true ? "refund_review"
-            : ["pending", "processing", "needs_attention"].includes(refundStatus || "") ? "refund_pending"
-              : refundStatus === "processed" ? (attempt.status === "credited" ? "refund_review" : "refunded")
-                : refundStatus === "partially_refunded" ? "partially_refunded"
-                  : attempt.status === "initialization_failed" ? "failed" : attempt.status;
+          const displayStatus = attempt.status === "abandoned" ? "abandoned"
+            : attempt.refundSettlementRequired === true ? "refund_review"
+              : ["pending", "processing", "needs_attention"].includes(refundStatus || "") ? "refund_pending"
+                : refundStatus === "processed" ? (attempt.status === "credited" ? "refund_review" : "refunded")
+                  : refundStatus === "partially_refunded" ? "partially_refunded"
+                    : attempt.status === "initialization_failed" ? "failed" : attempt.status;
           const existingIndex = records.findIndex((record) =>
             record.reference === attempt.reference || record.paymentReference === attempt.reference);
+          if (displayStatus === "abandoned") {
+            if (existingIndex >= 0) records.splice(existingIndex, 1);
+            continue;
+          }
           if (existingIndex >= 0) {
             if (refundStatus && ["refund_pending", "refunded", "partially_refunded", "refund_review"].includes(displayStatus)) {
               records[existingIndex] = { ...records[existingIndex], status: displayStatus, paymentReference: attempt.reference };
             }
             continue;
           }
-          if (!["pending", "failed", "abandoned", "cancelled", "initialization_failed", "refunded", "partially_refunded", "refund_pending", "refund_review"].includes(displayStatus)) continue;
+          if (!["pending", "failed", "cancelled", "initialization_failed", "refunded", "partially_refunded", "refund_pending", "refund_review"].includes(displayStatus)) continue;
           records.push({
             id: "payment_" + attempt.reference,
             paymentReference: attempt.reference,
@@ -254,7 +266,8 @@ export default function TransactionHistoryPage() {
       );
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to load more transactions.");
-      const records = Array.isArray(data.transactions) ? data.transactions as Transaction[] : [];
+      const records = (Array.isArray(data.transactions) ? data.transactions as Transaction[] : [])
+        .filter((item) => !isAbandonedFundingTransaction(item));
       setTransactions((current) => {
         const existing = new Set(current.map((item) => item.id));
         return [...current, ...records.filter((item) => !existing.has(item.id))];

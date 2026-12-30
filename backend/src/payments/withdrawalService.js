@@ -28,7 +28,9 @@ function settingsFromSnapshot(snapshot) {
     && data.withdrawalOwnerApprovalThresholdMinor > 0 ? data.withdrawalOwnerApprovalThresholdMinor : 50_000_000;
   const criticalThresholdMinor = Number.isSafeInteger(data.withdrawalCriticalThresholdMinor)
     && data.withdrawalCriticalThresholdMinor > 0 ? data.withdrawalCriticalThresholdMinor : 100_000_000;
-  if (minimumMinor <= feeMinor || ownerApprovalThresholdMinor < monitorThresholdMinor
+  if ((data.withdrawalEnabled === true && feeMinor <= 0)
+    || minimumMinor <= feeMinor
+    || ownerApprovalThresholdMinor < monitorThresholdMinor
     || criticalThresholdMinor < ownerApprovalThresholdMinor) {
     throw serviceError("Withdrawal settings need to be corrected before customers can withdraw.", "WITHDRAWAL_SETTINGS_INVALID");
   }
@@ -58,6 +60,16 @@ function isoTimestamp(value) {
   return null;
 }
 
+function timestampMillis(value) {
+  if (value instanceof Date) return value.getTime();
+  if (typeof value?.toMillis === "function") return value.toMillis();
+  if (typeof value === "string") {
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) ? parsed : NaN;
+  }
+  return NaN;
+}
+
 function safeApprovalView(request) {
   return Object.freeze({
     id: request.id,
@@ -68,6 +80,7 @@ function safeApprovalView(request) {
     currency: "NGN",
     status: request.status,
     providerStatus: request.providerStatus || "unknown",
+    otpResendOutcomeUnknown: request.otpResendOutcomeUnknown === true,
     beneficiary: Object.freeze({
       bankName: request.bankName,
       accountName: request.accountName,
@@ -129,6 +142,9 @@ export function createWithdrawalService({
     || typeof withdrawalStore.listOtpPendingRequests !== "function"
     || typeof withdrawalStore.getRequestForAdmin !== "function"
     || typeof withdrawalStore.claimOtpFinalization !== "function"
+    || typeof withdrawalStore.beginOtpResendAttempt !== "function"
+    || typeof withdrawalStore.completeOtpResendAttempt !== "function"
+    || typeof withdrawalStore.recoverOtpResendAttempt !== "function"
     || typeof withdrawalStore.releaseOtpFinalization !== "function"
     || typeof withdrawalStore.markPending !== "function"
     || typeof withdrawalStore.settleSuccess !== "function"
@@ -155,15 +171,27 @@ export function createWithdrawalService({
     return settings;
   }
 
-  async function verifyAndSettle(ownerUid, request) {
+  async function verifyAndSettle(ownerUid, request, { verification = null, requireExactTransfer = false } = {}) {
     try {
-      const verified = await provider.verifyTransfer({
+      const verified = verification || await provider.verifyTransfer({
         reference: request.reference,
         expectedAmountMinor: request.transferAmountMinor,
         expectedRecipientCode: request.recipientCode,
         expectedBankCode: request.bankCode,
         expectedAccountNumberLast4: request.accountNumberLast4,
       });
+      const exactTransferMatch = Boolean(verified)
+        && verified.domain === "test"
+        && verified.reference === request.reference
+        && verified.amountMinor === request.transferAmountMinor
+        && verified.currency === "NGN"
+        && verified.recipientCode === request.recipientCode;
+      if (requireExactTransfer && !exactTransferMatch) {
+        throw serviceError(
+          "Paystack could not confirm the exact existing transfer. Keep the resend attempt under review.",
+          "TRANSFER_OTP_RESEND_RECONCILIATION_REQUIRED",
+        );
+      }
 
       if (verified.status === "successful" && verified.verified === true
         && verified.domain === "test"
@@ -186,6 +214,24 @@ export function createWithdrawalService({
           status: "successful",
           message: "Your Paystack Test Mode withdrawal was completed successfully.",
           ledgerId: settled.ledgerId,
+        }, request);
+      }
+
+      if ((verified.status === "failed" || verified.status === "reversed") && !exactTransferMatch) {
+        // A negative provider status is not enough to release customer funds.
+        // The provider must have confirmed the exact Test Mode reference,
+        // amount, currency and beneficiary reserved for this request.
+        await withdrawalStore.markPending({
+          ownerUid,
+          requestId: request.id,
+          providerStatus: verified.providerStatus || "unknown",
+          verificationReason: verified.reason || "transfer_details_mismatch",
+          providerReportedAmountMinor: Number.isSafeInteger(verified.amountMinor) && verified.amountMinor >= 0
+            ? verified.amountMinor : null,
+        });
+        return safeTransferResult({
+          status: "pending",
+          message: "The transfer result did not match the original withdrawal details. The reserved amount remains protected while this is reviewed.",
         }, request);
       }
 
@@ -217,8 +263,8 @@ export function createWithdrawalService({
         message: "The transfer is not confirmed yet. Check its status again before retrying.",
       }, request);
     } catch (error) {
-      if (error?.code === "TRANSFER_NOT_FOUND") throw error;
-      if (error?.code === "WITHDRAWAL_REVERSAL_REVIEW_REQUIRED") throw error;
+      if (requireExactTransfer || error?.code === "TRANSFER_NOT_FOUND"
+        || error?.code === "WITHDRAWAL_REVERSAL_REVIEW_REQUIRED") throw error;
       await withdrawalStore.markPending({
         ownerUid,
         requestId: request.id,
@@ -230,6 +276,66 @@ export function createWithdrawalService({
         message: "We could not confirm the transfer yet. Your wallet amount remains reserved while its status is checked.",
       }, request);
     }
+  }
+
+  async function verifyExactTransferForResend(ownerUid, request) {
+    let verification;
+    try {
+      verification = await provider.verifyTransfer({
+        reference: request.reference,
+        expectedAmountMinor: request.transferAmountMinor,
+        expectedRecipientCode: request.recipientCode,
+        expectedBankCode: request.bankCode,
+        expectedAccountNumberLast4: request.accountNumberLast4,
+      });
+    } catch {
+      throw serviceError(
+        "The previous OTP resend outcome is unknown. Verify the same transfer before trying again.",
+        "TRANSFER_OTP_RESEND_RECONCILIATION_REQUIRED",
+      );
+    }
+    return verifyAndSettle(ownerUid, request, {
+      verification,
+      requireExactTransfer: true,
+    });
+  }
+
+  async function reconcileStaleOtpResend(requestId, request) {
+    const startedAtMs = timestampMillis(request.otpResendAttemptStartedAt);
+    const currentTime = now();
+    const currentTimeMs = currentTime instanceof Date ? currentTime.getTime()
+      : typeof currentTime === "number" ? currentTime : Date.parse(currentTime);
+    if (!Number.isFinite(startedAtMs) || !Number.isFinite(currentTimeMs)
+      || currentTimeMs - startedAtMs < 120_000) {
+      throw serviceError(
+        "An OTP resend is already in progress. Wait for its result or verify it after the recovery window.",
+        "OTP_RESEND_IN_PROGRESS",
+      );
+    }
+
+    let checked;
+    try {
+      checked = await verifyExactTransferForResend(request.ownerUid, request);
+    } catch {
+      throw serviceError(
+        "The previous OTP resend outcome is unknown. Verify the same transfer before trying again.",
+        "TRANSFER_OTP_RESEND_RECONCILIATION_REQUIRED",
+      );
+    }
+
+    try {
+      await withdrawalStore.recoverOtpResendAttempt({
+        requestId,
+        attemptId: request.otpResendAttemptId,
+      });
+    } catch {
+      throw serviceError(
+        "The previous OTP resend was verified, but its journal could not be recovered. Do not retry it yet.",
+        "TRANSFER_OTP_ATTEMPT_RECORDING_FAILED",
+      );
+    }
+    const latest = await withdrawalStore.getRequestForAdmin(requestId);
+    return Object.freeze({ checked, request: latest });
   }
 
   async function initiateReserved(ownerUid, request) {
@@ -473,11 +579,34 @@ export function createWithdrawalService({
         throw error;
       }
     },
-    async reconcileTransferWebhook({ reference }) {
+    async reconcileTransferWebhook({ reference, eventType, eventId }) {
       if (typeof reference !== "string" || !/^kizzpay_wd_[a-f0-9]{32}$/.test(reference)
         || typeof withdrawalStore.getRequestByReference !== "function") {
         throw new TypeError("A valid Test Mode withdrawal reference is required.");
       }
+
+      // A reversal notification for a locally settled withdrawal is a review
+      // signal, not permission to release a reservation or credit the wallet.
+      // Persist the case before acknowledging the webhook inbox item.
+      if (eventType === "transfer.reversed") {
+        if (typeof eventId !== "string" || !/^[a-f0-9]{64}$/.test(eventId)
+          || typeof withdrawalStore.recordPostSettlementReversalSignal !== "function") {
+          throw serviceError(
+            "Post-settlement reversal review is unavailable.",
+            "WITHDRAWAL_REVERSAL_REVIEW_UNAVAILABLE",
+          );
+        }
+        const recorded = await withdrawalStore.recordPostSettlementReversalSignal({ reference, eventId });
+        if (recorded?.found === true && recorded?.matched === true) {
+          return Object.freeze({
+            found: true,
+            status: "reversal_review_required",
+            caseId: recorded.caseId,
+            duplicateSignal: recorded.duplicate === true,
+          });
+        }
+      }
+
       const request = await withdrawalStore.getRequestByReference(reference);
       if (!request) return Object.freeze({ found: false, status: "ignored" });
       if (["successful", "failed", "reversed"].includes(request.status)) {
@@ -575,6 +704,29 @@ export function createWithdrawalService({
             : "This Test Mode withdrawal has already been resolved.",
         }, request);
       }
+      if (request.otpResendAttemptId) {
+        const reconciled = await reconcileStaleOtpResend(requestId, request);
+        return reconciled.checked;
+      }
+      if (request.providerStatus === "otp_processing") {
+        const claimStartedAtMs = timestampMillis(request.otpFinalizationClaimedAt);
+        const currentTime = now();
+        const currentTimeMs = currentTime instanceof Date ? currentTime.getTime()
+          : typeof currentTime === "number" ? currentTime : Date.parse(currentTime);
+        if (!Number.isFinite(claimStartedAtMs) || !Number.isFinite(currentTimeMs)
+          || claimStartedAtMs > currentTimeMs) {
+          throw serviceError(
+            "The existing OTP approval claim has invalid lease data. Keep the request on hold for manual review.",
+            "OTP_APPROVAL_CLAIM_STATE_INVALID",
+          );
+        }
+        if (currentTimeMs - claimStartedAtMs < 120_000) {
+          throw serviceError(
+            "An OTP approval is still being processed. Check its status after the active claim expires.",
+            "OTP_APPROVAL_IN_PROGRESS",
+          );
+        }
+      }
       try {
         return await verifyAndSettle(request.ownerUid, request);
       } catch (error) {
@@ -588,31 +740,96 @@ export function createWithdrawalService({
       }
     },
 
-    async resendPaystackTransferOtp({ requestId }) {
+    async resendPaystackTransferOtp({ requestId, operatorUid }) {
       assertRequestId(requestId);
-      const request = await withdrawalStore.getRequestForAdmin(requestId);
+      if (typeof operatorUid !== "string" || !operatorUid.trim()) {
+        throw new TypeError("An authenticated super administrator is required.");
+      }
+      let request = await withdrawalStore.getRequestForAdmin(requestId);
       if (!request) throw serviceError("Withdrawal request was not found.", "WITHDRAWAL_NOT_FOUND");
-      if (request.status !== "pending" || request.providerStatus !== "otp"
+      if (request.otpResendAttemptId) {
+        const reconciled = await reconcileStaleOtpResend(requestId, request);
+        if (reconciled.checked.status !== "pending") return reconciled.checked;
+        // Recovery is a separate operation. Do not turn one admin click into
+        // both a stale-lease recovery and a second provider resend.
+        return Object.freeze({
+          ...reconciled.checked,
+          message: "The previous OTP resend outcome is unknown. Further resends are blocked to avoid duplicates; use an OTP already received or request manual review.",
+        });
+      }
+      if (!request || request.status !== "pending" || request.providerStatus !== "otp"
         || typeof request.providerTransferCode !== "string") {
         throw serviceError("This transfer is not awaiting an OTP. Check its status first.", "WITHDRAWAL_OTP_NOT_PENDING");
       }
+
+      const attempt = await withdrawalStore.beginOtpResendAttempt({
+        requestId,
+        operatorUid: operatorUid.trim(),
+      });
+      let providerAcknowledged = false;
       try {
-        await provider.resendTransferOtp({ transferCode: request.providerTransferCode });
+        const response = await provider.resendTransferOtp({
+          transferCode: attempt.request.providerTransferCode,
+        });
+        providerAcknowledged = response?.requested === true;
+      } catch {
+        // The provider may have accepted the command even when its response was interrupted.
+      }
+
+      if (providerAcknowledged) {
+        try {
+          await withdrawalStore.completeOtpResendAttempt({
+            requestId,
+            operatorUid: operatorUid.trim(),
+            attemptId: attempt.attemptId,
+            outcome: "provider_acknowledged",
+          });
+        } catch {
+          // Keep the lease in place. A later same-reference verification is
+          // required before another resend can begin.
+          throw serviceError(
+            "The resend result could not be saved. Verify the existing transfer before retrying.",
+            "TRANSFER_OTP_ATTEMPT_RECORDING_FAILED",
+          );
+        }
         return Object.freeze({
           status: "pending",
-          message: "A new Paystack Test Mode OTP has been requested for this transfer.",
-          request: safeApprovalView(request),
+          message: "Paystack acknowledged the OTP resend request. This does not confirm SMS delivery.",
+          request: safeApprovalView(attempt.request),
         });
+      }
+
+      let checked;
+      try {
+        // Verify the exact existing transfer before recording an unknown result
+        // and releasing the resend lease.
+        checked = await verifyExactTransferForResend(attempt.request.ownerUid, attempt.request);
       } catch {
-        // A transfer whose OTP expired may already be abandoned at Paystack.
-        // Verify before presenting another approval attempt or retaining a reservation.
-        const checked = await verifyAndSettle(request.ownerUid, request);
-        if (checked.status !== "pending") return checked;
+        // No receipt and no lease release: the durable intent remains visible as
+        // unknown, preventing another resend until the same reference is verified.
         throw serviceError(
-          "Paystack could not resend the OTP. Refresh the transfer status before trying again.",
-          "TRANSFER_OTP_RESEND_FAILED",
+          "Paystack's resend outcome could not be confirmed. Verify the same transfer before trying again.",
+          "TRANSFER_OTP_RESEND_RECONCILIATION_REQUIRED",
         );
       }
+      try {
+        await withdrawalStore.completeOtpResendAttempt({
+          requestId,
+          operatorUid: operatorUid.trim(),
+          attemptId: attempt.attemptId,
+          outcome: "provider_outcome_unknown",
+        });
+      } catch {
+        throw serviceError(
+          "The resend outcome was checked, but its result receipt could not be saved. Do not retry it yet.",
+          "TRANSFER_OTP_ATTEMPT_RECORDING_FAILED",
+        );
+      }
+      if (checked.status !== "pending") return checked;
+      throw serviceError(
+        "The OTP resend outcome remains unknown. Further resend requests are blocked to avoid duplicate notifications. Use an OTP already received or request manual review.",
+        "TRANSFER_OTP_RESEND_RECONCILIATION_REQUIRED",
+      );
     },
 
     async finalizePaystackTransferOtp({ requestId, otp, operatorUid }) {
@@ -627,6 +844,7 @@ export function createWithdrawalService({
         requestId,
         operatorUid: operatorUid.trim(),
       });
+      let restoreOtp = true;
       try {
         await provider.finalizeTransfer({
           transferCode: request.providerTransferCode,
@@ -634,11 +852,13 @@ export function createWithdrawalService({
           expectedReference: request.reference,
           expectedAmountMinor: request.transferAmountMinor,
         });
-        return await verifyAndSettle(request.ownerUid, request);
+        const result = await verifyAndSettle(request.ownerUid, request);
+        if (result.status === "pending") restoreOtp = false;
+        return result;
       } catch {
-        // The finalize request may have reached Paystack even if the HTTP
-        // response was interrupted. Verify the same reference before allowing
-        // another approval attempt; never initiate a second transfer here.
+        // A timeout or provider error does not prove the OTP command was rejected.
+        // Keep the request non-retryable until a separate status read reconciles it.
+        restoreOtp = false;
         try {
           const checked = await verifyAndSettle(request.ownerUid, request);
           if (checked.status !== "pending") return checked;
@@ -656,7 +876,8 @@ export function createWithdrawalService({
         await withdrawalStore.releaseOtpFinalization({
           ownerUid: request.ownerUid,
           requestId,
-          restoreOtp: true,
+          claimId: request.otpFinalizationClaimId,
+          restoreOtp,
         }).catch(() => {});
       }
     },

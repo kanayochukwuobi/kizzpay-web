@@ -44,16 +44,36 @@ test("per-IP token buckets are independent across different source addresses", (
   assert.equal(nextCount, 2);
 });
 
-test("per-IP tracking map evicts old entries when its memory bound is reached", () => {
-  const limiter = createIpRateLimiter({ maxRequests: 1, burstCapacity: 1, maxTrackedIps: 2 });
-  for (const ip of ["192.0.2.1", "192.0.2.2", "192.0.2.3"]) {
-    limiter({ ip, socket: {} }, response(), () => {});
-  }
-  const reintroduced = response();
-  let nextCalled = false;
-  limiter({ ip: "192.0.2.1", socket: {} }, reintroduced, () => { nextCalled = true; });
-  assert.equal(reintroduced.statusCode, 200);
-  assert.equal(nextCalled, true);
+test("per-IP tracking capacity never evicts active buckets or resets their quotas", () => {
+  let time = 1_800_000_000_000;
+  const limiter = createIpRateLimiter({
+    maxRequests: 1, windowMs: 1_000, burstCapacity: 1, maxTrackedIps: 2, clock: () => time,
+  });
+  const first = response();
+  const second = response();
+  limiter({ ip: "192.0.2.1", socket: {} }, first, () => {});
+  limiter({ ip: "192.0.2.2", socket: {} }, second, () => {});
+  assert.equal(first.statusCode, 200);
+  assert.equal(second.statusCode, 200);
+
+  const unknownSource = response();
+  let unknownNext = false;
+  limiter({ ip: "192.0.2.3", socket: {} }, unknownSource, () => { unknownNext = true; });
+  assert.equal(unknownSource.statusCode, 429);
+  assert.equal(unknownNext, false);
+
+  const originalSource = response();
+  let originalNext = false;
+  limiter({ ip: "192.0.2.1", socket: {} }, originalSource, () => { originalNext = true; });
+  assert.equal(originalSource.statusCode, 429);
+  assert.equal(originalNext, false);
+
+  time += 2_000;
+  const afterExpiry = response();
+  let afterExpiryNext = false;
+  limiter({ ip: "192.0.2.3", socket: {} }, afterExpiry, () => { afterExpiryNext = true; });
+  assert.equal(afterExpiry.statusCode, 200);
+  assert.equal(afterExpiryNext, true);
 });
 
 test("invalid rate limiter configuration is rejected", () => {

@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { Router } from "express";
+import { createIpRateLimiter } from "../apiRateLimiter.js";
 
 const REFERENCE_PATTERN = /^kizzpay_wd_[a-f0-9]{32}$/;
 
@@ -11,13 +12,24 @@ function matchesSecret(candidate, expected) {
     && timingSafeEqual(candidateBuffer, expectedBuffer);
 }
 
-export function createPaystackTransferApprovalCallbackRouter({ withdrawalService, approvalToken }) {
+export function createPaystackTransferApprovalCallbackRouter({
+  withdrawalService,
+  approvalToken,
+  rateLimiter = createIpRateLimiter({
+    windowMs: 60_000,
+    maxRequests: 600,
+    burstCapacity: 200,
+    maxTrackedIps: 2_000,
+  }),
+}) {
   if (!withdrawalService || typeof withdrawalService.validatePaystackTransferApproval !== "function"
-    || typeof approvalToken !== "string" || Buffer.byteLength(approvalToken, "utf8") < 32) {
+    || typeof approvalToken !== "string" || Buffer.byteLength(approvalToken, "utf8") < 32
+    || typeof rateLimiter !== "function") {
     throw new TypeError("Paystack Test Mode approval requires a service and a 32-byte URL token.");
   }
 
   const router = Router();
+  router.use(rateLimiter);
   router.post("/:token", async (req, res) => {
     if (!matchesSecret(req.params.token, approvalToken)) {
       return res.status(404).json({});

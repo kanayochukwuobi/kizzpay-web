@@ -36,6 +36,7 @@ test("read-only attempts route works without mounting payment-processing routes"
     async listForOwner(uid, limit) {
       ownerRequest = { uid, limit };
       return [{
+        ownerUid: "customer-a",
         reference: "kizzpay_0123456789abcdef0123456789abcdef",
         amountMinor: 250000,
         currency: "NGN",
@@ -102,4 +103,34 @@ test("read-only attempts route returns a safe unavailable response for store err
   assert.deepEqual(await response.json(), {
     error: "Payment history is temporarily unavailable.",
   });
+});
+
+test("read-only attempts route drops records that do not belong to the authenticated customer", async () => {
+  const paymentStore = {
+    async listForOwner() {
+      return [
+        {
+          ownerUid: "customer-a",
+          reference: "kizzpay_0123456789abcdef0123456789abcdef",
+          amountMinor: 250000,
+          currency: "NGN",
+          status: "pending",
+        },
+        {
+          ownerUid: "customer-b",
+          reference: "kizzpay_fedcba9876543210fedcba9876543210",
+          amountMinor: 900000,
+          currency: "NGN",
+          status: "credited",
+        },
+      ];
+    },
+  };
+
+  const response = await request(makeApp({ paymentStore }), "/api/wallet-funding/attempts");
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.deepEqual(body.attempts.map((record) => record.reference), [
+    "kizzpay_0123456789abcdef0123456789abcdef",
+  ]);
 });

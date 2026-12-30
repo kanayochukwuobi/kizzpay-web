@@ -23,10 +23,17 @@ export function createIpRateLimiter({
         for (const [knownIp, knownBucket] of buckets) {
           if (now - knownBucket.updatedAt >= windowMs * 2) buckets.delete(knownIp);
         }
-        while (buckets.size >= maxTrackedIps) {
-          const oldestKey = buckets.keys().next().value;
-          if (oldestKey === undefined) break;
-          buckets.delete(oldestKey);
+        // Never evict an active source bucket: doing so would reset that
+        // source's quota and let address rotation bypass the rate limiter.
+        if (buckets.size >= maxTrackedIps) {
+          const oldest = buckets.values().next().value;
+          const retryAfterSeconds = oldest
+            ? Math.max(1, Math.ceil((oldest.updatedAt + windowMs * 2 - now) / 1000))
+            : Math.max(1, Math.ceil(windowMs / 1000));
+          res.set("RateLimit-Limit", String(maxRequests));
+          res.set("RateLimit-Remaining", "0");
+          res.set("Retry-After", String(retryAfterSeconds));
+          return res.status(429).json({ error: "Rate limit capacity is temporarily full. Please try again shortly." });
         }
       }
       bucket = { tokens: burstCapacity, updatedAt: now };

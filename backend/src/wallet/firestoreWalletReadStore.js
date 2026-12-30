@@ -1,10 +1,12 @@
 import { FieldValue } from "firebase-admin/firestore";
 import { buildWalletBalanceDocumentId, buildWalletBalanceMigrationDocumentId } from "./walletBalanceIds.js";
+import { containsLegacyWalletField } from "./legacyWalletFieldDetector.js";
 
 /**
  * Reads owner-scoped wallet summaries and ledger history.
  * A missing owner is initialized only after a transactional check confirms
- * there is no historical ledger activity or existing summary to overwrite.
+ * there is no historical payment, funding-reservation, withdrawal or ledger
+ * activity, and no existing summary to overwrite.
  * The UID must come from verified backend authentication, never request input.
  */
 const WALLET_DEFINITIONS = [
@@ -28,10 +30,43 @@ async function initializeEmptyWalletForNewOwner(db, ownerUid, migrationRef) {
     const migration = await transaction.get(migrationRef);
     if (migration.exists) return;
 
-    const existingLedger = await transaction.get(
-      db.collection("walletLedger").where("ownerUid", "==", ownerUid).limit(1),
-    );
-    if (!existingLedger.empty && existingLedger.docs.length > 0) {
+    const userSnapshot = await transaction.get(db.collection("users").doc(ownerUid));
+    if (userSnapshot.exists && containsLegacyWalletField(userSnapshot.data() || {})) {
+      throw migrationRequiredError();
+    }
+
+    const historicalCollections = [
+      "walletPayments",
+      "walletFundingRequests",
+      "withdrawalRequests",
+    ];
+    let historicalReads;
+    try {
+      historicalReads = await Promise.all(historicalCollections.map((collectionName) =>
+        transaction.get(
+          db.collection(collectionName).where("ownerUid", "==", ownerUid).limit(1),
+        )
+      ));
+    } catch {
+      throw migrationRequiredError();
+    }
+    if (historicalReads.some((snapshot) =>
+      !snapshot || snapshot.empty !== true
+      || !Array.isArray(snapshot.docs) || snapshot.docs.length > 0
+    )) {
+      throw migrationRequiredError();
+    }
+
+    let existingLedger;
+    try {
+      existingLedger = await transaction.get(
+        db.collection("walletLedger").where("ownerUid", "==", ownerUid).limit(1),
+      );
+    } catch {
+      throw migrationRequiredError();
+    }
+    if (!existingLedger || existingLedger.empty !== true
+      || !Array.isArray(existingLedger.docs) || existingLedger.docs.length > 0) {
       throw migrationRequiredError();
     }
 
@@ -79,6 +114,10 @@ export function createFirestoreWalletReadStore({ db }) {
         throw new TypeError("A valid wallet owner is required.");
       }
       const normalizedOwner = ownerUid.trim();
+      const userSnapshot = await db.collection("users").doc(normalizedOwner).get();
+      if (userSnapshot.exists && containsLegacyWalletField(userSnapshot.data() || {})) {
+        throw migrationRequiredError();
+      }
       const migrationRef = db.collection("walletBalanceMigrations")
         .doc(buildWalletBalanceMigrationDocumentId(normalizedOwner));
       let migration = await migrationRef.get();
@@ -105,11 +144,12 @@ export function createFirestoreWalletReadStore({ db }) {
           throw error;
         }
         const data = snapshot.data();
-        const reservedMinor = data.reservedMinor === undefined ? 0 : data.reservedMinor;
+        const reservedMinor = data.reservedMinor;
         if (data.ownerUid !== normalizedOwner || data.walletType !== walletType
           || data.currency !== currency || !Number.isSafeInteger(data.balanceMinor)
-          || data.balanceMinor < 0 || !Number.isSafeInteger(reservedMinor)
-          || reservedMinor < 0 || reservedMinor > data.balanceMinor) {
+          || data.balanceMinor < 0 || !Object.hasOwn(data, "reservedMinor")
+          || !Number.isSafeInteger(reservedMinor) || reservedMinor < 0
+          || reservedMinor > data.balanceMinor) {
           const error = new Error("A wallet balance record is invalid.");
           error.code = "WALLET_BALANCE_SUMMARY_INVALID";
           throw error;

@@ -7,6 +7,9 @@
  */
 
 const PAYSTACK_API = "https://api.paystack.co";
+const REFUND_PAGE_SIZE = 100;
+// Two pages keep the per-refund Firestore journal transaction bounded.
+const MAX_REFUND_PAGES = 2;
 
 function providerError(code = "PAYMENT_PROVIDER_UNAVAILABLE") {
   const error = new Error("The payment provider is temporarily unavailable.");
@@ -48,7 +51,7 @@ function safeMinorUnits(value) {
   return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
 }
 
-async function readPaystackResponse(response, { allowNoData = false } = {}) {
+async function readPaystackResponse(response, { allowNoData = false, includeMeta = false } = {}) {
   let payload;
   try {
     payload = await response.json();
@@ -63,7 +66,8 @@ async function readPaystackResponse(response, { allowNoData = false } = {}) {
         : "PAYMENT_PROVIDER_UNAVAILABLE";
     throw providerError(code);
   }
-  return allowNoData ? payload : payload.data;
+  if (allowNoData) return payload;
+  return includeMeta ? { data: payload.data, meta: payload.meta } : payload.data;
 }
 
 export function createPaystackTestProvider({ secretKey, callbackUrl, fetchImpl = globalThis.fetch }) {
@@ -359,43 +363,143 @@ export function createPaystackTestProvider({ secretKey, callbackUrl, fetchImpl =
       });
     },
 
-    async listRefundsForTransaction({ transactionId, expectedAmountMinor, expectedCurrency = "NGN" }) {
+    async listRefundsForTransaction({
+      transactionId, expectedAmountMinor, expectedCurrency = "NGN",
+    }) {
       if (!Number.isSafeInteger(transactionId) || transactionId <= 0
         || !Number.isSafeInteger(expectedAmountMinor) || expectedAmountMinor <= 0 || expectedCurrency !== "NGN") {
         throw new TypeError("Valid Test Mode transaction details are required for refund lookup.");
       }
-      const data = await request(`/refund?transaction=${encodeURIComponent(String(transactionId))}&perPage=100&page=1`);
-      if (!Array.isArray(data)) throw providerError("PAYMENT_PROVIDER_RESPONSE_INVALID");
-      const refunds = data.filter((item) => {
+
+      const parsePageNumber = (value) => {
+        const parsed = typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value;
+        return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
+      };
+      const readPage = async (pageNumber) => {
+        const response = await request(
+          `/refund?transaction=${encodeURIComponent(String(transactionId))}&perPage=${REFUND_PAGE_SIZE}&page=${pageNumber}`,
+          {},
+          { includeMeta: true },
+        );
+        if (!response || !Array.isArray(response.data) || !response.meta || typeof response.meta !== "object") {
+          throw providerError("PAYMENT_PROVIDER_RESPONSE_INVALID");
+        }
+        const meta = {
+          total: parsePageNumber(response.meta.total),
+          skipped: parsePageNumber(response.meta.skipped),
+          perPage: parsePageNumber(response.meta.perPage),
+          page: parsePageNumber(response.meta.page),
+          pageCount: parsePageNumber(response.meta.pageCount),
+        };
+        const expectedSkipped = (pageNumber - 1) * REFUND_PAGE_SIZE;
+        const expectedRecordCount = meta.total === null
+          ? null : Math.min(REFUND_PAGE_SIZE, Math.max(0, meta.total - expectedSkipped));
+        if (Object.values(meta).some((value) => value === null)
+          || meta.perPage !== REFUND_PAGE_SIZE || meta.page !== pageNumber
+          || meta.skipped !== expectedSkipped
+          || response.data.length !== expectedRecordCount) {
+          throw providerError("PAYMENT_PROVIDER_RESPONSE_INVALID");
+        }
+        return { records: response.data, meta };
+      };
+
+      const firstPage = await readPage(1);
+      const expectedPageCount = Math.ceil(firstPage.meta.total / REFUND_PAGE_SIZE);
+      const emptyPageCountIsValid = firstPage.meta.total === 0
+        && [0, 1].includes(firstPage.meta.pageCount);
+      if ((!emptyPageCountIsValid && firstPage.meta.pageCount !== expectedPageCount)
+        || firstPage.meta.pageCount > MAX_REFUND_PAGES) {
+        throw providerError("PAYMENT_PROVIDER_RESPONSE_INVALID");
+      }
+
+      const allRecords = [...firstPage.records];
+      for (let pageNumber = 2; pageNumber <= firstPage.meta.pageCount; pageNumber += 1) {
+        const page = await readPage(pageNumber);
+        if (page.meta.total !== firstPage.meta.total
+          || page.meta.perPage !== firstPage.meta.perPage
+          || page.meta.pageCount !== firstPage.meta.pageCount) {
+          throw providerError("PAYMENT_PROVIDER_RESPONSE_INVALID");
+        }
+        allRecords.push(...page.records);
+      }
+      if (allRecords.length !== firstPage.meta.total) {
+        throw providerError("PAYMENT_PROVIDER_RESPONSE_INVALID");
+      }
+
+      const supportedRefundStatuses = new Set([
+        "pending", "processing", "needs-attention", "failed", "processed",
+      ]);
+      const seenRefundIds = new Set();
+      const refunds = allRecords.map((item) => {
         const transaction = item && item.transaction && typeof item.transaction === "object"
           ? item.transaction.id : item?.transaction;
-        return item && item.domain === "test" && Number(transaction) === transactionId
-          && item.currency === expectedCurrency && safeMinorUnits(item.amount) !== null
-          && ["pending", "processing", "needs-attention", "failed", "processed"].includes(String(item.status || "").toLowerCase());
+        const status = String(item?.status || "").toLowerCase();
+        if (!item || !Number.isSafeInteger(item.id) || item.id <= 0 || seenRefundIds.has(item.id)
+          || Number(transaction) !== transactionId || item.domain !== "test"
+          || item.currency !== expectedCurrency || safeMinorUnits(item.amount) === null
+          || !supportedRefundStatuses.has(status)) {
+          throw providerError("PAYMENT_PROVIDER_RESPONSE_INVALID");
+        }
+        const providerTimestampValue = item.updatedAt ?? item.updated_at
+          ?? item.createdAt ?? item.created_at;
+        const providerTimestampMs = typeof providerTimestampValue === "string"
+          ? Date.parse(providerTimestampValue) : Number.NaN;
+        const amountMinor = safeMinorUnits(item.amount);
+        const refundReference = typeof item.reference === "string"
+          && /^[A-Za-z0-9_-]{8,64}$/.test(item.reference) ? item.reference : null;
+        const providerUpdatedAt = Number.isFinite(providerTimestampMs)
+          ? new Date(providerTimestampMs).toISOString() : null;
+        seenRefundIds.add(item.id);
+        return Object.freeze({
+          providerRefundId: item.id,
+          transactionId,
+          status: status.replaceAll("-", "_"),
+          amountMinor,
+          currency: item.currency,
+          domain: item.domain,
+          refundReference,
+          providerUpdatedAt,
+        });
       });
-      const processed = refunds.filter((item) => String(item.status).toLowerCase() === "processed");
-      const active = refunds.filter((item) => ["pending", "processing", "needs-attention"].includes(String(item.status).toLowerCase()));
-      const failed = refunds.filter((item) => String(item.status).toLowerCase() === "failed");
-      const processedAmountMinor = processed.reduce((sum, item) => sum + safeMinorUnits(item.amount), 0);
-      const activeAmountMinor = active.reduce((sum, item) => sum + safeMinorUnits(item.amount), 0);
-      const latest = [...refunds].sort((a, b) => {
-        const dateA = Date.parse(a.updatedAt || a.createdAt || "") || 0;
-        const dateB = Date.parse(b.updatedAt || b.createdAt || "") || 0;
-        return dateB - dateA;
-      })[0] || null;
-      const status = active.some((item) => item.status === "needs-attention") ? "needs_attention"
-        : active.some((item) => item.status === "processing") ? "processing"
+      const processed = refunds.filter((item) => item.status === "processed");
+      const active = refunds.filter((item) => ["pending", "processing", "needs_attention"].includes(item.status));
+      const failed = refunds.filter((item) => item.status === "failed");
+      const sumAmounts = (items) => {
+        let total = 0;
+        for (const item of items) {
+          const next = total + item.amountMinor;
+          if (!Number.isSafeInteger(next)) throw providerError("PAYMENT_PROVIDER_RESPONSE_INVALID");
+          total = next;
+        }
+        return total;
+      };
+      const processedAmountMinor = sumAmounts(processed);
+      const activeAmountMinor = sumAmounts(active);
+      const refundAmountMinor = processedAmountMinor + activeAmountMinor;
+      if (!Number.isSafeInteger(refundAmountMinor) || refundAmountMinor > expectedAmountMinor) {
+        throw providerError("PAYMENT_PROVIDER_RESPONSE_INVALID");
+      }
+      const allRefundVersionsAvailable = refunds.every((item) => item.providerUpdatedAt !== null);
+      const latest = allRefundVersionsAvailable
+        ? [...refunds].sort((a, b) =>
+          Date.parse(b.providerUpdatedAt) - Date.parse(a.providerUpdatedAt))[0] || null
+        : null;
+      const status = active.some((item) => item.status === "needs_attention") ? "needs_attention"
+        : active.some((item) => String(item.status).toLowerCase() === "processing") ? "processing"
           : active.length ? "pending"
             : processedAmountMinor >= expectedAmountMinor ? "processed"
               : processedAmountMinor > 0 ? "partially_refunded"
                 : failed.length ? "failed" : "none";
       return Object.freeze({
         status,
-        refundAmountMinor: processedAmountMinor + activeAmountMinor,
+        refundAmountMinor,
         processedAmountMinor,
-        refundReference: latest && typeof latest.reference === "string"
-          && /^[A-Za-z0-9_-]{8,64}$/.test(latest.reference) ? latest.reference : null,
+        refundReference: latest?.refundReference || null,
+        refundProviderUpdatedAt: latest?.providerUpdatedAt || null,
         refundCount: refunds.length,
+        transactionId,
+        transactionAmountMinor: expectedAmountMinor,
+        refunds: Object.freeze(refunds),
         domain: "test",
         currency: expectedCurrency,
       });
@@ -410,13 +514,20 @@ export function createPaystackTestProvider({ secretKey, callbackUrl, fetchImpl =
       const { metadata, malformed: metadataMalformed } = parseTransactionMetadata(data.metadata);
       const amountMinor = safeMinorUnits(data.amount);
       const requestedAmountMinor = safeMinorUnits(data.requested_amount);
-      const feeMinor = safeMinorUnits(data.fees);
+      const reportedFeeMinor = safeMinorUnits(data.fees);
+      const feeWasReported = data.fees !== undefined && data.fees !== null;
       const requestedAmountMatches = requestedAmountMinor === null || requestedAmountMinor === expectedAmountMinor;
       const exactAmountMatch = amountMinor === expectedAmountMinor && requestedAmountMatches;
+      // Paystack's requested_amount is the merchant's original charge. With
+      // customer-paid fees, amount is gross. Some Test Mode responses omit fees;
+      // the exact requested_amount still proves the base amount in that case.
+      // If Paystack supplies fees, retain the stricter gross-minus-fee check.
       const customerPaidFeeMatch = amountMinor !== null && amountMinor > expectedAmountMinor
-        && requestedAmountMinor === expectedAmountMinor && feeMinor !== null
-        && amountMinor - feeMinor === expectedAmountMinor;
+        && requestedAmountMinor === expectedAmountMinor
+        && (!feeWasReported || (reportedFeeMinor !== null
+          && amountMinor - reportedFeeMinor === expectedAmountMinor));
       const amountMatches = exactAmountMatch || customerPaidFeeMatch;
+      const feeMinor = reportedFeeMinor ?? (customerPaidFeeMatch ? amountMinor - expectedAmountMinor : null);
       const amountMatchMode = exactAmountMatch ? "exact_amount"
         : customerPaidFeeMatch ? "customer_paid_fee" : "mismatch";
       let reason = null;

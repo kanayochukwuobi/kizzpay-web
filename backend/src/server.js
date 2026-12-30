@@ -3,6 +3,7 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import { createIpRateLimiter } from "./apiRateLimiter.js";
+import { createProviderIngressRateLimiter } from "./providerIngressRateLimiter.js";
 import { requireAdmin, requireFirebaseAuth, requireSuperAdmin } from "./authMiddleware.js";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { getFirebaseAdminApp } from "./firebaseAdmin.js";
@@ -26,6 +27,9 @@ import { createAdminOverviewRouter } from "./adminOverviewRoutes.js";
 import { createAdminAuditRecorder } from "./adminAuditRecorder.js";
 import { createSecurityEventRecorder } from "./securityEventRecorder.js";
 import { createSecurityEventRouter } from "./securityEventRoutes.js";
+import { createAdminAuditOutboxRouter } from "./adminAuditOutboxRoutes.js";
+import { createAdminReadAccessRecorder } from "./adminReadAccessAudit.js";
+import { createAdminReadAccessAuditRouter } from "./adminReadAccessAuditRoutes.js";
 import { createSessionAuditRouter } from "./sessionAuditRoutes.js";
 import { createFirestoreWalletReadStore } from "./wallet/firestoreWalletReadStore.js";
 import { createWalletRouter } from "./wallet/walletRoutes.js";
@@ -49,6 +53,11 @@ import { createWithdrawalService } from "./payments/withdrawalService.js";
 import { createWithdrawalRouter } from "./payments/withdrawalRoutes.js";
 import { createPaystackTransferApprovalRouter } from "./payments/paystackTransferApprovalRoutes.js";
 import { createAdminWithdrawalRouter } from "./payments/adminWithdrawalRoutes.js";
+import { createWithdrawalReversalCaseRouter } from "./withdrawalReversalCaseRoutes.js";
+import { createRefundHistoryRouter } from "./refundHistoryRoutes.js";
+import { createRefundHistoryAccessRecorder } from "./refundHistoryAccessAudit.js";
+import { createRefundHistoryAccessAuditRouter } from "./refundHistoryAccessRoutes.js";
+import { createPaystackTransferAttemptRouter } from "./paystackTransferAttemptRoutes.js";
 import { createTransactionPinService } from "./security/transactionPinService.js";
 import { createTransactionPinRouter } from "./security/transactionPinRoutes.js";
 import { createCustomerSettingsRouter } from "./customerSettingsRoutes.js";
@@ -62,16 +71,23 @@ app.use(helmet());
 app.use(cors({ origin: process.env.FRONTEND_URL || "http://localhost:3000" }));
 app.disable("x-powered-by");
 
-// Persist one security event per source/category/window for authentication,
-// authorization, rate-limit and server-error responses. Raw IPs and credentials
-// are never stored. Configure SECURITY_LOG_HMAC_SECRET to enable pseudonymous
+// Persist bounded security events per source/category/method/route/window for
+// authentication, authorization, rate-limit and server-error responses. Raw IPs
+// are never stored. Configure SECURITY_LOG_HMAC_SECRET for pseudonymous
 // network correlation in the protected super-admin log.
 const recordSecurityEvent = createSecurityEventRecorder({
   hashSecret: process.env.SECURITY_LOG_HMAC_SECRET || "",
   maxEventsPerWindow: 60,
   writeEvent: async (event) => {
     const db = getFirestore(getFirebaseAdminApp());
-    await db.collection("securityEvents").add(event);
+    const eventRef = db.collection("securityEvents").doc(event.eventId);
+    try {
+      await eventRef.create(event);
+    } catch (error) {
+      // A retry may follow a successful Firestore create whose response was lost.
+      if (error?.code === 6 || error?.code === "6" || error?.code === "already-exists") return;
+      throw error;
+    }
   },
 });
 app.use("/api", (req, res, next) => {
@@ -88,12 +104,23 @@ const apiRateLimiter = createIpRateLimiter({
   burstCapacity: 30,
   maxTrackedIps: 10_000,
 });
-app.use("/api", (req, res, next) => {
-  // The Paystack callback has its own high-entropy URL token and must be able
-  // to process provider bursts without sharing the customer IP throttle.
-  if (req.path.startsWith("/paystack/transfer-approval/")) return next();
-  return apiRateLimiter(req, res, next);
+const paystackWebhookIngressRateLimiter = createIpRateLimiter({
+  windowMs: 60_000,
+  maxRequests: 600,
+  burstCapacity: 200,
+  maxTrackedIps: 2_000,
 });
+const transferApprovalIngressRateLimiter = createIpRateLimiter({
+  windowMs: 60_000,
+  maxRequests: 1_200,
+  burstCapacity: 400,
+  maxTrackedIps: 2_000,
+});
+app.use("/api", createProviderIngressRateLimiter({
+  customerLimiter: apiRateLimiter,
+  webhookLimiter: paystackWebhookIngressRateLimiter,
+  transferCallbackLimiter: transferApprovalIngressRateLimiter,
+}));
 
 // Apply request throttling before parsing JSON bodies, so oversized or malformed
 // request traffic is counted before it consumes JSON parsing work.
@@ -105,16 +132,25 @@ app.use(express.json({
   },
 }));
 
-// Capture successful administrator mutations without storing submitted values.
-// Only safe field names, actor UID, resource metadata and a pseudonymous IP hash are retained.
+// Capture successful and rejected authenticated administrator mutations without
+// storing submitted values. Only safe field names, actor UID, resource metadata
+// and a pseudonymous IP hash are retained.
 app.use("/api", createAdminAuditRecorder({
   hashSecret: process.env.SECURITY_LOG_HMAC_SECRET || "",
-  maxEventsPerWindow: 60,
   writeEvent: async (event) => {
     const db = getFirestore(getFirebaseAdminApp());
-    await db.collection("securityEvents").add(event);
+    const eventRef = db.collection("securityEvents").doc(event.eventId);
+    try {
+      await eventRef.create(event);
+    } catch (error) {
+      // A retry may follow a successful Firestore create whose response was lost.
+      // Treat an existing deterministic document ID as an already-persisted event.
+      if (error?.code === 6 || error?.code === "6" || error?.code === "already-exists") return;
+      throw error;
+    }
   },
 }));
+
 
 // Authenticated diagnostic endpoint: verifies Firebase ID tokens server-side.
 app.get("/api/auth/me", requireFirebaseAuth, (req, res) => {
@@ -156,8 +192,21 @@ async function readCatalogueDocument(documentPath) {
   return readFirestoreDocument(db, documentPath);
 }
 
+const adminReadAccessRecorder = createAdminReadAccessRecorder({
+  writeEvent: async (event) => {
+    const db = getFirestore(getFirebaseAdminApp());
+    const eventRef = db.collection("adminReadAccessEvents").doc(event.eventId);
+    try { await eventRef.create(event); }
+    catch (error) {
+      if (error?.code === 6 || error?.code === "6" || error?.code === "already-exists") return;
+      throw error;
+    }
+  },
+});
+
 // Wallet availability is a public read but an owner-only administrative write.
 app.use("/api", createPlatformFeatureRouter({
+  recordReadAccess: adminReadAccessRecorder,
   getDb: () => getFirestore(getFirebaseAdminApp()),
   requireFirebaseAuth,
   requireSuperAdmin,
@@ -185,21 +234,26 @@ app.get("/api/health", (_req, res) => {
 
 app.use("/api", createCatalogueRouter({
   projectId: FIREBASE_PROJECT_ID,
-  readCollectionPage: readCatalogueCollectionPage,
+  // Service availability is control-plane state; bypass the public page cache
+  // so administrative disable actions take effect immediately.
+  readCollectionPage: readCatalogueCollectionPageUncached,
 }));
 
 app.use("/api", createAirtimeNetworkPaginationRouter({
   readCollectionPage: readCatalogueCollectionPage,
+  readServiceCataloguePage: readCatalogueCollectionPageUncached,
   cursorSecret: process.env.CATALOGUE_CURSOR_SECRET,
 }));
 
 app.use("/api", createDataPlanPaginationRouter({
   readCollectionPage: readCatalogueCollectionPage,
+  readServiceCataloguePage: readCatalogueCollectionPageUncached,
   readDocument: readCatalogueDocument,
   cursorSecret: process.env.CATALOGUE_CURSOR_SECRET,
 }));
 
 app.use("/api/admin/data-plans", createDataPlanAdminRouter({
+  recordReadAccess: adminReadAccessRecorder,
   getDb: () => getFirestore(getFirebaseAdminApp()),
   requireFirebaseAuth,
   requireAdmin,
@@ -209,7 +263,9 @@ app.use("/api/admin/data-plans", createDataPlanAdminRouter({
 }));
 
 app.use("/api", createServiceProductPaginationRouter({
+  recordReadAccess: adminReadAccessRecorder,
   readCollectionPage: readCatalogueCollectionPage,
+  readServiceCataloguePage: readCatalogueCollectionPageUncached,
   getDb: () => getFirestore(getFirebaseAdminApp()),
   requireFirebaseAuth,
   requireSuperAdmin,
@@ -223,7 +279,10 @@ app.use("/api/admin/service-products", createServiceProductAdminRouter({
 }));
 
 app.use("/api", createGamePaginationRouter({
+  recordReadAccess: adminReadAccessRecorder,
   readCollectionPage: readCatalogueCollectionPage,
+  readServiceCataloguePage: readCatalogueCollectionPageUncached,
+  readDocument: readCatalogueDocument,
   requireFirebaseAuth,
   requireAdmin,
   cursorSecret: process.env.CATALOGUE_CURSOR_SECRET,
@@ -236,6 +295,7 @@ app.use("/api/admin", createGameAdminRouter({
 }));
 
 app.use("/api", createPromotionPaginationRouter({
+  recordReadAccess: adminReadAccessRecorder,
   readCollectionPage: readCatalogueCollectionPage,
   requireFirebaseAuth,
   requireAdmin,
@@ -249,6 +309,7 @@ app.use("/api/admin/promotions", createPromotionAdminRouter({
 }));
 
 app.use("/api", createServiceCataloguePaginationRouter({
+  recordReadAccess: adminReadAccessRecorder,
   readCollectionPage: readCatalogueCollectionPage,
   requireFirebaseAuth,
   requireAdmin,
@@ -272,11 +333,19 @@ app.use("/api", createSessionAuditRouter({
   hashSecret: process.env.SECURITY_LOG_HMAC_SECRET || "",
   writeEvent: async (event) => {
     const db = getFirestore(getFirebaseAdminApp());
-    await db.collection("securityEvents").add(event);
+    const eventRef = db.collection("securityEvents").doc(event.eventId);
+    try {
+      await eventRef.create(event);
+    } catch (error) {
+      // A retried create may follow a successful write whose response was lost.
+      if (error?.code === 6 || error?.code === "6" || error?.code === "already-exists") return;
+      throw error;
+    }
   },
 }));
 
 app.use("/api", createPaymentReconciliationRouter({
+  recordReadAccess: adminReadAccessRecorder,
   getDb: () => getFirestore(getFirebaseAdminApp()),
   readCollectionPage: readCatalogueCollectionPageUncached,
   requireFirebaseAuth,
@@ -285,6 +354,7 @@ app.use("/api", createPaymentReconciliationRouter({
 }));
 
 app.use("/api", createSecurityEventRouter({
+  recordReadAccess: adminReadAccessRecorder,
   // Security logs should not inherit the short public-catalogue cache.
   readCollectionPage: readCatalogueCollectionPageUncached,
   requireFirebaseAuth,
@@ -292,7 +362,17 @@ app.use("/api", createSecurityEventRouter({
   cursorSecret: process.env.SECURITY_LOG_CURSOR_SECRET,
 }));
 
+app.use("/api", createAdminAuditOutboxRouter({
+  recordReadAccess: adminReadAccessRecorder,
+  // Audit records are private and must not inherit the public catalogue cache.
+  readCollectionPage: readCatalogueCollectionPageUncached,
+  requireFirebaseAuth,
+  requireSuperAdmin,
+  cursorSecret: process.env.SECURITY_LOG_CURSOR_SECRET,
+}));
+
 app.use("/api", createAirtimeNetworkAdminPaginationRouter({
+  recordReadAccess: adminReadAccessRecorder,
   readCollectionPage: readCatalogueCollectionPage,
   requireFirebaseAuth,
   requireAdmin,
@@ -331,6 +411,74 @@ app.use("/api/wallets", createWalletRouter({
 // tell the frontend whether provider reconciliation is currently available.
 const paymentProvider = createConfiguredPaymentProvider();
 
+// The reversal review queue is read-only and remains available to super-admins
+// even when the Test Mode provider is disabled. It never performs compensation.
+const withdrawalDb = transactionPinDb;
+const withdrawalStore = createFirestoreWithdrawalStore({
+  db: withdrawalDb,
+  serverTimestamp: () => FieldValue.serverTimestamp(),
+});
+app.use("/api", createWithdrawalReversalCaseRouter({
+  recordReadAccess: adminReadAccessRecorder,
+  readCollectionPage: readCatalogueCollectionPageUncached,
+  requireFirebaseAuth,
+  requireSuperAdmin,
+  cursorSecret: process.env.SECURITY_LOG_CURSOR_SECRET,
+}));
+
+const refundHistoryAccessRecorder = createRefundHistoryAccessRecorder({
+  writeEvent: async (event) => {
+    const db = getFirestore(getFirebaseAdminApp());
+    const eventRef = db.collection("refundHistoryAccessEvents").doc(event.eventId);
+    try {
+      await eventRef.create(event);
+    } catch (error) {
+      if (error?.code === 6 || error?.code === "6" || error?.code === "already-exists") return;
+      throw error;
+    }
+  },
+});
+
+app.use("/api", createRefundHistoryRouter({
+  readCollectionPage: readCatalogueCollectionPageUncached,
+  readDocument: async (collectionName, documentId) => {
+    const db = getFirestore(getFirebaseAdminApp());
+    return readFirestoreDocument(db, collectionName + "/" + documentId);
+  },
+  requireFirebaseAuth,
+  requireSuperAdmin,
+  recordAccessAttempt: refundHistoryAccessRecorder,
+  cursorSecret: process.env.SECURITY_LOG_CURSOR_SECRET,
+}));
+
+app.use("/api", createRefundHistoryAccessAuditRouter({
+  readCollectionPage: readCatalogueCollectionPageUncached,
+  requireFirebaseAuth,
+  requireSuperAdmin,
+  cursorSecret: process.env.SECURITY_LOG_CURSOR_SECRET,
+}));
+
+// Read-only super-admin view of append-only Paystack OTP resend attempts.
+// These records remain backend-only and are available even when payments are disabled.
+app.use("/api", createAdminReadAccessAuditRouter({
+  readCollectionPage: readCatalogueCollectionPageUncached,
+  requireFirebaseAuth,
+  requireSuperAdmin,
+  cursorSecret: process.env.SECURITY_LOG_CURSOR_SECRET,
+}));
+
+app.use("/api", createPaystackTransferAttemptRouter({
+  recordReadAccess: adminReadAccessRecorder,
+  readCollectionPage: readCatalogueCollectionPageUncached,
+  readDocument: async (collectionName, documentId) => {
+    const db = getFirestore(getFirebaseAdminApp());
+    return readFirestoreDocument(db, collectionName + "/" + documentId);
+  },
+  requireFirebaseAuth,
+  requireSuperAdmin,
+  cursorSecret: process.env.SECURITY_LOG_CURSOR_SECRET,
+}));
+
 // This authenticated, owner-scoped read-only endpoint remains available even
 // when payment processing is disabled. It cannot initialize or verify payments.
 const paymentAttemptReadStore = createFirestorePaymentAttemptReadStore({ db: transactionPinDb });
@@ -355,11 +503,6 @@ if (paymentProvider) {
   // Bank payout APIs are mounted only when the validated Test Mode provider
   // is active. The store retains only verified recipient codes and masked
   // account details; all wallet reservations and settlements are backend-only.
-  const withdrawalDb = transactionPinDb;
-  const withdrawalStore = createFirestoreWithdrawalStore({
-    db: withdrawalDb,
-    serverTimestamp: () => FieldValue.serverTimestamp(),
-  });
   const withdrawalService = createWithdrawalService({
     provider: paymentProvider,
     withdrawalStore,
@@ -384,11 +527,13 @@ if (paymentProvider) {
     console.warn("Paystack Test Mode automated transfer approval is disabled until PAYSTACK_TRANSFER_APPROVAL_TOKEN is configured.");
   }
   app.use("/api", createPaystackTransferApprovalRouter({
+  recordReadAccess: adminReadAccessRecorder,
     requireFirebaseAuth,
     requireSuperAdmin,
     withdrawalService,
   }));
   app.use("/api", createAdminWithdrawalRouter({
+  recordReadAccess: adminReadAccessRecorder,
     requireFirebaseAuth,
     requireAdmin,
     requireSuperAdmin,

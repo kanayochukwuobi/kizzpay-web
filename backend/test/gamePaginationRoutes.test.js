@@ -5,10 +5,23 @@ import { createServer } from "node:http";
 import { createGamePaginationRouter } from "../src/gamePaginationRoutes.js";
 
 const SECRET = "test-only-game-catalogue-cursor-secret-32-bytes";
-async function withApi({ readCollectionPage = async () => ({ documents: [], hasMore: false, nextCursor: null }), cursorSecret = SECRET, pageSize = 2 } = {}, run) {
+async function withApi({
+  readCollectionPage = async () => ({ documents: [], hasMore: false, nextCursor: null }),
+  readDocument = async (path) => path === "games/g1" ? { id: "g1", data: { active: true } } : null,
+  servicePage = { documents: [{ id: "games-service", data: { name: "Games", status: "active" } }], hasMore: false, nextCursor: null },
+  readServiceCataloguePage,
+  cursorSecret = SECRET,
+  pageSize = 2,
+  recordReadAccess = async () => {},
+} = {}, run) {
   const app = express();
   app.use("/api", createGamePaginationRouter({
-    readCollectionPage, cursorSecret, gamePageSize: pageSize, packPageSize: pageSize, adminPageSize: pageSize,
+    readCollectionPage: async (collection, options) => {
+      if (collection === "serviceCatalog") return servicePage;
+      return readCollectionPage(collection, options);
+    },
+    readServiceCataloguePage: readServiceCataloguePage || (async () => servicePage),
+    readDocument, cursorSecret, recordReadAccess, gamePageSize: pageSize, packPageSize: pageSize, adminPageSize: pageSize,
     requireFirebaseAuth: (_req, _res, next) => next(),
     requireAdmin: (_req, _res, next) => next(),
   }));
@@ -18,6 +31,26 @@ async function withApi({ readCollectionPage = async () => ({ documents: [], hasM
   try { await run("http://127.0.0.1:" + address.port); }
   finally { await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())); }
 }
+
+test("public Games endpoints block unavailable and duplicate service records", async () => {
+  for (const servicePage of [
+    { documents: [{ id: "games", data: { name: "Games", status: "disabled" } }], hasMore: false },
+    { documents: [], hasMore: false },
+    { documents: [{ id: "one", data: { name: "Games", status: "active" } }, { id: "two", data: { name: "Games", status: "active" } }], hasMore: false },
+  ]) {
+    let childReads = 0;
+    await withApi({
+      servicePage,
+      readCollectionPage: async () => { childReads += 1; return { documents: [], hasMore: false, nextCursor: null }; },
+    }, async (base) => {
+      const games = await fetch(base + "/api/games/page");
+      const packs = await fetch(base + "/api/game-packs/page?gameId=g1");
+      assert.ok([404, 503].includes(games.status));
+      assert.ok([404, 503].includes(packs.status));
+      assert.equal(childReads, 0);
+    });
+  }
+});
 
 test("customer games use a bounded active page and stable ordering", async () => {
   let query;
@@ -71,6 +104,75 @@ test("customer game packs are bounded and cursor-bound to selected game", async 
   });
 });
 
+test("hides active game packs when the parent game is inactive", async () => {
+  let serviceCatalogueReads = 0;
+  let parentGameReads = 0;
+  let packReads = 0;
+  await withApi({
+    readServiceCataloguePage: async () => {
+      serviceCatalogueReads += 1;
+      return { documents: [{ id: "games-service", data: { name: "Games", status: "active" } }], hasMore: false };
+    },
+    readDocument: async (path) => {
+      parentGameReads += 1;
+      assert.equal(path, "games/g1");
+      return { id: "g1", data: { name: "Paused game", active: false } };
+    },
+    readCollectionPage: async (collection) => {
+      if (collection === "gamePacks") packReads += 1;
+      return { documents: [{ id: "pack1", data: { gameId: "g1", name: "Starter", active: true, price: 100 } }], hasMore: false };
+    },
+  }, async (base) => {
+    const response = await fetch(base + "/api/game-packs/page?gameId=g1");
+    assert.equal(response.status, 404);
+    assert.match((await response.json()).error, /selected game is unavailable/i);
+    assert.equal(serviceCatalogueReads, 1);
+    assert.equal(parentGameReads, 1);
+    assert.equal(packReads, 0);
+  });
+});
+
+test("game-pack availability checks bypass the public catalogue cache", async () => {
+  let cachedServiceReads = 0;
+  let uncachedServiceReads = 0;
+  let packReads = 0;
+  await withApi({
+    readCollectionPage: async (collection) => {
+      if (collection === "serviceCatalog") {
+        cachedServiceReads += 1;
+        throw new Error("stale cached service catalogue must not be consulted");
+      }
+      if (collection === "gamePacks") packReads += 1;
+      return { documents: [], hasMore: false, nextCursor: null };
+    },
+    readServiceCataloguePage: async () => {
+      uncachedServiceReads += 1;
+      return { documents: [{ id: "games-service", data: { name: "Games", status: "active" } }], hasMore: false };
+    },
+  }, async (base) => {
+    const response = await fetch(base + "/api/game-packs/page?gameId=g1");
+    assert.equal(response.status, 200);
+    assert.equal(cachedServiceReads, 0);
+    assert.equal(uncachedServiceReads, 1);
+    assert.equal(packReads, 1);
+  });
+});
+
+test("customer game-pack listing fails closed when parent availability cannot be verified", async () => {
+  let packReads = 0;
+  await withApi({
+    readDocument: async () => { throw new Error("catalogue read unavailable"); },
+    readCollectionPage: async () => {
+      packReads += 1;
+      return { documents: [], hasMore: false, nextCursor: null };
+    },
+  }, async (base) => {
+    const response = await fetch(base + "/api/game-packs/page?gameId=g1");
+    assert.equal(response.status, 503);
+    assert.equal(packReads, 0);
+  });
+});
+
 test("admin game and pack endpoints return bounded inactive-inclusive pages", async () => {
   const calls = [];
   await withApi({ readCollectionPage: async (...args) => {
@@ -99,6 +201,32 @@ test("admin game and pack endpoints return bounded inactive-inclusive pages", as
     assert.equal(calls[1][1].limit, 2);
     assert.deepEqual(calls[0][1].filters, []);
     assert.deepEqual(calls[1][1].filters, []);
+  });
+});
+
+test("game and pack admin reads are audited before queries and fail closed", async () => {
+  const order = [];
+  await withApi({
+    recordReadAccess: async (_req, action) => { order.push("audit:" + action); },
+    readCollectionPage: async (collection) => {
+      order.push("read:" + collection);
+      return { documents: [], hasMore: false, nextCursor: null };
+    },
+  }, async (base) => {
+    assert.equal((await fetch(base + "/api/admin/games/page")).status, 200);
+    assert.equal((await fetch(base + "/api/admin/game-packs/page")).status, 200);
+    assert.deepEqual(order, [
+      "audit:admin_games_page", "read:games",
+      "audit:admin_game_packs_page", "read:gamePacks",
+    ]);
+  });
+  let sourceRead = false;
+  await withApi({
+    recordReadAccess: async () => { throw new Error("audit unavailable"); },
+    readCollectionPage: async () => { sourceRead = true; return { documents: [], hasMore: false, nextCursor: null }; },
+  }, async (base) => {
+    assert.equal((await fetch(base + "/api/admin/games/page")).status, 503);
+    assert.equal(sourceRead, false);
   });
 });
 
