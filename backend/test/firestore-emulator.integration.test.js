@@ -383,6 +383,72 @@ test("real Firestore OTP resend leases serialize concurrent resend and finalizat
 });
 
 
+test("real Firestore OTP finalization quota is shared across store instances", {
+  skip: !process.env.FIRESTORE_EMULATOR_HOST,
+}, async () => {
+  const ownerUid = "emulator-otp-rate-limit-" + randomUUID();
+  const migrationRef = db.collection("walletBalanceMigrations")
+    .doc(buildWalletBalanceMigrationDocumentId(ownerUid));
+  const balanceRef = db.collection("walletAccounts")
+    .doc(buildWalletBalanceDocumentId(ownerUid, "spend", "NGN"));
+  await migrationRef.create({ ownerUid, status: "complete", version: 1 });
+  await balanceRef.create({
+    ownerUid, walletType: "spend", currency: "NGN",
+    balanceMinor: 50000, reservedMinor: 0,
+  });
+  const beneficiary = await withdrawalStore.saveBeneficiary({
+    ownerUid,
+    recipientCode: "RCP_" + randomUUID().replaceAll("-", ""),
+    recipientId: 12345678,
+    bankCode: "057",
+    bankName: "Zenith Bank",
+    accountName: "Synthetic OTP Rate Limit Test",
+    accountNumberLast4: "0001",
+  });
+  const reserved = await withdrawalStore.reserve({
+    ownerUid,
+    beneficiaryId: beneficiary.id,
+    idempotencyKey: "otp-finalize-rate-" + randomUUID(),
+    amountMinor: 20000,
+    feeMinor: 2000,
+    transferAmountMinor: 18000,
+    minimumMinor: 10000,
+  });
+  await withdrawalStore.markPending({
+    ownerUid,
+    requestId: reserved.request.id,
+    providerStatus: "otp",
+    transferCode: "TRF_" + randomUUID().replaceAll("-", ""),
+  });
+  const secondStore = createFirestoreWithdrawalStore({
+    db,
+    serverTimestamp: FieldValue.serverTimestamp,
+  });
+  for (let index = 0; index < 5; index += 1) {
+    const activeStore = index % 2 === 0 ? withdrawalStore : secondStore;
+    const claim = await activeStore.claimOtpFinalization({
+      requestId: reserved.request.id,
+      operatorUid: "emulator-super-admin-" + index,
+    });
+    await activeStore.releaseOtpFinalization({
+      ownerUid,
+      requestId: reserved.request.id,
+      claimId: claim.otpFinalizationClaimId,
+      restoreOtp: true,
+    });
+  }
+  await assert.rejects(
+    () => secondStore.claimOtpFinalization({
+      requestId: reserved.request.id,
+      operatorUid: "emulator-after-limit",
+    }),
+    (error) => error.code === "TRANSFER_OTP_RATE_LIMITED",
+  );
+  const request = await withdrawalStore.getRequestForAdmin(reserved.request.id);
+  assert.equal(request.transferFinalizationWindowCount, 5);
+});
+
+
 test("real Firestore reconciliation preserves an active OTP finalization claim", {
   skip: !process.env.FIRESTORE_EMULATOR_HOST,
 }, async () => {

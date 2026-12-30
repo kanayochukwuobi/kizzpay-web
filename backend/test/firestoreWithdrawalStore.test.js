@@ -887,7 +887,10 @@ test("claims a transfer OTP once and releases the claim without writing the OTP"
     .find((item) => item?.action === "withdrawal_otp_finalization_claimed");
   assert.equal(claimAudit.schemaVersion, 1);
   assert.equal(claimAudit.actorUid, "configured-super-admin");
-  assert.deepEqual(claimAudit.changedFields, ["providerStatus", "updatedAt"]);
+  assert.deepEqual(claimAudit.changedFields, [
+    "providerStatus", "transferFinalizationWindowCount",
+    "transferFinalizationWindowStartedAt", "updatedAt",
+  ]);
   assert.equal(Object.hasOwn(claimAudit, "otp"), false);
   await assert.rejects(
     () => store.claimOtpFinalization({
@@ -915,6 +918,84 @@ test("claims a transfer OTP once and releases the claim without writing the OTP"
   assert.equal(releaseAudit.schemaVersion, 1);
   assert.equal(releaseAudit.actorUid, "configured-super-admin");
   assert.equal(Object.hasOwn(releaseAudit, "otp"), false);
+});
+
+test("OTP finalization quota is persistent per withdrawal and resets after ten minutes", async () => {
+  let clock = Date.parse("2026-12-30T12:00:00.000Z");
+  const { store, documents, beneficiary } = await setup({ now: () => clock });
+  const reserved = await store.reserve(reservation({ beneficiaryId: beneficiary.id }));
+  await store.markPending({
+    ownerUid: "customer-a",
+    requestId: reserved.request.id,
+    providerStatus: "otp",
+    transferCode: "TRF_test12345",
+  });
+
+  for (let index = 0; index < 5; index += 1) {
+    const claim = await store.claimOtpFinalization({
+      requestId: reserved.request.id,
+      operatorUid: "super-admin-" + index,
+    });
+    await store.releaseOtpFinalization({
+      ownerUid: "customer-a",
+      requestId: reserved.request.id,
+      claimId: claim.otpFinalizationClaimId,
+      restoreOtp: true,
+    });
+  }
+  const limitedRequest = await store.getRequestForAdmin(reserved.request.id);
+  assert.equal(limitedRequest.transferFinalizationWindowCount, 5);
+  await assert.rejects(
+    () => store.claimOtpFinalization({
+      requestId: reserved.request.id,
+      operatorUid: "another-super-admin",
+    }),
+    (error) => error.code === "TRANSFER_OTP_RATE_LIMITED",
+  );
+
+  clock += 600_001;
+  const nextClaim = await store.claimOtpFinalization({
+    requestId: reserved.request.id,
+    operatorUid: "super-admin-after-window",
+  });
+  const resetRequest = await store.getRequestForAdmin(reserved.request.id);
+  assert.equal(resetRequest.transferFinalizationWindowCount, 1);
+  assert.equal(resetRequest.transferFinalizationWindowStartedAt.getTime(), clock);
+  await store.releaseOtpFinalization({
+    ownerUid: "customer-a",
+    requestId: reserved.request.id,
+    claimId: nextClaim.otpFinalizationClaimId,
+    restoreOtp: true,
+  });
+  assert.ok([...documents.values()].filter((item) =>
+    item?.action === "withdrawal_otp_finalization_claimed").length >= 6);
+});
+
+test("OTP finalization fails closed when its persisted rate-limit state is malformed", async () => {
+  const { store, documents, beneficiary } = await setup();
+  const reserved = await store.reserve(reservation({ beneficiaryId: beneficiary.id }));
+  await store.markPending({
+    ownerUid: "customer-a",
+    requestId: reserved.request.id,
+    providerStatus: "otp",
+    transferCode: "TRF_test12345",
+  });
+  const path = "withdrawalRequests/" + reserved.request.id;
+  documents.set(path, {
+    ...documents.get(path),
+    transferFinalizationWindowStartedAt: new Date(),
+    transferFinalizationWindowCount: 6,
+  });
+  await assert.rejects(
+    () => store.claimOtpFinalization({
+      requestId: reserved.request.id,
+      operatorUid: "configured-super-admin",
+    }),
+    (error) => error.code === "OTP_FINALIZATION_RATE_LIMIT_STATE_INVALID",
+  );
+  const current = await store.getRequestForAdmin(reserved.request.id);
+  assert.equal(current.providerStatus, "otp");
+  assert.equal(current.otpFinalizationClaimId, null);
 });
 
 test("OTP resend journal uses allowlisted intent and result documents with a transaction lease", async () => {

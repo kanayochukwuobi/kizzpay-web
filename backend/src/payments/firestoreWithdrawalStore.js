@@ -1116,20 +1116,60 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
             "OTP_APPROVAL_RECONCILIATION_REQUIRED",
           );
         }
+        const currentTimeMs = now();
+        if (!Number.isSafeInteger(currentTimeMs) || currentTimeMs < 0) {
+          throw new TypeError("The OTP finalization clock must return a valid millisecond timestamp.");
+        }
+        let nextWindowStartedAt = new Date(currentTimeMs);
+        let nextWindowCount = 1;
+        const hasWindowStart = current.transferFinalizationWindowStartedAt != null;
+        const hasWindowCount = current.transferFinalizationWindowCount != null;
+        if (hasWindowStart !== hasWindowCount) {
+          throw fail(
+            "The stored OTP finalization rate-limit state requires manual review.",
+            "OTP_FINALIZATION_RATE_LIMIT_STATE_INVALID",
+          );
+        }
+        if (hasWindowStart) {
+          const windowStartedAtMs = timestampMillis(current.transferFinalizationWindowStartedAt);
+          if (!Number.isFinite(windowStartedAtMs) || windowStartedAtMs > currentTimeMs
+            || !Number.isSafeInteger(current.transferFinalizationWindowCount)
+            || current.transferFinalizationWindowCount < 1 || current.transferFinalizationWindowCount > 5) {
+            throw fail(
+              "The stored OTP finalization rate-limit state requires manual review.",
+              "OTP_FINALIZATION_RATE_LIMIT_STATE_INVALID",
+            );
+          }
+          if (currentTimeMs - windowStartedAtMs < 600_000) {
+            if (current.transferFinalizationWindowCount >= 5) {
+              throw fail(
+                "Too many OTP finalization attempts. Wait before requesting another approval.",
+                "TRANSFER_OTP_RATE_LIMITED",
+              );
+            }
+            nextWindowStartedAt = current.transferFinalizationWindowStartedAt;
+            nextWindowCount = current.transferFinalizationWindowCount + 1;
+          }
+        }
+
         const claimId = randomUUID();
         const claimed = {
           ...current,
           id: requestId,
           providerStatus: "otp_processing",
           otpFinalizationClaimId: claimId,
-          otpFinalizationClaimedAt: new Date(now()),
+          otpFinalizationClaimedAt: new Date(currentTimeMs),
           otpFinalizationOperatorUid: operatorUid.trim(),
+          transferFinalizationWindowStartedAt: nextWindowStartedAt,
+          transferFinalizationWindowCount: nextWindowCount,
         };
         transaction.update(ref, {
           providerStatus: "otp_processing",
           otpFinalizationClaimId: claimId,
           otpFinalizationClaimedAt: claimed.otpFinalizationClaimedAt,
           otpFinalizationOperatorUid: claimed.otpFinalizationOperatorUid,
+          transferFinalizationWindowStartedAt: nextWindowStartedAt,
+          transferFinalizationWindowCount: nextWindowCount,
           updatedAt: serverTimestamp(),
         });
         transaction.create(auditRef, createAdminAuditOutboxEvent({
@@ -1138,7 +1178,10 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
           actorUid: operatorUid.trim(),
           resourceType: "withdrawalRequests",
           resourceId: requestId,
-          changedFields: ["providerStatus", "updatedAt"],
+          changedFields: [
+            "providerStatus", "transferFinalizationWindowCount",
+            "transferFinalizationWindowStartedAt", "updatedAt",
+          ],
           method: "POST",
           occurredAt,
           severity: "info",
