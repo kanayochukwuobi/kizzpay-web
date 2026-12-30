@@ -1,5 +1,6 @@
 import express from "express";
 import { createHash, randomUUID } from "node:crypto";
+import { createAdminAuditOutboxEvent } from "./adminAuditOutbox.js";
 
 const CATEGORIES = new Set(["Airtime & Data", "Bills & Utilities", "Digital & Fun", "More"]);
 const STATUSES = new Set(["active", "coming_soon", "disabled"]);
@@ -47,20 +48,16 @@ function auditFields(fields) {
 }
 
 function auditEvent({ eventId, action, actorUid, resourceId, changedFields, method, timestamp }) {
-  return {
+  return createAdminAuditOutboxEvent({
     eventId,
-    category: "admin_audit",
     action,
-    outcome: "succeeded",
-    severity: "info",
     actorUid,
     resourceType: "serviceCatalog",
     resourceId,
     changedFields: auditFields(changedFields),
     method,
     occurredAt: timestamp,
-    expiresAt: new Date(Date.parse(timestamp) + 90 * 24 * 60 * 60 * 1000),
-  };
+  });
 }
 
 function actorFromRequest(req) {
