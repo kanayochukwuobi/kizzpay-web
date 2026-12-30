@@ -18,6 +18,12 @@ export function createBoundedUserRateLimiter({
   const buckets = new Map();
 
   return function boundedUserRateLimiter(req, res, next) {
+    const uid = req.firebaseUser?.uid;
+    if (typeof uid !== "string" || !uid.trim()) {
+      const response = res.status(401);
+      if (noStore) response.set("Cache-Control", "no-store");
+      return response.json({ error: "Authentication is required." });
+    }
     const key = keyFor(req);
     if (typeof key !== "string" || !key.trim()) {
       const response = res.status(401);
