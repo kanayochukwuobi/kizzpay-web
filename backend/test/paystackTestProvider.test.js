@@ -208,6 +208,7 @@ test("Paystack Test Mode refund lookup identifies processed and pending refunds 
       return jsonResponse([{
         id: 123, transaction: 987654, domain: "test", currency: "NGN",
         amount: 250000, status: refundStatus, reference: "refund_ref_123",
+        createdAt: "2026-12-30T09:00:00.000Z", updatedAt: "2026-12-30T09:05:00.000Z",
       }], { meta: { total: 1, skipped: 0, perPage: "100", page: 1, pageCount: 1 } });
     },
   });
@@ -216,6 +217,7 @@ test("Paystack Test Mode refund lookup identifies processed and pending refunds 
   assert.equal(processed.status, "processed");
   assert.equal(processed.refundAmountMinor, 250000);
   assert.equal(processed.refundReference, "refund_ref_123");
+  assert.equal(processed.refundProviderUpdatedAt, "2026-12-30T09:05:00.000Z");
   refundStatus = "pending";
   const pending = await provider.listRefundsForTransaction(expected);
   assert.equal(pending.status, "pending");
@@ -232,6 +234,7 @@ test("Paystack Test Mode refund lookup collects every page before classifying re
       const firstPageRecords = Array.from({ length: 100 }, (_, index) => ({
         id: 201 + index, transaction: 987654, domain: "test", currency: "NGN",
         amount: 1000, status: "processed", reference: `refund_part_${201 + index}`,
+        createdAt: "2026-12-30T08:00:00.000Z", updatedAt: "2026-12-30T08:05:00.000Z",
       }));
       return page === 1
         ? jsonResponse(firstPageRecords, {
@@ -240,6 +243,7 @@ test("Paystack Test Mode refund lookup collects every page before classifying re
         : jsonResponse([{
           id: 301, transaction: 987654, domain: "test", currency: "NGN",
           amount: 150000, status: "processed", reference: "refund_part_301",
+          createdAt: "2026-12-30T08:00:00.000Z", updatedAt: "2026-12-30T08:05:00.000Z",
         }], { meta: { total: 101, skipped: 100, perPage: "100", page: 2, pageCount: 2 } });
     },
   });
@@ -900,3 +904,31 @@ test("Paystack Test Mode refund lookup rejects unsupported refund states instead
   );
 });
 
+
+
+test("Paystack refund lookup supports snake_case timestamps and exposes no version for unversioned rows", async () => {
+  let refund = {
+    id: 501, transaction: 987654, domain: "test", currency: "NGN",
+    amount: 250000, status: "failed", reference: "refund_snake_case_501",
+    created_at: "2026-12-30T10:00:00.000Z",
+    updated_at: "2026-12-30T10:15:00.000Z",
+  };
+  const provider = createPaystackTestProvider({
+    secretKey: "sk_test_example123",
+    fetchImpl: async () => jsonResponse([refund], {
+      meta: { total: 1, skipped: 0, perPage: 100, page: 1, pageCount: 1 },
+    }),
+  });
+  const expected = { transactionId: 987654, expectedAmountMinor: 250000, expectedCurrency: "NGN" };
+  const versioned = await provider.listRefundsForTransaction(expected);
+  assert.equal(versioned.status, "failed");
+  assert.equal(versioned.refundProviderUpdatedAt, "2026-12-30T10:15:00.000Z");
+
+  refund = {
+    id: 502, transaction: 987654, domain: "test", currency: "NGN",
+    amount: 250000, status: "failed", reference: "refund_missing_timestamp",
+  };
+  const unversioned = await provider.listRefundsForTransaction(expected);
+  assert.equal(unversioned.status, "failed");
+  assert.equal(unversioned.refundProviderUpdatedAt, null);
+});
