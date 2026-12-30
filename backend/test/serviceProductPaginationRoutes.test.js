@@ -100,6 +100,10 @@ test("admin service-product catalogue remains available for repair when public s
   let adminReads = 0;
   await withApi({
     serviceStatus: "disabled",
+    getDb: () => ({
+      collection: () => ({ doc: (id) => ({ id }) }),
+      getAll: async () => [{ id: "p1", exists: false, data: () => ({}) }],
+    }),
     readCollectionPage: async (collection) => {
       if (collection === "serviceCatalog") return { documents: [{ id: "gift-cards", data: { name: "Gift Cards", status: "disabled" } }], hasMore: false, nextCursor: null };
       adminReads += 1;

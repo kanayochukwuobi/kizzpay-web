@@ -7,10 +7,14 @@ import { createAirtimeNetworkPaginationRouter } from "../src/airtimeNetworkPagin
 
 const SECRET = "test-only-airtime-network-cursor-secret-32-bytes";
 
-async function withApi({ readCollectionPage, projectId = "test-project", cursorSecret = SECRET } = {}, run) {
+async function withApi({ readCollectionPage, servicePage = { documents: [{ id: "airtime-service", data: { name: "Airtime", status: "active" } }], hasMore: false, nextCursor: null }, projectId = "test-project", cursorSecret = SECRET } = {}, run) {
   const app = express();
   app.use("/api", createCatalogueRouter({ readCollectionPage, projectId }));
-  app.use("/api", createAirtimeNetworkPaginationRouter({ readCollectionPage, cursorSecret }));
+  app.use("/api", createAirtimeNetworkPaginationRouter({
+    readCollectionPage: async (collection, options) => collection === "serviceCatalog"
+      ? servicePage : readCollectionPage(collection, options),
+    cursorSecret,
+  }));
   const server = createServer(app);
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
