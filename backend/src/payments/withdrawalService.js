@@ -473,11 +473,34 @@ export function createWithdrawalService({
         throw error;
       }
     },
-    async reconcileTransferWebhook({ reference }) {
+    async reconcileTransferWebhook({ reference, eventType, eventId }) {
       if (typeof reference !== "string" || !/^kizzpay_wd_[a-f0-9]{32}$/.test(reference)
         || typeof withdrawalStore.getRequestByReference !== "function") {
         throw new TypeError("A valid Test Mode withdrawal reference is required.");
       }
+
+      // A reversal notification for a locally settled withdrawal is a review
+      // signal, not permission to release a reservation or credit the wallet.
+      // Persist the case before acknowledging the webhook inbox item.
+      if (eventType === "transfer.reversed") {
+        if (typeof eventId !== "string" || !/^[a-f0-9]{64}$/.test(eventId)
+          || typeof withdrawalStore.recordPostSettlementReversalSignal !== "function") {
+          throw serviceError(
+            "Post-settlement reversal review is unavailable.",
+            "WITHDRAWAL_REVERSAL_REVIEW_UNAVAILABLE",
+          );
+        }
+        const recorded = await withdrawalStore.recordPostSettlementReversalSignal({ reference, eventId });
+        if (recorded?.found === true && recorded?.matched === true) {
+          return Object.freeze({
+            found: true,
+            status: "reversal_review_required",
+            caseId: recorded.caseId,
+            duplicateSignal: recorded.duplicate === true,
+          });
+        }
+      }
+
       const request = await withdrawalStore.getRequestByReference(reference);
       if (!request) return Object.freeze({ found: false, status: "ignored" });
       if (["successful", "failed", "reversed"].includes(request.status)) {
