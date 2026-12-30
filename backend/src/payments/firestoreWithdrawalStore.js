@@ -102,6 +102,48 @@ function matchesLedgerTransaction(actual, expected) {
  * deterministic wallet journal expected from the request details.
  * This function never writes to financial records.
  */
+/**
+ * Compares the owner's aggregate held balance with all active withdrawal
+ * requests. This is a read-only diagnostic; it does not repair or release funds.
+ */
+async function readOwnerReservationIntegrity(db, ownerUid) {
+  if (!validOwner(ownerUid)) return "invalid_request_record";
+  try {
+    const normalizedOwner = ownerUid.trim();
+    const activeSnapshot = await db.collection("withdrawalRequests")
+      .where("ownerUid", "==", normalizedOwner)
+      .where("status", "in", ["reserved", "pending"])
+      .get();
+
+    let expectedReservedMinor = 0;
+    for (const document of activeSnapshot.docs) {
+      const request = document.data() || {};
+      if (request.ownerUid !== normalizedOwner
+        || !Number.isSafeInteger(request.amountMinor) || request.amountMinor <= 0) {
+        return "invalid_active_request";
+      }
+      expectedReservedMinor += request.amountMinor;
+      if (!Number.isSafeInteger(expectedReservedMinor)) return "invalid_active_request";
+    }
+
+    const balanceRef = db.collection("walletAccounts")
+      .doc(buildWalletBalanceDocumentId(normalizedOwner, "spend", "NGN"));
+    const balanceSnapshot = await balanceRef.get();
+    if (!balanceSnapshot.exists) return "wallet_summary_missing";
+
+    let wallet;
+    try {
+      wallet = balanceParts(balanceSnapshot.data() || {}, normalizedOwner);
+    } catch {
+      return "wallet_summary_invalid";
+    }
+    return wallet.reservedMinor === expectedReservedMinor
+      ? "verified" : "reservation_mismatch";
+  } catch {
+    return "verification_unavailable";
+  }
+}
+
 async function readWithdrawalLedgerIntegrity(db, requestId, request) {
   const ownerUid = request?.ownerUid;
   const amountMinor = request?.amountMinor;
@@ -178,7 +220,7 @@ async function readWithdrawalLedgerIntegrity(db, requestId, request) {
   return "verified";
 }
 
-function adminWithdrawalView(id, data, nowMs, ledgerIntegrity = "not_applicable") {
+function adminWithdrawalView(id, data, nowMs, ledgerIntegrity = "not_applicable", reservationIntegrity = "not_checked") {
   const claimTime = timestampMillis(data.ownerApprovalProcessingAt);
   const recoverableApproval = data.ownerApprovalStatus === "approved"
     && data.status === "reserved" && Number.isFinite(claimTime)
@@ -215,6 +257,7 @@ function adminWithdrawalView(id, data, nowMs, ledgerIntegrity = "not_applicable"
     createdAt: data.createdAt,
     settledAt: data.settledAt || null,
     ledgerIntegrity,
+    reservationIntegrity,
   });
 }
 
@@ -439,10 +482,21 @@ export function createFirestoreWithdrawalStore({ db, serverTimestamp, now = () =
       const snapshot = await query.limit(limit + 1).get();
       const hasMore = snapshot.docs.length > limit;
       const pageDocs = hasMore ? snapshot.docs.slice(0, limit) : snapshot.docs;
+      const owners = [...new Set(pageDocs
+        .map((document) => document.data()?.ownerUid)
+        .filter(validOwner)
+        .map((ownerUid) => ownerUid.trim()))];
+      const reservationResults = await Promise.all(owners.map(async (ownerUid) => [
+        ownerUid,
+        await readOwnerReservationIntegrity(db, ownerUid),
+      ]));
+      const reservationByOwner = new Map(reservationResults);
+
       const withdrawals = await Promise.all(pageDocs.map(async (document) => {
         const data = document.data();
         const ledgerIntegrity = await readWithdrawalLedgerIntegrity(db, document.id, data);
-        return adminWithdrawalView(document.id, data, now(), ledgerIntegrity);
+        const reservationIntegrity = reservationByOwner.get(data?.ownerUid?.trim?.()) || "invalid_request_record";
+        return adminWithdrawalView(document.id, data, now(), ledgerIntegrity, reservationIntegrity);
       }));
       return Object.freeze({
         withdrawals: Object.freeze(withdrawals),
