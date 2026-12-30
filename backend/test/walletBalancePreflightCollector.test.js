@@ -224,6 +224,7 @@ test("aborts when the snapshot exceeds its configured wall-clock budget", async 
   const rows = sourceRows();
   const baseTime = Date.parse(READ_TIME);
   let clockCalls = 0;
+  let monotonicCalls = 0;
   let pageCalls = 0;
   await assert.rejects(
     () => collectWalletBalancePreflightSnapshot({
@@ -239,6 +240,7 @@ test("aborts when the snapshot exceeds its configured wall-clock budget", async 
       readTime: READ_TIME,
       maxDurationMs: 10,
       now: () => new Date(baseTime + clockCalls++ * 20).toISOString(),
+      monotonicNow: () => monotonicCalls++ * 20,
     }),
     (error) => error.code === "PREFLIGHT_TIME_LIMIT_EXCEEDED",
   );
