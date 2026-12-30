@@ -21,6 +21,7 @@ function isMatchingFundingLedger(payment, ledger) {
   const transaction = ledger?.transaction;
   const entries = transaction?.entries;
   if (!transaction || ledger.ownerUid !== payment.ownerUid
+    || ledger.idempotencyKey !== `payment:${payment.reference}`
     || transaction.ownerUid !== payment.ownerUid
     || transaction.idempotencyKey !== `payment:${payment.reference}`
     || transaction.transactionType !== "wallet_funding"
@@ -29,15 +30,15 @@ function isMatchingFundingLedger(payment, ledger) {
     || !Array.isArray(entries) || entries.length !== 2) return false;
 
   const walletCredits = entries.filter((entry) =>
-    entry.accountKind === "wallet" && entry.walletType === "spend"
-    && entry.currency === "NGN" && entry.direction === "credit"
-    && entry.amountMinor === payment.amountMinor
+    entry.accountKind === "wallet" && entry.accountId === "spend_NGN"
+    && entry.walletType === "spend" && entry.currency === "NGN"
+    && entry.direction === "credit" && entry.amountMinor === payment.amountMinor
     && entry.ownerUid === payment.ownerUid
   );
   const clearingDebits = entries.filter((entry) =>
-    entry.accountKind === "system" && entry.systemAccount === "payment_clearing"
-    && entry.currency === "NGN" && entry.direction === "debit"
-    && entry.amountMinor === payment.amountMinor
+    entry.accountKind === "system" && entry.accountId === "system:payment_clearing:NGN"
+    && entry.systemAccount === "payment_clearing" && entry.currency === "NGN"
+    && entry.direction === "debit" && entry.amountMinor === payment.amountMinor
   );
   return walletCredits.length === 1 && clearingDebits.length === 1;
 }
