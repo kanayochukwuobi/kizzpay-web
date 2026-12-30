@@ -59,7 +59,8 @@ export function createAirtimeNetworkAdminRouter({ getDb, requireFirebaseAuth, re
       }
 
       const suppliedId = String(req.params.networkId || "").trim();
-      if (operation !== "create" && !/^[A-Za-z0-9_-]{1,128}$/.test(suppliedId)) {
+      if (operation !== "create"
+        && (!suppliedId || suppliedId.includes("/") || Buffer.byteLength(suppliedId, "utf8") > 1500)) {
         throw invalid("The airtime network identifier is invalid.");
       }
 
@@ -71,11 +72,9 @@ export function createAirtimeNetworkAdminRouter({ getDb, requireFirebaseAuth, re
       const timestamp = new Date().toISOString();
 
       const result = await db.runTransaction(async (transaction) => {
-        let current = null;
         if (operation !== "create") {
           const snapshot = await transaction.get(networkRef);
           if (!snapshot.exists) throw invalid("The airtime network was not found.", 404);
-          current = snapshot.data() || {};
         }
 
         let response;
