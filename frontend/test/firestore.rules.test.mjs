@@ -74,6 +74,12 @@ before(async () => {
       ownerUid: "customer-user", reference: "kizzpay_wd_0123456789abcdef0123456789abcdef",
       status: "reserved", amountMinor: 200000,
     });
+    await setDoc(doc(db, "withdrawalReversalCases/withdrawal-1"), {
+      requestId: "withdrawal-1", status: "review_required", source: "paystack_webhook",
+    });
+    await setDoc(doc(db, "withdrawalReversalSignals/signal-1"), {
+      requestId: "withdrawal-1", eventType: "transfer.reversed",
+    });
     await setDoc(doc(db, "paystackWebhookEvents/event-1"), {
       eventType: "charge.success", reference: "kizzpay_0123456789abcdef0123456789abcdef",
       status: "pending",
@@ -169,6 +175,13 @@ test("wallet and migration records deny all client access, including admins", as
     await assertFails(updateDoc(doc(db, "withdrawalRequests/withdrawal-1"), {
       status: "successful",
     }));
+    await assertFails(getDoc(doc(db, "withdrawalReversalCases/withdrawal-1")));
+    await assertFails(getDocs(collection(db, "withdrawalReversalCases")));
+    await assertFails(setDoc(doc(db, "withdrawalReversalCases/forged"), { status: "review_required" }));
+    await assertFails(updateDoc(doc(db, "withdrawalReversalCases/withdrawal-1"), { status: "compensated" }));
+    await assertFails(deleteDoc(doc(db, "withdrawalReversalCases/withdrawal-1")));
+    await assertFails(getDoc(doc(db, "withdrawalReversalSignals/signal-1")));
+    await assertFails(setDoc(doc(db, "withdrawalReversalSignals/forged"), { eventType: "transfer.reversed" }));
     await assertFails(getDoc(doc(db, "paystackWebhookEvents/event-1")));
     await assertFails(setDoc(doc(db, "paystackWebhookEvents/forged"), { status: "pending" }));
     await assertFails(getDoc(doc(db, "dataPlanCategories/mtn__daily")));
