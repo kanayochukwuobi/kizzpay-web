@@ -693,8 +693,16 @@ test("real Firestore read-only wallet preflight pins one snapshot across all sev
     "walletBalanceMigrations",
   ];
   const seeded = [];
+  const baselineCounts = new Map();
 
   try {
+    // Other emulator integration tests above this one have already created
+    // records. Capture a baseline so this test checks only its own additions.
+    for (const collectionName of collections) {
+      const baseline = await db.collection(collectionName).get();
+      baselineCounts.set(collectionName, baseline.size);
+    }
+
     for (const collectionName of collections) {
       const ids = [
         "preflight-" + randomUUID().replaceAll("-", "") + "-a",
@@ -722,23 +730,31 @@ test("real Firestore read-only wallet preflight pins one snapshot across all sev
 
     assert.equal(snapshot.complete, true);
     assert.equal(snapshot.readOnly, true);
+    const expectedTotalDocuments = collections.reduce(
+      (total, collectionName) => total + baselineCounts.get(collectionName) + 2,
+      0,
+    );
     assert.equal(snapshot.totals.collections, collections.length);
-    assert.equal(snapshot.totals.documents, collections.length * 2);
-    assert.equal(snapshot.totals.pages, collections.length * 2);
+    assert.equal(snapshot.totals.documents, expectedTotalDocuments);
+    assert.equal(snapshot.totals.pages, expectedTotalDocuments);
     assert.equal(Date.parse(snapshot.snapshotTime), Date.parse(readTime));
 
     for (const collectionName of collections) {
       const collected = snapshot.collections[collectionName];
+      const expectedCollectionCount = baselineCounts.get(collectionName) + 2;
       assert.equal(collected.complete, true, collectionName);
-      assert.equal(collected.documentCount, 2, collectionName);
-      assert.equal(collected.pageCount, 2, collectionName);
+      assert.equal(collected.documentCount, expectedCollectionCount, collectionName);
+      assert.equal(collected.pageCount, expectedCollectionCount, collectionName);
       assert.deepEqual(
         collected.documents.map((document) => document.id),
         collected.documents.map((document) => document.id).slice().sort(),
       );
-      assert.ok(collected.documents.every((document) =>
-        document.data.ownerUid === ownerUid && document.data.preflightFixture === true
-      ), collectionName);
+      for (const fixture of seeded.filter((item) => item.collectionName === collectionName)) {
+        const found = collected.documents.find((document) => document.id === fixture.id);
+        assert.ok(found, collectionName + "/" + fixture.id + " must appear in the snapshot");
+        assert.equal(found.data.ownerUid, ownerUid);
+        assert.equal(found.data.preflightFixture, true);
+      }
     }
 
     // Re-read every seeded document outside the transaction to prove the
