@@ -787,8 +787,25 @@ test("real Firestore read-only wallet preflight pins one snapshot across all sev
       }
     }
 
-    // Select the snapshot only after every fixture write has been acknowledged.
-    const readTime = new Date().toISOString();
+    // Base the snapshot time on Firestore's committed update times, not the
+    // runner's wall clock, so clock skew cannot place a fixture write after readTime.
+    const writtenSnapshots = await Promise.all(seeded.map(({ ref }) => ref.get()));
+    assert.ok(writtenSnapshots.every((item) => item.exists && item.updateTime));
+    const latestUpdateTime = writtenSnapshots
+      .map((item) => item.updateTime)
+      .reduce((latest, candidate) => (
+        candidate.seconds > latest.seconds
+        || (candidate.seconds === latest.seconds && candidate.nanoseconds > latest.nanoseconds)
+          ? candidate : latest
+      ));
+    let readSeconds = latestUpdateTime.seconds;
+    let readNanoseconds = latestUpdateTime.nanoseconds + 1_000_000;
+    if (readNanoseconds >= 1_000_000_000) {
+      readSeconds += 1;
+      readNanoseconds -= 1_000_000_000;
+    }
+    const readTime = new Date(readSeconds * 1000).toISOString().slice(0, 19)
+      + "." + String(readNanoseconds).padStart(9, "0") + "Z";
     const snapshot = await collectFirestoreWalletBalancePreflightSnapshot({
       db,
       readTime,
