@@ -224,7 +224,8 @@ test("persists a loopback local-mock checkout only when explicitly enabled", asy
     authorizationUrl: url,
     accessCode: null,
   });
-  const stored = [...documents.values()].find((entry) => entry.reference === reference);
+  const stored = [...documents.entries()].find(([documentPath, entry]) =>
+    documentPath.startsWith("walletPayments/") && entry.reference === reference)?.[1];
   assert.equal(stored.initializationStatus, "ready");
   assert.equal(stored.checkoutAuthorizationUrl, url);
   assert.equal(stored.checkoutAccessCode, null);
