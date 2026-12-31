@@ -454,6 +454,31 @@ Any absent, stale, ambiguous, or mismatched metadata must abort the entire run b
 
 The current Firestore source maps every matching document using `document.data()` and passes the complete document into the in-memory collector. This means the `users` scan can load full profile documents, and withdrawal/payment-related records may contain fields beyond those needed for reconciliation. The analyzer's recursive legacy-field detector intentionally scans every key in a user profile for unfamiliar wallet/balance-shaped fields, which is why simply projecting a short fixed field list would change its current detection guarantee.
 
+#### Field-dependency review and projection candidate
+
+A source review of `walletBalancePreflight.js`, `ledgerModel.js`, and `legacyWalletFieldDetector.js` identifies the following candidate allowlist for a future projected source. These are analyzer dependencies, not permission to run against real data. The implementation must prove that every listed field is selected and that no unlisted field is passed into the collector.
+
+| Collection | Candidate fields needed by the analyzer (document ID is also required) |
+| --- | --- |
+| `walletLedger` | Top level: `ownerUid`, `idempotencyKey`, `transaction`, `fingerprint`, `postedAt`. Preserve the complete canonical `transaction` object and its `entries`; the ledger model validates and canonicalizes the journal rather than merely reading its total. |
+| `walletAccounts` | `ownerUid`, `walletType`, `currency`, `balanceMinor`, `reservedMinor`. |
+| `walletPayments` | `ownerUid`, `reference`, `amountMinor`, `currency`, `createdAt`, `status`, `ledgerId`, `idempotencyRequestId`, `refundStatus`, `refundAmountMinor`, `refundReference`, `refundCurrency`, `refundDomain`, `refundUpdatedAt`, `refundProcessedAt`, `refundSettlementRequired`. |
+| `walletFundingRequests` | `ownerUid`, `reference`, `amountMinor`, `currency`, `createdAt`, `status`. |
+| `withdrawalRequests` | `ownerUid`, `reference`, `currency`, `amountMinor`, `feeMinor`, `transferAmountMinor`, `createdAt`, `status`, `ledgerId`. |
+| `walletBalanceMigrations` | `ownerUid`, `status`, `version`, `ledgerRecords`, `completedAt`, `updatedAt`, and optional `startedAt`. |
+| `users` | Document ID plus the current recursive detector's complete key/container structure through its depth limit. A fixed field allowlist is not equivalent to this behavior. |
+
+For the six financial collections, a future source should use Firestore field projections for the candidate allowlist, then construct a fresh normalized object containing only those fields before handing it to the collector. Add regression tests with decoy profile/contact/beneficiary/provider fields to prove that they are neither selected nor retained, and compare every analyzer outcome and finding against the current full-fixture path. Missing required fields, unsupported schema versions, or a projection mismatch must fail closed. Test the actual Admin SDK projection path against the Firestore Emulator as well as unit fixtures.
+
+The `users` collection is a separate unresolved exception. `containsLegacyWalletField` normalizes every encountered key and recursively walks objects and arrays to depth six; it does not interpret profile values as balances. However, retrieving arbitrary, previously unknown nested keys through the current Firestore Admin SDK path requires reading the containing document data. Projecting only known paths could silently miss an unfamiliar historical wallet/balance key. Converting the returned document to a key-only tree immediately after retrieval could reduce in-process retention, but would **not** reduce the fields read from Firestore or the data transferred to the process. It is not a substitute for a true access-minimization design.
+
+Two paths require an explicit architecture decision before any real-data run:
+
+1. Retain the detector's existing coverage and obtain a documented, narrowly scoped approval for full user-document reads in a dedicated, isolated diagnostic runtime, with no body logging or persistence; or
+2. Build and independently review an exhaustive historical user-field/path inventory, change the detector to a versioned explicit-path policy, and document that this is a deliberate change from arbitrary-key detection. The test corpus must include every known legacy field variant and nested shape, plus unknown-field and schema-drift cases that force manual review rather than a clean result.
+
+Do not silently adopt option 2 or remove the recursive detector to make projection easier. A partial allowlist that weakens legacy detection is not acceptable.
+
 This is a real data-minimization blocker, not just a logging concern. Before any real-data run, independently review every field read from each of the seven collections. Decide and test how to preserve legacy-field detection while avoiding unnecessary profile, contact, beneficiary, and provider data. If that cannot be achieved without loading full sensitive documents, the operator environment and authorization must explicitly cover that broader data access; do not claim that the current collector reads only wallet fields.
 
 The raw collected snapshot must remain in process memory only. Never print or persist document bodies, raw UIDs, payment/withdrawal references, bank data, profile fields, provider metadata, or credentials. A hashed owner key is pseudonymous data, not anonymous data.
