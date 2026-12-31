@@ -12,7 +12,11 @@ export function createFirestoreWalletFundingComponents({
   provider,
   now,
 }) {
-  const paymentStore = createFirestorePaymentStore({ db, serverTimestamp });
+  const paymentStore = createFirestorePaymentStore({
+    db,
+    serverTimestamp,
+    allowLocalCheckout: provider.name === "local_mock",
+  });
   const ledgerStore = createFirestoreLedgerStore({ db, serverTimestamp });
   const fundingService = createWalletFundingService({
     provider,
