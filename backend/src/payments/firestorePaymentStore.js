@@ -21,6 +21,17 @@ function idempotencyError(message, code) {
   return error;
 }
 
+function isAllowedLocalMockCheckoutUrl(url) {
+  return url.protocol === "http:"
+    && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+    && url.port === "3000"
+    && !url.username
+    && !url.password
+    && /^\/__test\/checkout\/kizzpay_[a-f0-9]{32}$/.test(url.pathname)
+    && !url.search
+    && !url.hash;
+}
+
 const REFUND_STATUSES = new Set(["pending", "processing", "needs_attention", "failed", "processed"]);
 const MAX_REFUND_RECORDS_PER_PAYMENT = 200;
 const REFUND_RECORD_FIELDS = new Set([
@@ -79,7 +90,7 @@ function validatePaymentRecord(record) {
  * success can recover it through atomic ledger settlement. Credited is final.
  * Client Firestore rules must deny all client access to payments.
  */
-export function createFirestorePaymentStore({ db, serverTimestamp }) {
+export function createFirestorePaymentStore({ db, serverTimestamp, allowLocalCheckout = false }) {
   if (!db || typeof db.collection !== "function" || typeof db.runTransaction !== "function") {
     throw new TypeError("A valid Firestore Admin database instance is required.");
   }
@@ -167,10 +178,16 @@ export function createFirestorePaymentStore({ db, serverTimestamp }) {
     },
 
     async markInitializationReady(reference, ownerUid, checkout) {
-      if (typeof ownerUid !== "string" || !ownerUid.trim() || !checkout
-        || !((checkout.authorizationUrl === null && checkout.accessCode === null)
-          || (typeof checkout.authorizationUrl === "string"
-            && typeof checkout.accessCode === "string" && checkout.accessCode.trim()))) {
+      if (typeof ownerUid !== "string" || !ownerUid.trim() || !checkout) {
+        throw new TypeError("A valid owner and initialized checkout session are required.");
+      }
+      const hasNoCheckout = checkout.authorizationUrl === null && checkout.accessCode === null;
+      const hasPaystackCheckout = typeof checkout.authorizationUrl === "string"
+        && typeof checkout.accessCode === "string" && checkout.accessCode.trim().length > 0;
+      const hasLocalMockCheckout = allowLocalCheckout === true
+        && typeof checkout.authorizationUrl === "string"
+        && checkout.accessCode === null;
+      if (!hasNoCheckout && !hasPaystackCheckout && !hasLocalMockCheckout) {
         throw new TypeError("A valid owner and initialized checkout session are required.");
       }
       let checkoutUrl = null;
@@ -180,9 +197,15 @@ export function createFirestorePaymentStore({ db, serverTimestamp }) {
         } catch {
           throw new TypeError("A valid checkout URL is required.");
         }
-        if (checkoutUrl.protocol !== "https:" || checkoutUrl.hostname !== "checkout.paystack.com"
-          || checkoutUrl.username || checkoutUrl.password) {
-          throw new TypeError("The checkout URL is not an approved secure payment URL.");
+        const isPaystackCheckout = checkoutUrl.protocol === "https:"
+          && checkoutUrl.hostname === "checkout.paystack.com"
+          && !checkoutUrl.username
+          && !checkoutUrl.password;
+        const isLocalMockCheckout = allowLocalCheckout === true
+          && checkout.accessCode === null
+          && isAllowedLocalMockCheckoutUrl(checkoutUrl);
+        if (!isPaystackCheckout && !isLocalMockCheckout) {
+          throw new TypeError("The checkout URL is not an approved payment URL.");
         }
       }
 
