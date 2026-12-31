@@ -205,6 +205,34 @@ test("wallet funding initialization reuses one reference for the same idempotenc
   assert.equal(initializeCalls, 1);
 });
 
+test("local mock provider can initialize its loopback checkout without a provider access code", async () => {
+  const provider = {
+    name: "local_mock",
+    async initialize({ reference }) {
+      return {
+        reference,
+        status: "pending",
+        authorizationUrl: "http://localhost:3000/__test/checkout/" + reference,
+        accessCode: null,
+      };
+    },
+    async verify() { return { verified: false, status: "pending" }; },
+  };
+  const { service, payments } = makeHarness({ provider });
+  const initialized = await service.initialize({
+    ownerUid: "customer-a",
+    amount: "100.00",
+    idempotencyKey: "funding-intent-key-localmock-001",
+  });
+  assert.equal(initialized.status, "pending");
+  assert.equal(initialized.authorizationUrl, "http://localhost:3000/__test/checkout/" + initialized.reference);
+  assert.equal(initialized.accessCode, null);
+  const stored = payments.get(initialized.reference);
+  assert.equal(stored.initializationStatus, "ready");
+  assert.equal(stored.checkoutAuthorizationUrl, initialized.authorizationUrl);
+  assert.equal(stored.checkoutAccessCode, null);
+});
+
 test("replayed funding initialization restores the same checkout session", async () => {
   let initializeCalls = 0;
   const provider = {
