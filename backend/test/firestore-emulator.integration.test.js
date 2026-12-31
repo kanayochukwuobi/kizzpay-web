@@ -781,6 +781,9 @@ test("real Firestore read-only wallet preflight pins one snapshot across all sev
           contactEmail: "fixture@example.invalid",
           beneficiaryAccountNumber: "0000000000",
           providerAccessToken: "fixture-only-token",
+          ...(collectionName === "users" ? {
+            legacyProfile: { unknownNested: [{ historicalWalletBalance: 12500 }] },
+          } : {}),
         };
         await refs[index].create(fixtureData);
         seeded.push({ collectionName, ref: refs[index], id: ids[index], fixtureData });
@@ -840,19 +843,24 @@ test("real Firestore read-only wallet preflight pins one snapshot across all sev
       for (const fixture of seeded.filter((item) => item.collectionName === collectionName)) {
         const found = collected.documents.find((document) => document.id === fixture.id);
         assert.ok(found, collectionName + "/" + fixture.id + " must appear in the snapshot");
-        assert.equal(found.data.ownerUid, ownerUid);
+        if (collectionName !== "users") {
+          assert.equal(found.data.ownerUid, ownerUid);
+        }
         const selectedFields = WALLET_PREFLIGHT_FIELD_PROJECTIONS[collectionName];
         const expectedData = selectedFields
           ? Object.fromEntries(selectedFields
             .filter((field) => Object.hasOwn(fixture.fixtureData, field))
             .map((field) => [field, fixture.fixtureData[field]]))
-          : fixture.fixtureData;
+          : {};
         assert.deepEqual(found.data, expectedData, collectionName + " projection");
         if (collectionName === "users") {
-          assert.equal(found.data.contactEmail, "fixture@example.invalid");
-          assert.equal(found.data.beneficiaryAccountNumber, "0000000000");
-          assert.equal(found.data.providerAccessToken, "fixture-only-token");
+          assert.equal(found.legacyWalletFieldDetected, true);
+          assert.equal(JSON.stringify(found).includes("fixture@example.invalid"), false);
+          assert.equal(JSON.stringify(found).includes("0000000000"), false);
+          assert.equal(JSON.stringify(found).includes("fixture-only-token"), false);
+          assert.equal(JSON.stringify(found).includes("12500"), false);
         } else {
+          assert.equal(found.legacyWalletFieldDetected, undefined);
           assert.equal(found.data.contactEmail, undefined);
           assert.equal(found.data.beneficiaryAccountNumber, undefined);
           assert.equal(found.data.providerAccessToken, undefined);

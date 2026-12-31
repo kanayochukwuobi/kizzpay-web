@@ -20,6 +20,10 @@ function rowsFor(overrides = {}) {
         beneficiaryAccountNumber: "0000000000",
         providerAccessToken: "fixture-only-token",
         profilePhone: "+0000000000",
+        profileMetadata: {
+          archived: [{ unfamiliarWalletBalanceMirror: 7500 }],
+          providerDetails: { privateToken: "fixture-secret-only" },
+        },
       },
     }],
   ]));
@@ -136,14 +140,17 @@ test("projects only analyzer fields for six financial collections and leaves use
   for (const collection of WALLET_PREFLIGHT_COLLECTIONS) {
     const page = captured.pages.find((item) => item.collection === collection);
     assert.ok(page, collection + " must be queried");
-    const data = snapshot.collections[collection].documents[0].data;
+    const document = snapshot.collections[collection].documents[0];
+    const data = document.data;
 
     if (collection === "users") {
       assert.equal(page.selectedFields, null);
-      assert.equal(data.contactEmail, "fixture@example.invalid");
-      assert.equal(data.beneficiaryAccountNumber, "0000000000");
-      assert.equal(data.providerAccessToken, "fixture-only-token");
-      assert.equal(data.profilePhone, "+0000000000");
+      assert.deepEqual(data, {});
+      assert.equal(document.legacyWalletFieldDetected, true);
+      assert.equal(JSON.stringify(document).includes("fixture@example.invalid"), false);
+      assert.equal(JSON.stringify(document).includes("0000000000"), false);
+      assert.equal(JSON.stringify(document).includes("fixture-only-token"), false);
+      assert.equal(JSON.stringify(document).includes("fixture-secret-only"), false);
       continue;
     }
 
@@ -154,6 +161,30 @@ test("projects only analyzer fields for six financial collections and leaves use
     assert.equal(data.providerAccessToken, undefined);
     assert.equal(data.profilePhone, undefined);
   }
+});
+
+test("returns a false legacy-user verdict when no wallet-like key exists", async () => {
+  const rows = rowsFor({
+    users: [{
+      id: "owner-clean",
+      data: {
+        displayName: "Fixture Customer",
+        contactEmail: "customer@example.invalid",
+        preferences: { theme: "dark" },
+      },
+    }],
+  });
+  const { db } = mockFirestore(rows);
+  const snapshot = await collectFirestoreWalletBalancePreflightSnapshot({
+    db,
+    readTime: READ_TIME,
+    validationNowMs: Date.parse(READ_TIME),
+    clock: () => READ_TIME,
+  });
+  const userDocument = snapshot.collections.users.documents[0];
+  assert.deepEqual(userDocument.data, {});
+  assert.equal(userDocument.legacyWalletFieldDetected, false);
+  assert.equal(JSON.stringify(userDocument).includes("customer@example.invalid"), false);
 });
 
 test("aborts the read-only transaction result when one collection read fails", async () => {

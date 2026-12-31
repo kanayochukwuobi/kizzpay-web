@@ -1,10 +1,11 @@
 import { FieldPath, Timestamp } from "firebase-admin/firestore";
 import { collectWalletBalancePreflightSnapshot } from "./walletBalancePreflightCollector.js";
 import { validateWalletPreflightReadTime } from "./walletPreflightReadTime.js";
+import { containsLegacyWalletField } from "./legacyWalletFieldDetector.js";
 
 // Financial documents are projected to only the fields consumed by the analyzer.
-// The users collection intentionally remains unprojected because its recursive
-// legacy-field detector must inspect unfamiliar nested key names.
+// User documents still require a full Firestore read for the recursive detector,
+// but only its boolean verdict is retained in the reconciliation snapshot.
 export const WALLET_PREFLIGHT_FIELD_PROJECTIONS = Object.freeze({
   walletLedger: Object.freeze(["ownerUid", "idempotencyKey", "transaction", "fingerprint", "postedAt"]),
   walletAccounts: Object.freeze(["ownerUid", "walletType", "currency", "balanceMinor", "reservedMinor"]),
@@ -27,12 +28,29 @@ export const WALLET_PREFLIGHT_FIELD_PROJECTIONS = Object.freeze({
   ]),
 });
 
-function projectDocumentData(document, selectedFields) {
-  const data = document.data();
+function projectDocumentData(data, selectedFields) {
   if (!selectedFields || !data || typeof data !== "object" || Array.isArray(data)) return data;
   return Object.fromEntries(selectedFields
     .filter((field) => Object.hasOwn(data, field))
     .map((field) => [field, data[field]]));
+}
+
+function normalizeDocument(document, collection, selectedFields) {
+  const data = document.data();
+  if (collection === "users") {
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      throw fail("PREFLIGHT_DOCUMENT_INVALID", "A user profile document could not be inspected safely.");
+    }
+    return {
+      id: document.id,
+      data: {},
+      legacyWalletFieldDetected: containsLegacyWalletField(data),
+    };
+  }
+  return {
+    id: document.id,
+    data: projectDocumentData(data, selectedFields),
+  };
 }
 
 function fail(code, message) {
@@ -109,10 +127,8 @@ export async function collectFirestoreWalletBalancePreflightSnapshot({
         ? snapshot.docs.slice(0, requestedPageSize)
         : snapshot.docs;
       return {
-        documents: pageDocs.map((document) => ({
-          id: document.id,
-          data: projectDocumentData(document, selectedFields),
-        })),
+        documents: pageDocs.map((document) =>
+          normalizeDocument(document, collection, selectedFields)),
         hasMore,
         nextCursor: hasMore && pageDocs.length
           ? pageDocs[pageDocs.length - 1].id : null,

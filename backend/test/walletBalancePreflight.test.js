@@ -488,6 +488,39 @@ test("does not classify users with legacy wallet fields as empty owners", () => 
   }
 });
 
+test("uses only the source-scanned legacy-user verdict and fails closed when it is malformed", () => {
+  const detected = baseFixture();
+  detected.collections.users.documents[0] = {
+    id: OWNER,
+    data: {},
+    legacyWalletFieldDetected: true,
+  };
+  const detectedReport = analyze(detected);
+  assert.ok(detectedReport.owners[0].findings.some((item) =>
+    item.code === "LEGACY_USER_WALLET_FIELDS_UNRECONCILED"));
+
+  const clean = baseFixture();
+  clean.collections.users.documents[0] = {
+    id: OWNER,
+    data: {},
+    legacyWalletFieldDetected: false,
+  };
+  const cleanReport = analyze(clean);
+  assert.equal(cleanReport.owners[0].findings.some((item) =>
+    item.code === "LEGACY_USER_WALLET_FIELDS_UNRECONCILED"), false);
+
+  const unavailable = baseFixture();
+  unavailable.collections.users.documents[0] = {
+    id: OWNER,
+    data: {},
+    legacyWalletFieldDetected: "unknown",
+  };
+  const unavailableReport = analyze(unavailable);
+  assert.equal(unavailableReport.outcome, "VERIFICATION_UNAVAILABLE");
+  assert.ok(unavailableReport.owners[0].findings.some((item) =>
+    item.code === "LEGACY_USER_WALLET_SCAN_INVALID"));
+});
+
 test("blocks an unversioned historical ledger journal instead of normalizing it", () => {
   const fixture = baseFixture();
   fixture.collections.walletLedger.documents[0].data.transaction = {
