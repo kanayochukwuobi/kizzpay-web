@@ -486,3 +486,9 @@ Abort without returning a usable report if any of the following occurs:
 A failed run must not return its partial prefix as a report and must not retry at a newer snapshot while preserving the old run's identity. Any retry is a new, separately approved run with a new run record and a newly verified snapshot time.
 
 **Current status:** all of the production gates in this section remain unimplemented. There is no credential/bootstrap workflow, IAM verification, project/database identity guard, database-metadata reader, data-minimized production source, secure report handler, or two-person operator approval flow. The only runnable CLI remains fixture-only. Do not point the adapter at customer or production data.
+
+### 17.7 Repository governance is a separate release gate
+
+At the time of this review (31 December 2026), GitHub reports `main`, `main-integration-preflight`, and `wallet-backfill-quarantine` as not protected by branch protection rules, with no required status-check contexts in the branch-protection response. The repository rulesets endpoint returned no active rulesets. Passing CI therefore demonstrates that a workflow ran successfully; it does not currently prove that GitHub will prevent an unreviewed or failing change from being merged.
+
+Before any production-data workflow or migration-related code can be considered for release, a repository administrator must configure and verify governance controls for `main` (and the integration branch used to prepare it), including required pull-request review, required CI checks, and restrictions on force-push and branch deletion. Those controls have not been changed by this PR. The GitHub connection used in this review did not provide a branch-protection write capability, so no claim is made that repository protection has been enabled. A ruleset or branch-protection check must be repeated after an administrator applies the settings.
