@@ -81,11 +81,11 @@ test("local mock checkout URLs are accepted only for explicit same-origin loopba
 });
 test("local checkout route is server-guarded and returns after five minutes", () => {
   const source = readFileSync(
-    new URL("../app/%5F_test/checkout/[reference]/page.tsx", import.meta.url),
+    new URL("../app/%255F_test/checkout/[reference]/page.tsx", import.meta.url),
     "utf8",
   );
   const client = readFileSync(
-    new URL("../app/%5F_test/checkout/[reference]/LocalMockCheckoutClient.tsx", import.meta.url),
+    new URL("../app/%255F_test/checkout/[reference]/LocalMockCheckoutClient.tsx", import.meta.url),
     "utf8",
   );
   assert.match(source, /process\.env\.NODE_ENV !== "development"/);
