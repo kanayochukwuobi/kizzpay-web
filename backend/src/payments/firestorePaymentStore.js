@@ -232,7 +232,7 @@ export function createFirestorePaymentStore({ db, serverTimestamp, allowLocalChe
         transaction.update(paymentRef, {
           initializationStatus: "ready",
           checkoutAuthorizationUrl: checkoutUrl ? checkoutUrl.toString() : null,
-          checkoutAccessCode: checkoutUrl ? checkout.accessCode.trim() : null,
+          checkoutAccessCode: checkoutUrl && typeof checkout.accessCode === "string" ? checkout.accessCode.trim() : null,
           initializationCompletedAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
