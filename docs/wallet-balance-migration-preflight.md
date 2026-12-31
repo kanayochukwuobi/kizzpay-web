@@ -399,3 +399,90 @@ Eleven additional focused runtime regression scenarios cover missing `reservedMi
 
 
 Funding-reservation document IDs are generated as SHA-256 digests of the owner UID and the original idempotency key. The original idempotency key is not stored in the reservation document, so the preflight can validate only the digest's 64-character lowercase hexadecimal shape and the bidirectional payment/reference links; it cannot independently recompute the digest from the reservation record.
+
+## 17. Production read-only execution gate — NOT IMPLEMENTED
+
+The Firestore Emulator integration test now exercises the actual Admin SDK adapter against a disposable `demo-*` project. It verifies a single explicitly selected snapshot across all seven collections, page-by-page continuation, and that fixture source documents remain unchanged. This is useful integration evidence, but it does not establish production IAM, credential identity, database identity, PITR configuration, or production data-minimization controls. The emulator job must not be described as production authorization or a production-data test.
+
+No real-data preflight may be added or run until every gate below has an independently reviewable result. Passing fixture tests, a Draft PR, and a caller-supplied `readOnly: true` flag are not substitutes.
+
+### 17.1 Exact project and database identity
+
+The current adapter accepts any object with `collection()` and `runTransaction()`. It does not prove that the supplied object targets the approved project or database.
+
+Before any real-data adapter entry point is designed, it must require and verify:
+- one explicitly approved Google Cloud/Firebase project ID;
+- one explicitly approved Firestore database ID (including whether it is `(default)`);
+- the database type and expected environment;
+- the actual project and database selected by the credential/client configuration; and
+- a fail-closed mismatch response before the first collection query.
+
+The approved identifiers must be reviewed out of band and supplied as explicit operator-approved configuration. They must not be inferred from whichever Firebase project happens to be active in a developer's CLI, `.firebaserc`, environment, or default Admin app. The application backend's ordinary Admin credentials must not be reused by default.
+
+### 17.2 Dedicated read-only identity and IAM
+
+Firebase Admin/server client libraries bypass Firestore Security Rules and authenticate through Google Application Default Credentials (ADC). The browser-facing rules that deny wallet collections therefore do not restrict this adapter. Its authority comes from Google Cloud IAM, which must be reviewed separately.
+
+Use a dedicated identity for this diagnostic workload, not the normal KizzPay backend service account if that identity has broader application privileges. Prefer an attached service account in a controlled Google Cloud runtime or Workload Identity Federation where supported. Do not create or distribute a long-lived service-account private-key JSON file for this task. ADC checks `GOOGLE_APPLICATION_CREDENTIALS` before local ADC credentials and an attached service account, so the runtime must explicitly verify which principal actually authenticated.
+
+The candidate Firestore read permission set to validate is:
+- `datastore.entities.get`;
+- `datastore.entities.list`; and
+- `datastore.databases.get` when the workflow must read database metadata/PITR state.
+
+For PITR reads, Google's Firestore documentation lists `datastore.databases.get`, `datastore.entities.get`, and `datastore.entities.list` as required permissions. A custom role should omit entity create/update/delete, database create/update/delete, import/export, and other write or administration permissions. Validate the actual API calls and role support with the Google Cloud IAM Policy Simulator and a disposable test project before any production grant.
+
+Do not use `roles/datastore.user` for this read-only task: Google describes it as read/write access. Do not assume `roles/datastore.viewer` restricts access to these seven collection names; treat entity get/list permissions as broad data-read powers over the IAM scope to which they are granted. If the required role would expose more data than the approved diagnostic scope, stop and redesign the execution boundary rather than accepting broader access for convenience.
+
+A successful emulator run cannot verify the effective principal, IAM bindings, permission denials, or the absence of write permissions in the real project.
+
+### 17.3 Database metadata and snapshot-time evidence
+
+The current adapter receives `pitrEnabled` and `earliestVersionTime` as caller-supplied values. Its validator checks their format and consistency, but that does not prove either value came from the target database.
+
+A future operator workflow must obtain database metadata from the exact approved database immediately before selecting the snapshot. It must independently check:
+- the database's `pointInTimeRecoveryEnablement`;
+- the database's `versionRetentionPeriod`;
+- the current `earliestVersionTime`; and
+- the exact database resource name returned by the metadata service.
+
+For a recent read, the explicit Firestore `readTime` must use microsecond precision and fall within the supported recent-read window. For PITR, the database must report PITR enabled and the read must use a whole-minute timestamp within the supported seven-day window and not earlier than the database's earliest retained version. The earliest-version timestamp continuously advances and can be stale immediately after it is queried; the workflow must account for that movement with a conservative safety margin and re-check metadata if the run is delayed. It must never promote a caller's `--pitr` flag or manually typed timestamp into proof that PITR is enabled.
+
+Any absent, stale, ambiguous, or mismatched metadata must abort the entire run before collection. Preserve the actual query response read time checks for every page and every collection. Do not substitute a new timestamp after a failure or continue a partial scan at another snapshot.
+
+### 17.4 Sensitive-field minimization
+
+The current Firestore source maps every matching document using `document.data()` and passes the complete document into the in-memory collector. This means the `users` scan can load full profile documents, and withdrawal/payment-related records may contain fields beyond those needed for reconciliation. The analyzer's recursive legacy-field detector intentionally scans every key in a user profile for unfamiliar wallet/balance-shaped fields, which is why simply projecting a short fixed field list would change its current detection guarantee.
+
+This is a real data-minimization blocker, not just a logging concern. Before any real-data run, independently review every field read from each of the seven collections. Decide and test how to preserve legacy-field detection while avoiding unnecessary profile, contact, beneficiary, and provider data. If that cannot be achieved without loading full sensitive documents, the operator environment and authorization must explicitly cover that broader data access; do not claim that the current collector reads only wallet fields.
+
+The raw collected snapshot must remain in process memory only. Never print or persist document bodies, raw UIDs, payment/withdrawal references, bank data, profile fields, provider metadata, or credentials. A hashed owner key is pseudonymous data, not anonymous data.
+
+### 17.5 Report handling, audit and two-person approval
+
+Before any real-data run is authorized, define:
+- the named operator and independent approver;
+- a reviewed purpose, exact project/database, collection scope, snapshot time and maximum read/cost/runtime limits;
+- an access-controlled execution environment with no unrelated application workloads;
+- a report format limited to aggregate counts, masked owner keys, finding codes, snapshot metadata and tool/version identifiers;
+- encrypted, access-restricted report storage with a defined retention/deletion schedule, or an explicitly approved no-persistence process;
+- an append-only run audit record that excludes document bodies, raw identifiers, credentials and provider/bank details; and
+- a documented stop/escalation path for any incomplete, blocked, manual-review, or verification-unavailable result.
+
+The report must never be emailed, pasted into tickets, committed to Git, written to ordinary application logs, or uploaded to an unapproved storage location. Access to any owner-level report must be treated as sensitive financial-data access even where owner IDs are hashed.
+
+### 17.6 Mandatory stop conditions
+
+Abort without returning a usable report if any of the following occurs:
+- project, database, authenticated principal, IAM policy, or PITR metadata does not match the approved run sheet;
+- the identity has any unnecessary write or administrative permission, or its effective scope is broader than the approved access decision;
+- the snapshot time is unsupported, stale, or outside retention;
+- any collection/page fails, changes snapshot time, exceeds a configured bound, repeats an ID/cursor, or cannot prove exhaustion;
+- full-document access has not been justified and minimized;
+- the transaction reaches its time limit or is otherwise interrupted;
+- the report cannot be protected according to the approved handling policy; or
+- any manual approval or independent review is missing.
+
+A failed run must not return its partial prefix as a report and must not retry at a newer snapshot while preserving the old run's identity. Any retry is a new, separately approved run with a new run record and a newly verified snapshot time.
+
+**Current status:** all of the production gates in this section remain unimplemented. There is no credential/bootstrap workflow, IAM verification, project/database identity guard, database-metadata reader, data-minimized production source, secure report handler, or two-person operator approval flow. The only runnable CLI remains fixture-only. Do not point the adapter at customer or production data.
