@@ -803,15 +803,18 @@ test("real Firestore read-only wallet preflight pins one snapshot across all sev
       0,
     );
     assert.equal(snapshot.totals.collections, collections.length);
-    assert.equal(snapshot.totals.documents, expectedTotalDocuments);
-    assert.equal(snapshot.totals.pages, expectedTotalDocuments);
     assert.equal(Date.parse(snapshot.snapshotTime), Date.parse(readTime));
 
     for (const collectionName of collections) {
       const collected = snapshot.collections[collectionName];
       const expectedCollectionCount = baselineCounts.get(collectionName) + 2;
       assert.equal(collected.complete, true, collectionName);
-      assert.equal(collected.documentCount, expectedCollectionCount, collectionName);
+      assert.equal(
+        collected.documentCount,
+        expectedCollectionCount,
+        collectionName + " document count; baseline=" + baselineCounts.get(collectionName)
+          + ", expected=" + expectedCollectionCount + ", actual=" + collected.documentCount,
+      );
       assert.equal(collected.pageCount, expectedCollectionCount, collectionName);
       assert.deepEqual(
         collected.documents.map((document) => document.id),
@@ -839,6 +842,9 @@ test("real Firestore read-only wallet preflight pins one snapshot across all sev
         }
       }
     }
+
+    assert.equal(snapshot.totals.documents, expectedTotalDocuments);
+    assert.equal(snapshot.totals.pages, expectedTotalDocuments);
 
     // Re-read every seeded document outside the transaction to prove the
     // adapter did not alter or remove any source record.
