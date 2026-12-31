@@ -26,6 +26,23 @@ function safePaymentError(message, code) {
   return error;
 }
 
+function isLocalMockCheckoutUrl(value) {
+  if (typeof value !== "string") return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:"
+      && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+      && url.port === "3000"
+      && !url.username
+      && !url.password
+      && /^\/__test\/checkout\/kizzpay_[a-f0-9]{32}$/.test(url.pathname)
+      && !url.search
+      && !url.hash;
+  } catch {
+    return false;
+  }
+}
+
 export function createWalletFundingService({ provider, paymentStore, ledgerStore, now = () => new Date() }) {
   if (!provider || typeof provider.initialize !== "function" || typeof provider.verify !== "function") {
     throw new TypeError("A payment provider is required.");
@@ -167,9 +184,13 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
             message: "This funding request has already been completed.",
           });
         }
+        const hasRestorablePaystackCheckout = typeof existing.checkoutAuthorizationUrl === "string"
+          && typeof existing.checkoutAccessCode === "string" && existing.checkoutAccessCode.trim().length > 0;
+        const hasRestorableLocalMockCheckout = provider.name === "local_mock"
+          && existing.checkoutAccessCode === null
+          && isLocalMockCheckoutUrl(existing.checkoutAuthorizationUrl);
         if (existing.initializationStatus === "ready"
-          && typeof existing.checkoutAuthorizationUrl === "string"
-          && typeof existing.checkoutAccessCode === "string") {
+          && (hasRestorablePaystackCheckout || hasRestorableLocalMockCheckout)) {
           return Object.freeze({
             reference: existing.reference, amountMinor: existing.amountMinor, currency: existing.currency,
             status: existing.status, authorizationUrl: existing.checkoutAuthorizationUrl,
@@ -197,7 +218,12 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
         const authorizationUrl = typeof initialized.authorizationUrl === "string" ? initialized.authorizationUrl : null;
         const accessCode = typeof initialized.accessCode === "string" && initialized.accessCode.trim()
           ? initialized.accessCode.trim() : null;
-        if ((authorizationUrl === null) !== (accessCode === null)) {
+        const isLocalMockCheckoutWithoutAccessCode = provider.name === "local_mock"
+          && authorizationUrl !== null
+          && accessCode === null
+          && isLocalMockCheckoutUrl(authorizationUrl);
+        if ((authorizationUrl === null) !== (accessCode === null)
+          && !isLocalMockCheckoutWithoutAccessCode) {
           throw safePaymentError("The checkout session response was incomplete.", "PAYMENT_PROVIDER_RESPONSE_INVALID");
         }
         await paymentStore.markInitializationReady(reference, payment.ownerUid, {
