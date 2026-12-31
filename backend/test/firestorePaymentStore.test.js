@@ -148,11 +148,12 @@ function makeFakeFirestore({ collideNextCreate = false } = {}) {
   return { db, documents };
 }
 
-function makeStore() {
+function makeStore({ allowLocalCheckout = false } = {}) {
   const fake = makeFakeFirestore();
   const store = createFirestorePaymentStore({
     db: fake.db,
     serverTimestamp: () => "SERVER_TIMESTAMP",
+    allowLocalCheckout,
   });
   return { ...fake, store };
 }
@@ -212,6 +213,54 @@ test("stores and replays the same owner-bound checkout session", async () => {
   assert.equal(replay.payment.initializationStatus, "ready");
   assert.equal(replay.payment.checkoutAuthorizationUrl, "https://checkout.paystack.com/test-session");
   assert.equal(replay.payment.checkoutAccessCode, "test-access-code");
+});
+
+test("persists a loopback local-mock checkout only when explicitly enabled", async () => {
+  const reference = payment().reference;
+  const url = "http://localhost:3000/__test/checkout/" + reference;
+  const { store, documents } = makeStore({ allowLocalCheckout: true });
+  await store.reserveInitialization(payment(), "funding-intent-key-localmock-001");
+  await store.markInitializationReady(reference, "customer-a", {
+    authorizationUrl: url,
+    accessCode: null,
+  });
+  const stored = [...documents.values()].find((entry) => entry.reference === reference);
+  assert.equal(stored.initializationStatus, "ready");
+  assert.equal(stored.checkoutAuthorizationUrl, url);
+  assert.equal(stored.checkoutAccessCode, null);
+
+  const disabled = makeStore();
+  await disabled.store.reserveInitialization(payment(), "funding-intent-key-localmock-002");
+  await assert.rejects(
+    () => disabled.store.markInitializationReady(reference, "customer-a", {
+      authorizationUrl: url,
+      accessCode: null,
+    }),
+    /initialized checkout session/,
+  );
+});
+
+test("local-mock checkout persistence rejects non-loopback and non-test destinations", async () => {
+  const reference = payment().reference;
+  const invalidUrls = [
+    "http://example.com:3000/__test/checkout/" + reference,
+    "http://localhost:3001/__test/checkout/" + reference,
+    "http://localhost:3000/__test/checkout/not-a-reference",
+    "https://localhost:3000/__test/checkout/" + reference,
+    "http://localhost:3000/__test/checkout/" + reference + "?redirect=elsewhere",
+    "http://user@localhost:3000/__test/checkout/" + reference,
+  ];
+  for (const url of invalidUrls) {
+    const { store } = makeStore({ allowLocalCheckout: true });
+    await store.reserveInitialization(payment(), "funding-intent-key-localmock-" + invalidUrls.indexOf(url));
+    await assert.rejects(
+      () => store.markInitializationReady(reference, "customer-a", {
+        authorizationUrl: url,
+        accessCode: null,
+      }),
+      /approved payment URL/,
+    );
+  }
 });
 
 test("a late initialization error cannot mark an already-credited payment uncertain", async () => {
