@@ -1,16 +1,18 @@
 "use client";
 
+
+import AppLoading from "@/components/AppLoading";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, updateDoc } from "firebase/firestore";
+import { doc, getDoc } from "firebase/firestore";
 import { ArrowLeft, Save, Trash2 } from "lucide-react";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/components/AuthProvider";
 
 type Network = { id: string; name: string; code: string };
 type PlanStatus = "active" | "disabled";
-type Plan = { id: string; name: string; networkId: string; networkCode: string; networkName: string; dataAmount: string; validity: string; price: number; category: string; categoryOrder: number; description: string; featured: boolean; sortOrder: number; status: PlanStatus };
+type Plan = { id: string; name: string; networkId: string; networkCode: string; networkName: string; code?: string; dataAmount: string; validity: string; price: number; category: string; categoryLabel?: string; categoryOrder: number; description: string; featured: boolean; sortOrder: number; status: PlanStatus };
 type PlanForm = Omit<Plan, "id"> & { categoryLabel: string };
 const blank: PlanForm = { name: "", networkId: "", networkCode: "", networkName: "", dataAmount: "", validity: "", price: 0, category: "", categoryOrder: 0, categoryLabel: "", description: "", featured: false, sortOrder: 0, status: "active" };
 
@@ -29,16 +31,71 @@ export default function AdminDataPlansPage() {
   const [checking, setChecking] = useState(true);
   const [networks, setNetworks] = useState<Network[]>([]);
   const [plans, setPlans] = useState<Plan[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [hasMorePlans, setHasMorePlans] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [form, setForm] = useState<PlanForm>(blank);
   const [editing, setEditing] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const [saving, setSaving] = useState(false);
 
+  const adminPlanRequest = useCallback(async (path: string, method: string, body?: unknown) => {
+    if (!user) throw new Error("Your administrator session has expired. Sign in again.");
+    const token = await user.getIdToken();
+    const baseUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+    const response = await fetch(baseUrl + "/api/admin/data-plans" + path, {
+      method,
+      headers: { Authorization: "Bearer " + token, ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      cache: "no-store",
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || "The data plan request could not be completed.");
+    return result;
+  }, [user]);
+
+  const adminNetworkRequest = useCallback(async () => {
+    if (!user) throw new Error("Your administrator session has expired. Sign in again.");
+    const token = await user.getIdToken();
+    const baseUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+    const response = await fetch(baseUrl + "/api/admin/airtime-networks/page", {
+      headers: { Authorization: "Bearer " + token }, cache: "no-store",
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || "Airtime networks could not be loaded.");
+    return result;
+  }, [user]);
+
   const load = useCallback(async () => {
-    const [networkSnap, planSnap] = await Promise.all([getDocs(collection(db, "airtimeNetworks")), getDocs(collection(db, "dataPlans"))]);
-    setNetworks(networkSnap.docs.map((item) => ({ id: item.id, name: item.data().name || "", code: item.data().code || "" })).sort((a,b)=>a.name.localeCompare(b.name)));
-    setPlans(planSnap.docs.map((item) => ({ id: item.id, ...item.data() } as Plan)).sort((a,b)=>a.sortOrder-b.sortOrder));
-  }, []);
+    const [networkPage, planPage] = await Promise.all([
+      adminNetworkRequest(),
+      adminPlanRequest("/", "GET"),
+    ]);
+    setNetworks((Array.isArray(networkPage.networks) ? networkPage.networks as Network[] : []).sort((a,b)=>a.name.localeCompare(b.name)));
+    setPlans(Array.isArray(planPage.plans) ? planPage.plans as Plan[] : []);
+    setNextCursor(typeof planPage.nextCursor === "string" ? planPage.nextCursor : null);
+    setHasMorePlans(planPage.hasMore === true);
+  }, [adminPlanRequest, adminNetworkRequest]);
+
+  const loadMorePlans = useCallback(async () => {
+    if (!nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const page = await adminPlanRequest("/?cursor=" + encodeURIComponent(nextCursor), "GET");
+      const incoming = Array.isArray(page.plans) ? page.plans as Plan[] : [];
+      setPlans((current) => {
+        const known = new Set(current.map((plan) => plan.id));
+        return [...current, ...incoming.filter((plan) => !known.has(plan.id))];
+      });
+      setNextCursor(typeof page.nextCursor === "string" ? page.nextCursor : null);
+      setHasMorePlans(page.hasMore === true);
+      setNotice("");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not load more data plans.");
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [adminPlanRequest, nextCursor, loadingMore]);
 
   useEffect(() => {
     let alive = true;
@@ -50,7 +107,7 @@ export default function AdminDataPlansPage() {
         if (!profile.exists() || profile.data().role !== "admin") { router.replace("/admin/login"); return; }
         if (!alive) return;
         setAuthorized(true);
-        try { await load(); } catch (error) { console.error(error); if (alive) setNotice("Admin access verified, but plan records could not be loaded. Check dataPlans Firestore permissions."); }
+        try { await load(); } catch (error) { console.error(error); if (alive) setNotice("Admin access verified, but the plan list could not be loaded. Check the admin API and catalogue migration readiness."); }
       } catch (error) { console.error(error); if (alive) setNotice("Could not verify administrator access. Check your connection and try again."); }
       finally { if (alive) setChecking(false); }
     }
@@ -70,34 +127,48 @@ export default function AdminDataPlansPage() {
       return;
     }
     setSaving(true); setNotice("");
-    const payload = { ...form, name: form.name.trim(), dataAmount: form.dataAmount.trim(), validity: form.validity.trim(), category: categoryKey(form.categoryLabel), categoryLabel: form.categoryLabel.trim(), description: form.description.trim(), updatedAt: serverTimestamp() };
+    const payload = { ...form, name: form.name.trim(), dataAmount: form.dataAmount.trim(), validity: form.validity.trim(), category: categoryKey(form.categoryLabel), categoryLabel: form.categoryLabel.trim(), description: form.description.trim() };
     try {
-      if (editing) await updateDoc(doc(db, "dataPlans", editing), payload);
-      else await addDoc(collection(db, "dataPlans"), { ...payload, createdAt: serverTimestamp() });
+      await adminPlanRequest(editing ? "/" + encodeURIComponent(editing) : "/", editing ? "PUT" : "POST", payload);
       setForm(blank); setEditing(null); await load(); setNotice("Data plan saved.");
-    } catch (error) { console.error(error); setNotice("Could not save this plan. Check admin permissions and published Firestore rules."); }
+    } catch (error) { console.error(error); setNotice(error instanceof Error ? error.message : "Could not save this plan."); }
     finally { setSaving(false); }
   }
 
   function edit(plan: Plan) {
     setEditing(plan.id);
-    const { id: _id, ...values } = plan;
-    setForm({ ...blank, ...values, categoryLabel: values.categoryLabel || categoryName(values.category || "") });
+    const { id: _id, code: legacyCode, ...values } = plan;
+    const networkCode = values.networkCode || legacyCode || "";
+    const matchedNetwork = networks.find((network) =>
+      network.id === values.networkId
+      || network.code.toUpperCase() === networkCode.toUpperCase()
+    );
+    setForm({
+      ...blank,
+      ...values,
+      networkId: values.networkId || matchedNetwork?.id || "",
+      networkCode,
+      networkName: values.networkName || matchedNetwork?.name || "",
+      categoryLabel: values.categoryLabel || categoryName(values.category || ""),
+    });
+    setNotice(matchedNetwork
+      ? "Legacy plan loaded. Saving it will attach the current network ID and name."
+      : "Legacy plan loaded. Select its current network before saving to complete the migration.");
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   async function remove(plan: Plan) {
     if (!window.confirm(`Delete ${plan.name} for ${plan.networkName}?`)) return;
-    try { await deleteDoc(doc(db, "dataPlans", plan.id)); await load(); setNotice("Data plan deleted."); }
-    catch (error) { console.error(error); setNotice("Could not delete this plan."); }
+    try { await adminPlanRequest("/" + encodeURIComponent(plan.id), "DELETE"); await load(); setNotice("Data plan deleted."); }
+    catch (error) { console.error(error); setNotice(error instanceof Error ? error.message : "Could not delete this plan."); }
   }
 
   async function changeStatus(plan: Plan, status: PlanStatus) {
-    try { await updateDoc(doc(db, "dataPlans", plan.id), { status, updatedAt: serverTimestamp() }); await load(); }
-    catch (error) { console.error(error); setNotice("Could not update plan status."); }
+    try { await adminPlanRequest("/" + encodeURIComponent(plan.id) + "/status", "PATCH", { status }); await load(); }
+    catch (error) { console.error(error); setNotice(error instanceof Error ? error.message : "Could not update plan status."); }
   }
 
-  if (loading || checking) return <main className="kp-admin-loading">Checking administrator access...</main>;
+  if (loading || checking) return <AppLoading message="Verifying secure administrator access..." />;
   if (!authorized) return <main className="kp-admin-loading">{notice || "Unable to verify administrator access."}</main>;
 
   return <main className="kp-admin-page">
@@ -131,6 +202,7 @@ export default function AdminDataPlansPage() {
             <button type="button" className="kp-admin-edit" onClick={()=>edit(plan)}>Edit</button>
             <button type="button" className="kp-admin-edit" onClick={()=>remove(plan)} aria-label={"Delete "+plan.name}><Trash2 size={16}/></button>
           </article>)}</div>}
+        {hasMorePlans && <div className="kp-admin-form-actions"><button type="button" onClick={loadMorePlans} disabled={loadingMore}>{loadingMore ? "Loading more..." : "Load more plans"}</button></div>}
       </section>
     </div>
   </main>;

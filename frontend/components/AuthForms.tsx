@@ -31,6 +31,7 @@ import {
 } from "lucide-react";
 
 import { auth, db } from "@/lib/firebase";
+import { recordSessionAuditEvent } from "@/lib/sessionAudit";
 
 // ------------------------------------------
 // ERROR HANDLING
@@ -53,7 +54,7 @@ function getErrorMessage(error: unknown) {
       "Your password is too weak. Use at least 6 characters.",
 
     "auth/user-not-found":
-      "No account was found with this email address.",
+      "Incorrect email or password.",
 
     "auth/wrong-password":
       "Incorrect email or password.",
@@ -61,8 +62,11 @@ function getErrorMessage(error: unknown) {
     "auth/invalid-credential":
       "Incorrect email or password.",
 
+    "auth/invalid-login-credentials":
+      "Incorrect email or password.",
+
     "auth/too-many-requests":
-      "Too many attempts. Please try again later.",
+      "Sign-in has been temporarily limited for security. Wait before trying again, or use Forgot password if you cannot remember your password.",
 
     "auth/network-request-failed":
       "Network error. Check your internet connection.",
@@ -160,6 +164,7 @@ export function SignupForm() {
 
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
 
@@ -174,6 +179,13 @@ export function SignupForm() {
     // Validate full name
     if (fullName.trim().length < 2) {
       setError("Please enter your full name.");
+      return;
+    }
+
+    // Nigerian local phone format for initial registration. SMS verification will be added later.
+    const normalizedPhone = phone.replace(/[\s()-]/g, "");
+    if (!/^0[789][0-9]{9}$/.test(normalizedPhone)) {
+      setError("Enter a valid Nigerian phone number, for example 08012345678.");
       return;
     }
 
@@ -192,10 +204,7 @@ export function SignupForm() {
     setLoading(true);
 
     try {
-      // STEP 1: Create Firebase authentication account
-
-      console.log("KizzPay: Creating account...");
-
+      // STEP 1: Create the Firebase Authentication account.
       const credential = await createUserWithEmailAndPassword(
         auth,
         email.trim(),
@@ -204,63 +213,43 @@ export function SignupForm() {
 
       const newUser = credential.user;
 
-      console.log("KizzPay: Account created successfully.");
-      console.log("KizzPay UID:", newUser.uid);
-
-      // STEP 2: Stop signup loading and redirect immediately.
-      // Other account setup operations run independently.
-
-      setLoading(false);
-
-      router.replace("/verify-email");
-
-      // STEP 3: Update Firebase profile independently.
-
-      void updateProfile(newUser, {
-        displayName: fullName.trim(),
-      }).then(() => {
-        console.log("KizzPay: User profile updated.");
-      }).catch((profileError) => {
-        console.error(
-          "KizzPay profile update failed:",
-          profileError
-        );
-      });
-
-      // STEP 4: Save customer information to Firestore.
-
-      void setDoc(doc(db, "users", newUser.uid), {
+      // STEP 2: Save the customer profile before opening the verification page.
+      // The profile is required by the application's account and authorization flows.
+      await setDoc(doc(db, "users", newUser.uid), {
         uid: newUser.uid,
         fullName: fullName.trim(),
         email: email.trim().toLowerCase(),
+        phone: normalizedPhone,
         role: "customer",
         emailVerified: false,
         createdAt: new Date().toISOString(),
-      }).then(() => {
-        console.log("KizzPay: Customer information saved.");
-      }).catch((firestoreError) => {
-        console.error(
-          "KizzPay Firestore save failed:",
-          firestoreError
-        );
       });
 
-      // STEP 5: Send verification email independently.
+      // STEP 3: Update the Firebase display name.
+      // A display-name failure should not prevent the saved account from continuing.
+      try {
+        await updateProfile(newUser, {
+          displayName: fullName.trim(),
+        });
+      } catch (profileError) {
+        console.error("KizzPay profile display-name update failed:", profileError);
+      }
 
-      void sendEmailVerification(newUser).then(() => {
-        console.log("KizzPay: Verification email sent.");
-      }).catch((emailError) => {
-        console.error(
-          "KizzPay verification email failed:",
-          emailError
-        );
-      });
+      // STEP 4: Send the verification email before navigating.
+      // If sending fails, the verification page still offers a resend action.
+      try {
+        await sendEmailVerification(newUser);
+      } catch (emailError) {
+        console.error("KizzPay verification email failed:", emailError);
+      }
+
+      // STEP 5: All required account data is saved; continue to verification.
+      router.replace("/verify-email");
 
     } catch (err) {
       console.error("KizzPay signup failed:", err);
-
       setError(getErrorMessage(err));
-
+    } finally {
       setLoading(false);
     }
   }
@@ -309,6 +298,24 @@ export function SignupForm() {
             required
           />
         </div>
+
+        <label htmlFor="signup-phone">Phone number</label>
+
+        <div className="auth-input-wrap">
+          <input
+            id="signup-phone"
+            type="tel"
+            inputMode="numeric"
+            placeholder="08012345678"
+            value={phone}
+            onChange={(event) => setPhone(event.target.value.replace(/[^0-9\s()-]/g, ""))}
+            autoComplete="tel-national"
+            maxLength={14}
+            aria-describedby="signup-phone-hint"
+            required
+          />
+        </div>
+        <p className="password-hint" id="signup-phone-hint">Enter your Nigerian phone number. SMS verification will be introduced later.</p>
 
         <label htmlFor="signup-password">Password</label>
 
@@ -371,6 +378,7 @@ export function LoginForm() {
   const [remember, setRemember] = useState(true);
 
   const [error, setError] = useState("");
+  const [failedAttempts, setFailedAttempts] = useState(0);
   const [loading, setLoading] = useState(false);
 
   async function handleLogin(event: FormEvent<HTMLFormElement>) {
@@ -393,16 +401,37 @@ export function LoginForm() {
         password
       );
 
+      setFailedAttempts(0);
       await credential.user.reload();
 
       if (!credential.user.emailVerified) {
         router.replace("/verify-email");
       } else {
+        // Refresh the ID token so its email_verified claim is current.
+        await credential.user.getIdToken(true);
+        await recordSessionAuditEvent(credential.user, "login_succeeded");
+
         router.replace("/dashboard");
       }
 
     } catch (err) {
       console.error("KizzPay login error:", err);
+      const code =
+        typeof err === "object" && err !== null && "code" in err
+          ? String(err.code)
+          : "";
+
+      if (
+        code === "auth/invalid-credential" ||
+        code === "auth/wrong-password" ||
+        code === "auth/user-not-found" ||
+        code === "auth/invalid-login-credentials"
+      ) {
+        setFailedAttempts((current) => current + 1);
+      } else if (code === "auth/too-many-requests") {
+        setFailedAttempts((current) => Math.max(current, 3));
+      }
+
       setError(getErrorMessage(err));
 
     } finally {
@@ -422,6 +451,17 @@ export function LoginForm() {
 
       <form className="auth-form" onSubmit={handleLogin}>
         {error && <ErrorMessage>{error}</ErrorMessage>}
+
+        {failedAttempts >= 3 && (
+          <div className="auth-warning" role="status">
+            <AlertCircle size={16} />
+            <span>
+              We've noticed several unsuccessful sign-in attempts. Double-check your details.
+              If you cannot remember your password, use Forgot password. Repeated attempts may
+              be temporarily limited by our authentication provider for security.
+            </span>
+          </div>
+        )}
 
         <label htmlFor="login-email">Email address</label>
 

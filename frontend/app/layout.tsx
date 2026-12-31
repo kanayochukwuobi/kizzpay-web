@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 import "./auth.css";
 import "./dashboard.css";
+import "./admin/admin-workspace.css";
 import { AuthProvider } from "@/components/AuthProvider";
 
 export const metadata: Metadata = {
@@ -17,7 +18,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    <html lang="en" data-scroll-behavior="smooth">
       <body>
         <AuthProvider>{children}</AuthProvider>
       </body>

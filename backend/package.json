@@ -1,1 +1,26 @@
-{"name":"kizzpay-backend","version":"1.0.0","private":true,"type":"module","scripts":{"dev":"node --watch src/server.js","start":"node src/server.js"},"dependencies":{"cors":"^2.8.5","dotenv":"^16.4.7","express":"^4.21.2","helmet":"^8.0.0"}}
+{
+  "name": "kizzpay-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch src/server.js",
+    "start": "node src/server.js",
+    "test": "node scripts/runUnitTests.js",
+    "test:firestore-emulator": "node --test test/firestore-emulator.integration.test.js",
+    "wallet:backfill-balances": "node scripts/backfillWalletBalances.js",
+    "catalogue:normalize": "node scripts/normalizeCatalogueFields.js",
+    "catalogue:categories": "node scripts/migrateDataPlanCategories.js",
+    "wallet:preflight:fixture": "node scripts/walletBalancePreflight.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "helmet": "^8.0.0",
+    "firebase-admin": "^14.7.0"
+  },
+  "engines": {
+    "node": ">=24.12.0"
+  }
+}

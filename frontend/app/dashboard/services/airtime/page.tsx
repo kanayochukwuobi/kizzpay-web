@@ -1,9 +1,12 @@
 "use client";
 
+
+import AppLoading from "@/components/AppLoading";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/AuthProvider";
+import { useKizzPayTheme } from "@/lib/useKizzPayTheme";
 import {
   ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, RadioTower, Smartphone, ReceiptText, Wallet, LockKeyhole, Check
 } from "lucide-react";
@@ -31,21 +34,8 @@ export default function AirtimeRechargePage() {
   const router = useRouter();
   const [serviceReady, setServiceReady] = useState<boolean | null>(null);
   const [serviceStatus, setServiceStatus] = useState("coming_soon");
-  const [theme, setTheme] = useState<"light" | "dark">("light");
+  const { theme } = useKizzPayTheme();
 
-  useEffect(() => {
-    const syncTheme = () => {
-      const saved = localStorage.getItem("kizzpay-dashboard-theme");
-      setTheme(saved === "dark" ? "dark" : "light");
-    };
-    syncTheme();
-    window.addEventListener("storage", syncTheme);
-    window.addEventListener("kizzpay-theme-change", syncTheme);
-    return () => {
-      window.removeEventListener("storage", syncTheme);
-      window.removeEventListener("kizzpay-theme-change", syncTheme);
-    };
-  }, []);
   const [networks, setNetworks] = useState<Network[]>([]);
   const [promotions, setPromotions] = useState<Promotion[]>([]);
   const [activePromotion, setActivePromotion] = useState(0);
@@ -63,22 +53,22 @@ export default function AirtimeRechargePage() {
     async function loadPageData() {
       try {
         const [servicesRes, networksRes, promosRes] = await Promise.all([
-          fetch(`${api}/api/services`, { cache: "no-store" }),
-          fetch(`${api}/api/airtime-networks`, { cache: "no-store" }),
-          fetch(`${api}/api/promotions?placement=airtime`, { cache: "no-store" }),
+          fetch(`${api}/api/services/status?name=Airtime`, { cache: "no-store" }),
+          fetch(`${api}/api/airtime-networks/page`, { cache: "no-store" }),
+          fetch(`${api}/api/promotions/page?placement=airtime`, { cache: "no-store" }),
         ]);
         if (!servicesRes.ok) throw new Error("Could not verify service availability");
         const servicesData = await servicesRes.json();
-        const airtime = (servicesData.services || []).find((item: { name: string; status: string }) => item.name.toLowerCase() === "airtime");
+        const airtime = servicesData.service as { name: string; status: string } | null;
         if (cancelled) return;
         setServiceStatus(airtime?.status || "disabled");
         setServiceReady(airtime?.status === "active");
-        if (networksRes.ok) {
-          const data = await networksRes.json();
-          const list = Array.isArray(data.networks) ? data.networks : [];
-          setNetworks(list);
-          setNetwork(list.find((item: Network) => item.status === "active")?.id || "");
-        }
+        if (!networksRes.ok) throw new Error("Could not load the network catalogue.");
+        const networkData = await networksRes.json();
+        if (networkData.hasMore === true) throw new Error("The network catalogue exceeds its safe page limit. Contact an administrator.");
+        const list = Array.isArray(networkData.networks) ? networkData.networks : [];
+        setNetworks(list);
+        setNetwork(list.find((item: Network) => item.status === "active")?.id || "");
         if (promosRes.ok) {
           const data = await promosRes.json();
           const items = Array.isArray(data.promotions) ? data.promotions : [];
@@ -153,7 +143,7 @@ export default function AirtimeRechargePage() {
   }, [amount]);
   const amountIsBelowMinimum = Boolean(amount) && Number(amount) < MIN_AIRTIME_AMOUNT;
 
-  if (loading || !user || serviceReady === null) return <main data-theme={theme} className="kp-airtime-page kp-airtime-loading">Checking Airtime availability...</main>;
+  if (loading || !user || serviceReady === null) return <AppLoading message="Checking Airtime availability..." />;
   if (!serviceReady) return <ServiceUnavailable serviceName="Airtime" status={serviceStatus} theme={theme} />;
 
   return (
@@ -184,108 +174,90 @@ export default function AirtimeRechargePage() {
             <button type="button" aria-label="Next promotion" onClick={() => changePromotion(1)}><ChevronRight size={15} /></button>
           </div>}
         </section>}
+
         <section className="kp-airtime-hero">
           <div className="kp-airtime-hero-copy">
-            <span className="kp-airtime-eyebrow">STAY CONNECTED</span>
-            <h1>Airtime<br />Recharge</h1>
-            <p>Buy airtime instantly for all major networks.</p>
+            <span className="kp-airtime-eyebrow">PAYMENTS &amp; CONNECTIVITY</span>
+            <h1>Airtime recharge</h1>
           </div>
           <div className="kp-airtime-hero-art" aria-hidden="true">
             <span className="kp-airtime-orbit" />
-            <Smartphone size={106} strokeWidth={1.7} />
+            <Smartphone size={82} strokeWidth={1.5} />
           </div>
         </section>
 
-        <section className="kp-airtime-card kp-airtime-network-card">
-          <div className="kp-airtime-section-heading">
-            <span className="kp-airtime-section-icon"><RadioTower size={27} /></span>
-            <div><h2>Select Network</h2><p>We detect the network from the phone prefix</p></div>
+        <div className="kp-airtime-page-intro">
+          <div><h2>Recharge a phone</h2></div>
+          <Link href="/dashboard/services">Browse services <ArrowRight size={15} /></Link>
+        </div>
+
+        <div className="kp-airtime-workspace">
+          <div className="kp-airtime-primary">
+            <section className="kp-airtime-card kp-airtime-network-card">
+              <div className="kp-airtime-section-heading">
+                <span className="kp-airtime-section-icon"><RadioTower size={27} /></span>
+                <div><h2>Select Network</h2><p>We detect the network from the phone prefix</p></div>
+              </div>
+              <div className="kp-airtime-networks" role="group" aria-label="Select mobile network">
+                {networks.length === 0 ? <p className="kp-airtime-no-networks">No networks have been enabled yet.</p> : networks.map((item) => (
+                  <button type="button" key={item.id}
+                    className={`kp-airtime-network ${network === item.id ? "selected" : ""} ${item.status === "coming_soon" ? "coming-soon" : ""} ${item.status === "disabled" ? "disabled" : ""}`}
+                    onClick={() => item.status === "active" && setNetwork(item.id)}
+                    disabled={item.status !== "active"} aria-pressed={network === item.id}>
+                    <NetworkLogo network={item} />
+                    <b>{item.name}</b>
+                    {item.status === "coming_soon" && <small className="kp-airtime-network-status">Coming soon</small>}
+                    {item.status === "disabled" && <small className="kp-airtime-network-status">Unavailable</small>}
+                    {network === item.id && <span className="kp-airtime-check"><Check size={15} /></span>}
+                  </button>
+                ))}
+              </div>
+            </section>
+
+            <section className="kp-airtime-card kp-airtime-details-card">
+              <div className="kp-airtime-section-heading">
+                <span className="kp-airtime-section-icon"><ReceiptText size={27} /></span>
+                <div><h2>Recharge Details</h2></div>
+              </div>
+              <label className="kp-airtime-field">
+                <span className="kp-airtime-field-icon"><Smartphone size={25} /></span>
+                <input type="tel" inputMode="numeric" autoComplete="tel-national" maxLength={11} pattern="0[0-9]{10}" placeholder="08012345678" value={phone}
+                  onChange={(event) => handlePhoneChange(event.target.value)} aria-label="Phone Number" aria-describedby="kp-airtime-phone-hint" />
+              </label>
+              <p className="kp-airtime-phone-hint" id="kp-airtime-phone-hint">11 digits, starting with 0.</p>
+              {phone.length > 0 && !phoneHas11Digits && <p className="kp-airtime-phone-warning">Enter the complete 11-digit number.</p>}
+              {phoneHas11Digits && !phoneIsValid && <p className="kp-airtime-phone-warning">Enter a valid Nigerian mobile number.</p>}
+              {phoneIsValid && <p className="kp-airtime-phone-warning">Please double-check that the number is correct.</p>}
+              {selectedNetwork && <p className={selectedNetwork.status === "disabled" ? "kp-airtime-detected-network is-unavailable" : "kp-airtime-detected-network"}>{selectedNetwork.name} selected{selectedNetwork.status === "disabled" ? " — this network is currently disabled. Please select another available network." : selectedNetwork.status === "coming_soon" ? " — this network is coming soon." : ""}</p>}
+              <label className="kp-airtime-field">
+                <span className="kp-airtime-field-icon"><Wallet size={25} /></span>
+                <input type="text" inputMode="numeric" autoComplete="off" maxLength={12} placeholder="Enter amount" value={amount ? Number(amount).toLocaleString("en-NG") : ""}
+                  onChange={(event) => handleAmountChange(event.target.value)} aria-label="Amount in naira" aria-describedby="kp-airtime-amount-hint" />
+              </label>
+              <p className="kp-airtime-amount-hint" id="kp-airtime-amount-hint">Minimum ₦50 · Maximum ₦100,000,000</p>
+              {amountIsBelowMinimum && <p className="kp-airtime-phone-warning">Enter at least ₦50.</p>}
+              <div className="kp-airtime-amounts" aria-label="Suggested amounts">
+                {quickAmounts.map((value) => <button type="button" key={value} className={Number(amount) === value ? "selected" : ""} onClick={() => setAmount(String(value))}>₦{value.toLocaleString("en-NG")}</button>)}
+              </div>
+              
+            </section>
           </div>
-          <div className="kp-airtime-networks" role="group" aria-label="Select mobile network">
-            {networks.length === 0 ? <p className="kp-airtime-no-networks">No networks have been enabled by the administrator yet.</p> : networks.map((item) => (
-              <button
-                type="button"
-                key={item.id}
-                className={`kp-airtime-network ${network === item.id ? "selected" : ""} ${item.status === "coming_soon" ? "coming-soon" : ""} ${item.status === "disabled" ? "disabled" : ""}`}
-                onClick={() => item.status === "active" && setNetwork(item.id)}
-                disabled={item.status !== "active"}
-                aria-pressed={network === item.id}
-              >
-                <NetworkLogo network={item} />
-                <b>{item.name}</b>
-                {item.status === "coming_soon" && <small className="kp-airtime-network-status">Coming soon</small>}
-                {item.status === "disabled" && <small className="kp-airtime-network-status">Unavailable</small>}
-                {network === item.id && <span className="kp-airtime-check"><Check size={15} /></span>}
-              </button>
-            ))}
-          </div>
-        </section>
 
-        <section className="kp-airtime-card kp-airtime-details-card">
-          <div className="kp-airtime-section-heading">
-            <span className="kp-airtime-section-icon"><ReceiptText size={27} /></span>
-            <div><h2>Recharge Details</h2><p>Enter recipient and amount</p></div>
-          </div>
-
-          <label className="kp-airtime-field">
-            <span className="kp-airtime-field-icon"><Smartphone size={25} /></span>
-            <input
-              type="tel"
-              inputMode="numeric"
-              autoComplete="tel-national"
-              maxLength={11}
-              pattern="0[0-9]{10}"
-              placeholder="08012345678"
-              value={phone}
-              onChange={(event) => handlePhoneChange(event.target.value)}
-              aria-label="Phone Number"
-              aria-describedby="kp-airtime-phone-hint"
-            />
-          </label>
-
-          <p className="kp-airtime-phone-hint" id="kp-airtime-phone-hint">11 digits, starting with 0.</p>
-          {phone.length > 0 && !phoneHas11Digits && <p className="kp-airtime-phone-warning">Enter the complete 11-digit number.</p>}
-          {phoneHas11Digits && !phoneIsValid && <p className="kp-airtime-phone-warning">Enter a valid Nigerian mobile number.</p>}
-          {phoneIsValid && <p className="kp-airtime-phone-warning">Please double-check that the number is correct.</p>}
-          {selectedNetwork && <p className={selectedNetwork.status === "disabled" ? "kp-airtime-detected-network is-unavailable" : "kp-airtime-detected-network"}>{selectedNetwork.name} selected{selectedNetwork.status === "disabled" ? " — this network is currently disabled. Please select another available network." : selectedNetwork.status === "coming_soon" ? " — this network is coming soon." : ""}</p>}
-
-          <label className="kp-airtime-field">
-            <span className="kp-airtime-field-icon"><Wallet size={25} /></span>
-            <input
-              type="text"
-              inputMode="numeric"
-              autoComplete="off"
-              maxLength={12}
-              placeholder="Enter amount"
-              value={amount ? Number(amount).toLocaleString("en-NG") : ""}
-              onChange={(event) => handleAmountChange(event.target.value)}
-              aria-label="Amount in naira"
-              aria-describedby="kp-airtime-amount-hint"
-            />
-          </label>
-
-          <p className="kp-airtime-amount-hint" id="kp-airtime-amount-hint">Minimum ₦50 · Maximum ₦100,000,000</p>
-          {amountIsBelowMinimum && <p className="kp-airtime-phone-warning">Enter at least ₦50.</p>}
-          <div className="kp-airtime-amounts" aria-label="Suggested amounts">
-            {quickAmounts.map((value) => (
-              <button
-                type="button"
-                key={value}
-                className={Number(amount) === value ? "selected" : ""}
-                onClick={() => setAmount(String(value))}
-              >₦{value}</button>
-            ))}
-          </div>
-          {formattedAmount && <p className="kp-airtime-amount-preview">Selected amount: <strong>{formattedAmount}</strong></p>}
-        </section>
-
-        <button className="kp-airtime-buy" type="button" disabled>
-          <LockKeyhole size={20} fill="currentColor" />
-          <span>Buy Airtime</span>
-        </button>
-        <p className="kp-airtime-coming-soon">Airtime purchases will be enabled when the payment provider is connected.</p>
+          <aside className="kp-airtime-summary-card" aria-label="Recharge summary">
+            <div className="kp-airtime-summary-top">
+              <span className="kp-airtime-summary-icon"><ReceiptText size={21} /></span>
+              <div><span className="kp-airtime-summary-kicker">ORDER SUMMARY</span><h2>Review recharge</h2></div>
+            </div>
+            <div className="kp-airtime-summary-line"><span>Network</span><strong>{selectedNetwork?.name || "Not selected"}</strong></div>
+            <div className="kp-airtime-summary-line"><span>Phone number</span><strong>{phone || "Not entered"}</strong></div>
+            <div className="kp-airtime-summary-line"><span>Amount</span><strong>{formattedAmount || "₦0.00"}</strong></div>
+            <div className="kp-airtime-summary-total"><span>Total to pay</span><strong>{formattedAmount || "₦0.00"}</strong></div>
+            <button className="kp-airtime-buy" type="button" disabled><LockKeyhole size={18} /><span>Buy Airtime</span></button>
+            <p className="kp-airtime-coming-soon">Purchases will be available once the payment provider is connected.</p>
+            <div className="kp-airtime-secure-note"><LockKeyhole size={15} /><span>Your recharge details stay on this page until payment is enabled.</span></div>
+          </aside>
+        </div>
       </div>
-
     </main>
   );
 }

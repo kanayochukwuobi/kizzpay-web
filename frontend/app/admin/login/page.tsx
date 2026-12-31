@@ -1,5 +1,7 @@
 "use client";
 
+
+import AppLoading from "@/components/AppLoading";
 import { useEffect, useState, type FormEvent } from "react";
 import { signInWithEmailAndPassword, signOut } from "firebase/auth";
 import { doc, getDoc } from "firebase/firestore";
@@ -7,6 +9,7 @@ import { useRouter } from "next/navigation";
 import { Eye, EyeOff, LockKeyhole, ShieldCheck } from "lucide-react";
 import { auth, db } from "@/lib/firebase";
 import { useAuth } from "@/components/AuthProvider";
+import { recordSessionAuditEvent } from "@/lib/sessionAudit";
 
 export default function AdminLoginPage() {
   const router = useRouter();
@@ -23,7 +26,8 @@ export default function AdminLoginPage() {
       if (loading || !user) return;
       try {
         const profile = await getDoc(doc(db, "users", user.uid));
-        if (!cancelled && profile.exists() && profile.data().role === "admin") router.replace("/admin");
+        await user.reload();
+        if (!cancelled && profile.exists() && profile.data().role === "admin" && user.emailVerified) router.replace("/admin");
       } catch (err) {
         console.error("Could not verify admin session:", err);
       }
@@ -38,12 +42,15 @@ export default function AdminLoginPage() {
     setSubmitting(true);
     try {
       const credential = await signInWithEmailAndPassword(auth, email.trim(), password);
+      await credential.user.reload();
       const profile = await getDoc(doc(db, "users", credential.user.uid));
-      if (!profile.exists() || profile.data().role !== "admin") {
+      if (!profile.exists() || profile.data().role !== "admin" || !credential.user.emailVerified) {
         await signOut(auth);
         setError("This account does not have administrator access.");
         return;
       }
+      await credential.user.getIdToken(true);
+      await recordSessionAuditEvent(credential.user, "login_succeeded");
       router.replace("/admin");
     } catch (err) {
       console.error("Admin sign-in failed:", err);
@@ -52,6 +59,8 @@ export default function AdminLoginPage() {
       setSubmitting(false);
     }
   }
+
+  if (loading) return <AppLoading message="Checking administrator session..." />;
 
   return (
     <main className="kp-portal-login">

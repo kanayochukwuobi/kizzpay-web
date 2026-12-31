@@ -1,5 +1,7 @@
 "use client";
 
+
+import AppLoading from "@/components/AppLoading";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -10,6 +12,7 @@ import {
   ChevronRight, RadioTower, ReceiptText, Sparkles, Layers3, ArrowRight
 } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
+import { useKizzPayTheme } from "@/lib/useKizzPayTheme";
 
 type Service = { id: string; name: string; icon: string; note?: string; status: "active" | "coming_soon" | "disabled"; category: string };
 type Promotion = {
@@ -31,33 +34,22 @@ const categoryDetails: Record<string, { description: string; icon: typeof Smartp
 export default function MoreServicesPage() {
   const { user, loading } = useAuth();
   const router = useRouter();
-  const [theme, setTheme] = useState<"light" | "dark">("light");
+  const { theme } = useKizzPayTheme();
   const [promotions, setPromotions] = useState<Promotion[]>([]);
   const [groups, setGroups] = useState<{ title: string; description: string; icon: typeof Smartphone; services: Service[] }[]>([]);
   const [catalogueLoading, setCatalogueLoading] = useState(true);
+  const [servicesCursor, setServicesCursor] = useState<string | null>(null);
+  const [hasMoreServices, setHasMoreServices] = useState(false);
+  const [loadingMoreServices, setLoadingMoreServices] = useState(false);
   const [activePromotion, setActivePromotion] = useState(0);
   const touchStartX = useRef<number | null>(null);
-
-  useEffect(() => {
-    const syncTheme = () => {
-      const saved = localStorage.getItem("kizzpay-dashboard-theme");
-      setTheme(saved === "dark" ? "dark" : "light");
-    };
-    syncTheme();
-    window.addEventListener("storage", syncTheme);
-    window.addEventListener("kizzpay-theme-change", syncTheme);
-    return () => {
-      window.removeEventListener("storage", syncTheme);
-      window.removeEventListener("kizzpay-theme-change", syncTheme);
-    };
-  }, []);
 
   useEffect(() => {
     let cancelled = false;
     async function loadServices() {
       try {
         const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
-        const response = await fetch(`${apiBase}/api/services`, { cache: "no-store" });
+        const response = await fetch(`${apiBase}/api/services/page`, { cache: "no-store" });
         if (!response.ok) throw new Error("Unable to load service catalogue");
         const data = await response.json();
         const available = (Array.isArray(data.services) ? data.services : [])
@@ -68,7 +60,7 @@ export default function MoreServicesPage() {
           icon: categoryDetails[title].icon,
           services: available.filter((item: Service) => item.category === title),
         })).filter((group) => group.services.length > 0);
-        if (!cancelled) setGroups(nextGroups);
+        if (!cancelled) { setGroups(nextGroups); setServicesCursor(typeof data.nextCursor === "string" ? data.nextCursor : null); setHasMoreServices(data.hasMore === true); }
       } catch (error) {
         console.error("KizzPay service catalogue could not be loaded:", error);
         if (!cancelled) setGroups([]);
@@ -80,12 +72,35 @@ export default function MoreServicesPage() {
     return () => { cancelled = true; };
   }, []);
 
+  async function loadMoreServices() {
+    if (!servicesCursor || loadingMoreServices) return;
+    setLoadingMoreServices(true);
+    try {
+      const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+      const response = await fetch(`${apiBase}/api/services/page?cursor=${encodeURIComponent(servicesCursor)}`, { cache: "no-store" });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "More services could not be loaded.");
+      const incoming = Array.isArray(data.services) ? data.services.filter((item: Service) => item.status === "active" || item.status === "coming_soon") : [];
+      setGroups((current) => categoryOrder.map((title) => {
+        const existing = current.find((group) => group.title === title);
+        const additions = incoming.filter((item: Service) => item.category === title);
+        return { title, description: categoryDetails[title].description, icon: categoryDetails[title].icon, services: [...(existing?.services || []), ...additions] };
+      }).filter((group) => group.services.length > 0));
+      setServicesCursor(typeof data.nextCursor === "string" ? data.nextCursor : null);
+      setHasMoreServices(data.hasMore === true);
+    } catch (error) {
+      console.error("Could not load more services:", error);
+    } finally {
+      setLoadingMoreServices(false);
+    }
+  }
+
   useEffect(() => {
     let cancelled = false;
     async function loadPromotions() {
       try {
         const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
-        const response = await fetch(`${apiBase}/api/promotions?placement=more_services`, { cache: "no-store" });
+        const response = await fetch(`${apiBase}/api/promotions/page?placement=more_services`, { cache: "no-store" });
         if (!response.ok) throw new Error("Unable to load promotions");
         const data = await response.json();
         if (!cancelled) {
@@ -129,9 +144,7 @@ export default function MoreServicesPage() {
     if (Math.abs(delta) > 45) movePromotion(delta < 0 ? 1 : -1);
   }
 
-  if (loading || !user) {
-    return <main className="kp-services-loading"><span className="kp-services-loader" />Loading your services...</main>;
-  }
+  if (loading || !user) return <AppLoading message="Loading your services..." />;
 
   const currentPromotion = promotions[activePromotion] ?? null;
 
@@ -188,7 +201,7 @@ export default function MoreServicesPage() {
         </div>
 
         {catalogueLoading ? (
-          <div className="kp-catalogue-promo-empty">Loading services...</div>
+          <div className="kp-catalogue-promo-empty" role="status" aria-live="polite" style={{ color: theme === "dark" ? "#a4b0c7" : "#65718a", background: theme === "dark" ? "#101d34" : "#ffffff", padding: "22px 16px", borderRadius: 16, textAlign: "center", fontSize: 13, fontWeight: 650 }}>Loading services...</div>
         ) : groups.length === 0 ? (
           <div className="kp-catalogue-promo-empty">The service catalogue is being prepared. Please check back soon.</div>
         ) : <div className="kp-catalogue-groups">
@@ -204,8 +217,8 @@ export default function MoreServicesPage() {
                   {group.services.map((service) => {
                     const Icon = iconMap[service.icon] || Smartphone;
                     return (
-                      (service.name === "Airtime" || service.name === "Mobile Data") && service.status === "active" ? (
-                        <Link href={service.name === "Airtime" ? "/dashboard/services/airtime" : "/dashboard/services/data"} className="kp-catalogue-card" key={service.id}>
+                      (["Airtime", "Mobile Data", "Games", "Gift Cards", "Foreign Numbers", "Cable TV", "Electricity"].includes(service.name)) && service.status === "active" ? (
+                        <Link href={service.name === "Airtime" ? "/dashboard/services/airtime" : service.name === "Mobile Data" ? "/dashboard/services/data" : service.name === "Games" ? "/dashboard/services/games" : service.name === "Gift Cards" ? "/dashboard/services/gift-cards" : service.name === "Foreign Numbers" ? "/dashboard/services/foreign-numbers" : service.name === "Cable TV" ? "/dashboard/services/cable-tv" : "/dashboard/services/electricity"} className="kp-catalogue-card" key={service.id}>
                           <span className="kp-catalogue-icon"><Icon size={21} strokeWidth={1.9} /></span>
                           <span className="kp-catalogue-service-name">{service.name}</span>
                           <ChevronRight className="kp-catalogue-chevron" size={16} />
@@ -224,6 +237,7 @@ export default function MoreServicesPage() {
             );
           })}
         </div>}
+        {hasMoreServices && <button type="button" onClick={loadMoreServices} disabled={loadingMoreServices} style={{display:"block",margin:"16px auto",padding:"10px 18px",borderRadius:12,border:"1px solid #8da9dc",background:"transparent",color:"inherit",fontWeight:700}}>{loadingMoreServices ? "Loading..." : "Load more services"}</button>}
         <p className="kp-catalogue-footnote">Service availability depends on provider connections and account eligibility. Some services are still being prepared.</p>
       </div>
 
@@ -235,7 +249,7 @@ export default function MoreServicesPage() {
           <small>Services</small>
         </Link>
         <Link href="/dashboard#activity"><History size={21} strokeWidth={2} /><span>History</span></Link>
-        <Link href="/dashboard#settings"><Settings size={21} strokeWidth={2} /><span>Settings</span></Link>
+        <Link href="/dashboard/settings"><Settings size={21} strokeWidth={2} /><span>Settings</span></Link>
       </nav>
     </main>
   );

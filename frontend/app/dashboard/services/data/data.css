@@ -43,6 +43,8 @@
 .kp-data-plan>small{color:#8791a5;font-size:9px}
 .kp-data-plan>strong{margin-top:5px;color:#1749c9;font-size:14px}
 .kp-data-featured{position:absolute;top:8px;right:8px;padding:4px 6px;border-radius:5px;background:#fff1d8;color:#a45a12;font-size:7px;font-weight:900;letter-spacing:.4px}
+.kp-data-load-more{width:100%;min-height:42px;margin-top:11px;border:1px solid #cbd8f2;border-radius:12px;background:#f5f8ff;color:#1749c9;font-size:11px;font-weight:800}
+.kp-data-load-more:disabled{opacity:.65;cursor:wait}
 .kp-data-plan-message{min-height:90px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;padding:15px;border:1px dashed #dfe6f2;border-radius:13px;color:#7c8497;text-align:center;font-size:11px;line-height:1.5}
 .kp-data-plan-message small{font-size:9px;color:#9aa3b4}
 .kp-data-plan-message.error{color:#a45a12}
@@ -111,6 +113,11 @@
 .kp-data-page[data-theme="dark"] .kp-data-plan>strong,
 .kp-data-page[data-theme="dark"] .kp-data-history-empty>a {
   color: #9fc0ff;
+}
+.kp-data-page[data-theme="dark"] .kp-data-load-more {
+  border-color: #30415f;
+  background: #1a3155;
+  color: #c9dcff;
 }
 .kp-data-page[data-theme="dark"] .kp-data-plan-message {
   border-color: #30415f;
