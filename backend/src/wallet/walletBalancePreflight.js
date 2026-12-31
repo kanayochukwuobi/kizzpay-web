@@ -763,6 +763,7 @@ export function analyzeWalletBalancePreflight(input) {
 
   let overallOutcome;
   if (globalIssues.some((item) => item.severity === "VERIFICATION_UNAVAILABLE")
+    || ownerResults.some((item) => item.outcome === "VERIFICATION_UNAVAILABLE")
     || incompleteCollections.length > 0) {
     overallOutcome = "VERIFICATION_UNAVAILABLE";
   } else if (globalIssues.some((item) => item.severity === "BLOCKED")
