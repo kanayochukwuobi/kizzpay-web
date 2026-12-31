@@ -9,6 +9,10 @@ import { createFirestoreLedgerStore } from "../src/wallet/firestoreLedgerStore.j
 import { createFirestoreWithdrawalStore } from "../src/payments/firestoreWithdrawalStore.js";
 import { createLedgerTransaction } from "../src/wallet/ledgerModel.js";
 import {
+  collectFirestoreWalletBalancePreflightSnapshot,
+  WALLET_PREFLIGHT_FIELD_PROJECTIONS,
+} from "../src/wallet/firestoreWalletBalancePreflightSource.js";
+import {
   buildWalletBalanceDocumentId,
   buildWalletBalanceMigrationDocumentId,
 } from "../src/wallet/walletBalanceIds.js";
@@ -676,4 +680,207 @@ test("real Firestore fences release to the exact OTP finalization claim", {
   const released = await withdrawalStore.getRequestForAdmin(reserved.request.id);
   assert.equal(released.providerStatus, "otp");
   assert.equal(released.otpFinalizationClaimId, null);
+});
+
+test("real Firestore read-only wallet preflight pins one snapshot across all seven collections and paginates without writes", {
+  skip: !process.env.FIRESTORE_EMULATOR_HOST,
+}, async () => {
+  const ownerUid = "emulator-preflight-owner-" + randomUUID();
+  const collections = [
+    "users",
+    "walletLedger",
+    "walletAccounts",
+    "walletPayments",
+    "walletFundingRequests",
+    "withdrawalRequests",
+    "walletBalanceMigrations",
+  ];
+  const seeded = [];
+  const baselineCounts = new Map();
+  const fixtureCreatedAt = "2026-12-31T09:00:00.000Z";
+  const projectionFixtures = {
+    walletLedger: {
+      idempotencyKey: "payment:kizzpay_0123456789abcdef0123456789abcdef",
+      transaction: {
+        schemaVersion: 1,
+        ownerUid,
+        transactionType: "wallet_funding",
+        idempotencyKey: "payment:kizzpay_0123456789abcdef0123456789abcdef",
+        currency: "NGN",
+        totalMinor: 500,
+        createdAt: fixtureCreatedAt,
+        entries: [{ accountKind: "wallet", amountMinor: 500 }],
+      },
+      fingerprint: "fixture-fingerprint",
+      postedAt: fixtureCreatedAt,
+    },
+    walletAccounts: {
+      walletType: "spend",
+      currency: "NGN",
+      balanceMinor: 500,
+      reservedMinor: 0,
+    },
+    walletPayments: {
+      reference: "kizzpay_0123456789abcdef0123456789abcdef",
+      amountMinor: 500,
+      currency: "NGN",
+      createdAt: fixtureCreatedAt,
+      status: "pending",
+      ledgerId: "fixture-ledger-id",
+      idempotencyRequestId: "fixture-request-id",
+      refundStatus: "none",
+      refundSettlementRequired: false,
+    },
+    walletFundingRequests: {
+      reference: "kizzpay_0123456789abcdef0123456789abcdef",
+      amountMinor: 500,
+      currency: "NGN",
+      createdAt: fixtureCreatedAt,
+      status: "ready",
+    },
+    withdrawalRequests: {
+      reference: "kizzpay_wd_0123456789abcdef0123456789abcdef",
+      currency: "NGN",
+      amountMinor: 500,
+      feeMinor: 0,
+      transferAmountMinor: 500,
+      createdAt: fixtureCreatedAt,
+      status: "pending",
+      ledgerId: "fixture-withdrawal-ledger",
+    },
+    walletBalanceMigrations: {
+      status: "complete",
+      version: 1,
+      ledgerRecords: 1,
+      completedAt: fixtureCreatedAt,
+      updatedAt: fixtureCreatedAt,
+      startedAt: fixtureCreatedAt,
+    },
+  };
+
+  try {
+    // Other emulator integration tests above this one have already created
+    // records. Capture a baseline so this test checks only its own additions.
+    for (const collectionName of collections) {
+      const baseline = await db.collection(collectionName).get();
+      baselineCounts.set(collectionName, baseline.size);
+    }
+
+    for (const collectionName of collections) {
+      const ids = [
+        "preflight-" + randomUUID().replaceAll("-", "") + "-a",
+        "preflight-" + randomUUID().replaceAll("-", "") + "-b",
+      ].sort();
+      const refs = ids.map((id) => db.collection(collectionName).doc(id));
+      for (let index = 0; index < refs.length; index += 1) {
+        const fixtureData = {
+          ownerUid,
+          ...projectionFixtures[collectionName],
+          preflightFixture: true,
+          sequence: index + 1,
+          contactEmail: "fixture@example.invalid",
+          beneficiaryAccountNumber: "0000000000",
+          providerAccessToken: "fixture-only-token",
+          ...(collectionName === "users" ? {
+            legacyProfile: { unknownNested: [{ historicalWalletBalance: 12500 }] },
+          } : {}),
+        };
+        await refs[index].create(fixtureData);
+        seeded.push({ collectionName, ref: refs[index], id: ids[index], fixtureData });
+      }
+    }
+
+    // Base the snapshot time on Firestore's committed update times, not the
+    // runner's wall clock, so clock skew cannot place a fixture write after readTime.
+    const writtenSnapshots = await Promise.all(seeded.map(({ ref }) => ref.get()));
+    assert.ok(writtenSnapshots.every((item) => item.exists && item.updateTime));
+    const latestUpdateTime = writtenSnapshots
+      .map((item) => item.updateTime)
+      .reduce((latest, candidate) => (
+        candidate.seconds > latest.seconds
+        || (candidate.seconds === latest.seconds && candidate.nanoseconds > latest.nanoseconds)
+          ? candidate : latest
+      ));
+    let readSeconds = latestUpdateTime.seconds;
+    let readNanoseconds = latestUpdateTime.nanoseconds + 1_000_000;
+    if (readNanoseconds >= 1_000_000_000) {
+      readSeconds += 1;
+      readNanoseconds -= 1_000_000_000;
+    }
+    const readTime = new Date(readSeconds * 1000).toISOString().slice(0, 19)
+      + "." + String(readNanoseconds).padStart(9, "0") + "Z";
+    const snapshot = await collectFirestoreWalletBalancePreflightSnapshot({
+      db,
+      readTime,
+      pageSize: 1,
+      validationNowMs: Date.now(),
+    });
+
+    assert.equal(snapshot.complete, true);
+    assert.equal(snapshot.readOnly, true);
+    const expectedTotalDocuments = collections.reduce(
+      (total, collectionName) => total + baselineCounts.get(collectionName) + 2,
+      0,
+    );
+    assert.equal(snapshot.totals.collections, collections.length);
+    assert.equal(Date.parse(snapshot.snapshotTime), Date.parse(readTime));
+
+    for (const collectionName of collections) {
+      const collected = snapshot.collections[collectionName];
+      const expectedCollectionCount = baselineCounts.get(collectionName) + 2;
+      assert.equal(collected.complete, true, collectionName);
+      assert.equal(
+        collected.documentCount,
+        expectedCollectionCount,
+        collectionName + " document count; baseline=" + baselineCounts.get(collectionName)
+          + ", expected=" + expectedCollectionCount + ", actual=" + collected.documentCount,
+      );
+      assert.equal(collected.pageCount, expectedCollectionCount, collectionName);
+      assert.deepEqual(
+        collected.documents.map((document) => document.id),
+        collected.documents.map((document) => document.id).slice().sort(),
+      );
+      for (const fixture of seeded.filter((item) => item.collectionName === collectionName)) {
+        const found = collected.documents.find((document) => document.id === fixture.id);
+        assert.ok(found, collectionName + "/" + fixture.id + " must appear in the snapshot");
+        if (collectionName !== "users") {
+          assert.equal(found.data.ownerUid, ownerUid);
+        }
+        const selectedFields = WALLET_PREFLIGHT_FIELD_PROJECTIONS[collectionName];
+        const expectedData = selectedFields
+          ? Object.fromEntries(selectedFields
+            .filter((field) => Object.hasOwn(fixture.fixtureData, field))
+            .map((field) => [field, fixture.fixtureData[field]]))
+          : {};
+        assert.deepEqual(found.data, expectedData, collectionName + " projection");
+        if (collectionName === "users") {
+          assert.equal(found.legacyWalletFieldDetected, true);
+          assert.equal(JSON.stringify(found).includes("fixture@example.invalid"), false);
+          assert.equal(JSON.stringify(found).includes("0000000000"), false);
+          assert.equal(JSON.stringify(found).includes("fixture-only-token"), false);
+          assert.equal(JSON.stringify(found).includes("12500"), false);
+        } else {
+          assert.equal(found.legacyWalletFieldDetected, undefined);
+          assert.equal(found.data.contactEmail, undefined);
+          assert.equal(found.data.beneficiaryAccountNumber, undefined);
+          assert.equal(found.data.providerAccessToken, undefined);
+        }
+      }
+    }
+
+    assert.equal(snapshot.totals.documents, expectedTotalDocuments);
+    assert.equal(snapshot.totals.pages, expectedTotalDocuments);
+
+    // Re-read every seeded document outside the transaction to prove the
+    // adapter did not alter or remove any source record.
+    const after = await Promise.all(seeded.map(async ({ collectionName, ref, id, fixtureData }) => {
+      const document = await ref.get();
+      assert.equal(document.exists, true, collectionName + "/" + id);
+      assert.deepEqual(document.data(), fixtureData, collectionName + "/" + id + " source remains unchanged");
+      return document.id;
+    }));
+    assert.equal(after.length, collections.length * 2);
+  } finally {
+    await Promise.all(seeded.map(({ ref }) => ref.delete()));
+  }
 });

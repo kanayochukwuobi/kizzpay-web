@@ -370,7 +370,17 @@ export function analyzeWalletBalancePreflight(input) {
 
     const ownerCollections = grouped.get(ownerUid);
     const records = (name) => ownerCollections.get(name) || [];
-    const legacyUserWalletData = records("users").some((row) => containsLegacyWalletField(row.data));
+    const legacyUserWalletData = records("users").some((row) => {
+      if (!Object.hasOwn(row, "legacyWalletFieldDetected")) {
+        return containsLegacyWalletField(row.data);
+      }
+      if (typeof row.legacyWalletFieldDetected !== "boolean") {
+        addIssue(issues, "LEGACY_USER_WALLET_SCAN_INVALID",
+          "VERIFICATION_UNAVAILABLE", "users");
+        return true;
+      }
+      return row.legacyWalletFieldDetected;
+    });
     if (legacyUserWalletData) {
       addIssue(issues, "LEGACY_USER_WALLET_FIELDS_UNRECONCILED",
         "MANUAL_REVIEW_REQUIRED", "users");
@@ -753,6 +763,7 @@ export function analyzeWalletBalancePreflight(input) {
 
   let overallOutcome;
   if (globalIssues.some((item) => item.severity === "VERIFICATION_UNAVAILABLE")
+    || ownerResults.some((item) => item.outcome === "VERIFICATION_UNAVAILABLE")
     || incompleteCollections.length > 0) {
     overallOutcome = "VERIFICATION_UNAVAILABLE";
   } else if (globalIssues.some((item) => item.severity === "BLOCKED")

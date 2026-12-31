@@ -2,14 +2,30 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { Timestamp } from "firebase-admin/firestore";
 import { WALLET_PREFLIGHT_COLLECTIONS } from "../src/wallet/walletBalancePreflightCollector.js";
-import { collectFirestoreWalletBalancePreflightSnapshot } from "../src/wallet/firestoreWalletBalancePreflightSource.js";
+import {
+  collectFirestoreWalletBalancePreflightSnapshot,
+  WALLET_PREFLIGHT_FIELD_PROJECTIONS,
+} from "../src/wallet/firestoreWalletBalancePreflightSource.js";
 
 const READ_TIME = "2026-12-29T10:00:00.000Z";
 
 function rowsFor(overrides = {}) {
   return Object.fromEntries(WALLET_PREFLIGHT_COLLECTIONS.map((collection) => [
     collection,
-    overrides[collection] || [{ id: collection + "-one", data: { ownerUid: "owner-a" } }],
+    overrides[collection] || [{
+      id: collection + "-one",
+      data: {
+        ownerUid: "owner-a",
+        contactEmail: "fixture@example.invalid",
+        beneficiaryAccountNumber: "0000000000",
+        providerAccessToken: "fixture-only-token",
+        profilePhone: "+0000000000",
+        profileMetadata: {
+          archived: [{ unfamiliarWalletBalanceMirror: 7500 }],
+          providerDetails: { privateToken: "fixture-secret-only" },
+        },
+      },
+    }],
   ]));
 }
 
@@ -26,6 +42,11 @@ function mockFirestore(rowsByCollection, options = {}) {
             direction,
             pageLimit: null,
             cursor: null,
+            selectedFields: null,
+            select(...fieldPaths) {
+              this.selectedFields = fieldPaths;
+              return this;
+            },
             limit(limit) {
               this.pageLimit = limit;
               return this;
@@ -48,6 +69,7 @@ function mockFirestore(rowsByCollection, options = {}) {
             direction: query.direction,
             limit: query.pageLimit,
             cursor: query.cursor ?? null,
+            selectedFields: query.selectedFields,
           });
           if (options.failCollection === query.collectionName) {
             throw new Error("injected read failure");
@@ -61,7 +83,11 @@ function mockFirestore(rowsByCollection, options = {}) {
           return {
             docs: page.map((row) => ({
               id: row.id,
-              data: () => row.data,
+              data: () => query.selectedFields
+                ? Object.fromEntries(query.selectedFields
+                  .filter((field) => Object.hasOwn(row.data, field))
+                  .map((field) => [field, row.data[field]]))
+                : row.data,
             })),
             readTime: options.snapshotReadTime || transactionOptions.readTime,
           };
@@ -99,6 +125,66 @@ test("uses a single Firestore read-only transaction for all collection pages", a
   assert.equal(captured.pages.every((page) => page.orderField !== undefined), true);
   assert.equal(captured.pages.some((page) => page.cursor === "ledger-b"), true);
   assert.equal(captured.writes, 0);
+});
+
+
+test("projects only analyzer fields for six financial collections and leaves users unprojected", async () => {
+  const { db, captured } = mockFirestore(rowsFor());
+  const snapshot = await collectFirestoreWalletBalancePreflightSnapshot({
+    db,
+    readTime: READ_TIME,
+    validationNowMs: Date.parse(READ_TIME),
+    clock: () => READ_TIME,
+  });
+
+  for (const collection of WALLET_PREFLIGHT_COLLECTIONS) {
+    const page = captured.pages.find((item) => item.collection === collection);
+    assert.ok(page, collection + " must be queried");
+    const document = snapshot.collections[collection].documents[0];
+    const data = document.data;
+
+    if (collection === "users") {
+      assert.equal(page.selectedFields, null);
+      assert.deepEqual(data, {});
+      assert.equal(document.legacyWalletFieldDetected, true);
+      assert.equal(JSON.stringify(document).includes("fixture@example.invalid"), false);
+      assert.equal(JSON.stringify(document).includes("0000000000"), false);
+      assert.equal(JSON.stringify(document).includes("fixture-only-token"), false);
+      assert.equal(JSON.stringify(document).includes("fixture-secret-only"), false);
+      continue;
+    }
+
+    assert.deepEqual(page.selectedFields, [...WALLET_PREFLIGHT_FIELD_PROJECTIONS[collection]]);
+    assert.deepEqual(Object.keys(data), ["ownerUid"]);
+    assert.equal(data.contactEmail, undefined);
+    assert.equal(data.beneficiaryAccountNumber, undefined);
+    assert.equal(data.providerAccessToken, undefined);
+    assert.equal(data.profilePhone, undefined);
+  }
+});
+
+test("returns a false legacy-user verdict when no wallet-like key exists", async () => {
+  const rows = rowsFor({
+    users: [{
+      id: "owner-clean",
+      data: {
+        displayName: "Fixture Customer",
+        contactEmail: "customer@example.invalid",
+        preferences: { theme: "dark" },
+      },
+    }],
+  });
+  const { db } = mockFirestore(rows);
+  const snapshot = await collectFirestoreWalletBalancePreflightSnapshot({
+    db,
+    readTime: READ_TIME,
+    validationNowMs: Date.parse(READ_TIME),
+    clock: () => READ_TIME,
+  });
+  const userDocument = snapshot.collections.users.documents[0];
+  assert.deepEqual(userDocument.data, {});
+  assert.equal(userDocument.legacyWalletFieldDetected, false);
+  assert.equal(JSON.stringify(userDocument).includes("customer@example.invalid"), false);
 });
 
 test("aborts the read-only transaction result when one collection read fails", async () => {

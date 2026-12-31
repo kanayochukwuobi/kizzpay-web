@@ -39,7 +39,12 @@ function validatePositiveInteger(value, field, maximum) {
 function serializedSize(document, collection) {
   let serialized;
   try {
-    serialized = JSON.stringify({ id: document.id, data: document.data });
+    serialized = JSON.stringify({
+      id: document.id,
+      data: document.data,
+      ...(document.legacyWalletFieldDetected === undefined
+        ? {} : { legacyWalletFieldDetected: document.legacyWalletFieldDetected }),
+    });
   } catch {
     throw fail("PREFLIGHT_DOCUMENT_NOT_SERIALIZABLE", collection, "A document could not be safely measured.");
   }
@@ -152,7 +157,9 @@ export async function collectWalletBalancePreflightSnapshot({
 
       for (const document of page.documents) {
         if (!document || typeof document.id !== "string" || !document.id
-          || !document.data || typeof document.data !== "object" || Array.isArray(document.data)) {
+          || !document.data || typeof document.data !== "object" || Array.isArray(document.data)
+          || (Object.hasOwn(document, "legacyWalletFieldDetected")
+            && typeof document.legacyWalletFieldDetected !== "boolean")) {
           throw fail("PREFLIGHT_DOCUMENT_INVALID", collection, "A document in the collection page is malformed.");
         }
         if (documentIds.has(document.id)) {

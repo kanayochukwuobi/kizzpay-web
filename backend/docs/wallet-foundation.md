@@ -69,7 +69,7 @@ The original pure wallet model has since been integrated into the backend. The c
 - Wallet-funding and withdrawal stores, services and authenticated routes.
 - Paystack Test Mode provider support only. Payment processing is disabled by default; configuration rejects provider modes other than `disabled` and `paystack_test`.
 
-The source-level implementation is not proof of production readiness. The existing wallet-balance backfill remains unsafe for live data, historical ledger types and wallet schemas still require reconciliation, and missing `reservedMinor` fields are now rejected by wallet reads and write paths. Do not use this document as authorization for a live-money launch or a balance migration. The production controls below remain requirements, not claims that those controls have been completed.
+The source-level implementation is not proof of production readiness. The legacy wallet-balance backfill has been quarantined because it is unsafe for live data; historical ledger types and wallet schemas still require reconciliation, and missing `reservedMinor` fields are rejected by wallet reads and write paths. Do not use this document as authorization for a live-money launch or a balance migration. The production controls below remain requirements, not claims that those controls have been completed.
 
 
 ## Payment and refund verification

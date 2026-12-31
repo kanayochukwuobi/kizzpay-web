@@ -1,6 +1,57 @@
 import { FieldPath, Timestamp } from "firebase-admin/firestore";
 import { collectWalletBalancePreflightSnapshot } from "./walletBalancePreflightCollector.js";
 import { validateWalletPreflightReadTime } from "./walletPreflightReadTime.js";
+import { containsLegacyWalletField } from "./legacyWalletFieldDetector.js";
+
+// Financial documents are projected to only the fields consumed by the analyzer.
+// User documents still require a full Firestore read for the recursive detector,
+// but only its boolean verdict is retained in the reconciliation snapshot.
+export const WALLET_PREFLIGHT_FIELD_PROJECTIONS = Object.freeze({
+  walletLedger: Object.freeze(["ownerUid", "idempotencyKey", "transaction", "fingerprint", "postedAt"]),
+  walletAccounts: Object.freeze(["ownerUid", "walletType", "currency", "balanceMinor", "reservedMinor"]),
+  walletPayments: Object.freeze([
+    "ownerUid", "reference", "amountMinor", "currency", "createdAt", "status",
+    "ledgerId", "idempotencyRequestId", "refundStatus", "refundAmountMinor",
+    "refundReference", "refundCurrency", "refundDomain", "refundUpdatedAt",
+    "refundProcessedAt", "refundSettlementRequired",
+  ]),
+  walletFundingRequests: Object.freeze([
+    "ownerUid", "reference", "amountMinor", "currency", "createdAt", "status",
+  ]),
+  withdrawalRequests: Object.freeze([
+    "ownerUid", "reference", "currency", "amountMinor", "feeMinor",
+    "transferAmountMinor", "createdAt", "status", "ledgerId",
+  ]),
+  walletBalanceMigrations: Object.freeze([
+    "ownerUid", "status", "version", "ledgerRecords", "completedAt",
+    "updatedAt", "startedAt",
+  ]),
+});
+
+function projectDocumentData(data, selectedFields) {
+  if (!selectedFields || !data || typeof data !== "object" || Array.isArray(data)) return data;
+  return Object.fromEntries(selectedFields
+    .filter((field) => Object.hasOwn(data, field))
+    .map((field) => [field, data[field]]));
+}
+
+function normalizeDocument(document, collection, selectedFields) {
+  const data = document.data();
+  if (collection === "users") {
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      throw fail("PREFLIGHT_DOCUMENT_INVALID", "A user profile document could not be inspected safely.");
+    }
+    return {
+      id: document.id,
+      data: {},
+      legacyWalletFieldDetected: containsLegacyWalletField(data),
+    };
+  }
+  return {
+    id: document.id,
+    data: projectDocumentData(data, selectedFields),
+  };
+}
 
 function fail(code, message) {
   const error = new Error(message);
@@ -62,9 +113,10 @@ export async function collectFirestoreWalletBalancePreflightSnapshot({
   return db.runTransaction(async (transaction) => {
     const readPage = async ({ collection, pageSize: requestedPageSize, cursor }) => {
       const collectionRef = db.collection(collection);
-      let query = collectionRef
-        .orderBy(FieldPath.documentId(), "asc")
-        .limit(requestedPageSize + 1);
+      const selectedFields = WALLET_PREFLIGHT_FIELD_PROJECTIONS[collection];
+      let query = collectionRef.orderBy(FieldPath.documentId(), "asc");
+      if (selectedFields) query = query.select(...selectedFields);
+      query = query.limit(requestedPageSize + 1);
       if (cursor !== null) {
         query = query.startAfter(cursor);
       }
@@ -75,10 +127,8 @@ export async function collectFirestoreWalletBalancePreflightSnapshot({
         ? snapshot.docs.slice(0, requestedPageSize)
         : snapshot.docs;
       return {
-        documents: pageDocs.map((document) => ({
-          id: document.id,
-          data: document.data(),
-        })),
+        documents: pageDocs.map((document) =>
+          normalizeDocument(document, collection, selectedFields)),
         hasMore,
         nextCursor: hasMore && pageDocs.length
           ? pageDocs[pageDocs.length - 1].id : null,
