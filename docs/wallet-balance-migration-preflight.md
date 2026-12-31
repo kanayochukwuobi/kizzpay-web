@@ -347,7 +347,7 @@ The new collector test file at backend/test/walletBalancePreflightCollector.test
 The adapter fixture suite at backend/test/firestoreWalletBalancePreflightSource.test.js contains seven cases: one read-only transaction covers all seven collections and multiple pages; a collection read failure aborts the result; a mismatched QuerySnapshot.readTime is rejected; a database without transaction support is rejected; and a timestamp finer than microsecond precision is rejected; an out-of-window recent timestamp and a PITR request without explicit confirmation are also rejected. These tests use a mocked database and do not contact Firestore or load credentials. They passed in the Backend test suite job for PR #12 (workflow run `52941925586`).
 
 
-The core fixture set is documented as 40 pure-analyzer cases, 12 generic collector cases and seven mocked Firestore Admin adapter cases (59 total core cases). Timestamp-policy and fixture-only CLI coverage is listed in the later operations sections. The corresponding test files were executed by the successful Backend test suite job for PR #12 (workflow run `52941925586`); these checks remain fixture-based and do not prove live Firestore behavior.
+The core fixture set is documented as 40 pure-analyzer cases, 12 generic collector cases and eight mocked Firestore Admin adapter cases (60 total core cases). Timestamp-policy and fixture-only CLI coverage is listed in the later operations sections. The corresponding test files were executed by the successful Backend test suite job for PR #12 (workflow run `52941925586`); these checks remain fixture-based and do not prove live Firestore behavior.
 
 
 ## 14. Operator-selected snapshot time
@@ -389,13 +389,13 @@ The added tests increase the documented fixture-only coverage to 83 cases across
 
 - Analyzer: 47 fixture cases in `backend/test/walletBalancePreflight.test.js`.
 - Collector: 12 cases in `backend/test/walletBalancePreflightCollector.test.js`, including the time-budget abort.
-- Firestore adapter: 7 mocked cases in `backend/test/firestoreWalletBalancePreflightSource.test.js`, including recent-read age and PITR confirmation.
+- Firestore adapter: 8 mocked cases in `backend/test/firestoreWalletBalancePreflightSource.test.js`, including recent-read age and PITR confirmation.
 - Timestamp policy: 13 cases in `backend/test/walletPreflightReadTime.test.js`.
 - CLI integration: 4 cases in `backend/test/walletBalancePreflightCli.test.js`.
 
 These are fixture-based test cases, and the corresponding test files passed in the Backend test suite job for PR #12 (workflow run `52941925586`). Passing fixture tests does not establish that the adapter can read customer data or that a production migration is authorized.
 
-Eleven additional focused runtime regression scenarios cover missing `reservedMinor` rejection in the customer wallet reader, general ledger writer and withdrawal validator; the wallet API's support-review response; four direct/nested legacy wallet or balance field-name variants; and legacy profile data blocking reads, new ledger posts and new withdrawal reservations even when a migration marker exists. This brings the documented hardening coverage to 94 authored scenarios across nine test files (83 preflight/collector/time/CLI cases plus eleven runtime regression scenarios). The related test files are included in the backend test runner and were executed by the successful Backend test suite job for PR #12 (workflow run `52941925586`).
+Eleven additional focused runtime regression scenarios cover missing `reservedMinor` rejection in the customer wallet reader, general ledger writer and withdrawal validator; the wallet API's support-review response; four direct/nested legacy wallet or balance field-name variants; and legacy profile data blocking reads, new ledger posts and new withdrawal reservations even when a migration marker exists. This brings the documented hardening coverage to 95 authored scenarios across nine test files (84 preflight/collector/time/CLI cases plus eleven runtime regression scenarios). The related test files are included in the backend test runner and were executed by the successful Backend test suite job for PR #12 (workflow run `52941925586`).
 
 
 Funding-reservation document IDs are generated as SHA-256 digests of the owner UID and the original idempotency key. The original idempotency key is not stored in the reservation document, so the preflight can validate only the digest's 64-character lowercase hexadecimal shape and the bidirectional payment/reference links; it cannot independently recompute the digest from the reservation record.
@@ -452,11 +452,11 @@ Any absent, stale, ambiguous, or mismatched metadata must abort the entire run b
 
 ### 17.4 Sensitive-field minimization
 
-The current Firestore source maps every matching document using `document.data()` and passes the complete document into the in-memory collector. This means the `users` scan can load full profile documents, and withdrawal/payment-related records may contain fields beyond those needed for reconciliation. The analyzer's recursive legacy-field detector intentionally scans every key in a user profile for unfamiliar wallet/balance-shaped fields, which is why simply projecting a short fixed field list would change its current detection guarantee.
+The current Firestore source uses explicit Firestore field projections and a second in-memory allowlist for the six financial collections. It still calls `document.data()` without a projection for `users`, because the analyzer's recursive legacy-field detector intentionally scans every key in a user profile for unfamiliar wallet/balance-shaped fields. That remaining full-profile read is a production data-minimization blocker; the adapter must not be described as reading wallet-only data across all seven collections.
 
 #### Field-dependency review and projection candidate
 
-A source review of `walletBalancePreflight.js`, `ledgerModel.js`, and `legacyWalletFieldDetector.js` identifies the following candidate allowlist for a future projected source. These are analyzer dependencies, not permission to run against real data. The implementation must prove that every listed field is selected and that no unlisted field is passed into the collector.
+A source review of `walletBalancePreflight.js`, `ledgerModel.js`, and `legacyWalletFieldDetector.js` identifies the allowlist implemented in `WALLET_PREFLIGHT_FIELD_PROJECTIONS` in `firestoreWalletBalancePreflightSource.js`. These are analyzer dependencies, not permission to run against real data. The source selects these fields at query time and constructs a fresh object containing only selected keys before passing data to the collector.
 
 | Collection | Candidate fields needed by the analyzer (document ID is also required) |
 | --- | --- |
@@ -468,7 +468,7 @@ A source review of `walletBalancePreflight.js`, `ledgerModel.js`, and `legacyWal
 | `walletBalanceMigrations` | `ownerUid`, `status`, `version`, `ledgerRecords`, `completedAt`, `updatedAt`, and optional `startedAt`. |
 | `users` | Document ID plus the current recursive detector's complete key/container structure through its depth limit. A fixed field allowlist is not equivalent to this behavior. |
 
-For the six financial collections, a future source should use Firestore field projections for the candidate allowlist, then construct a fresh normalized object containing only those fields before handing it to the collector. Add regression tests with decoy profile/contact/beneficiary/provider fields to prove that they are neither selected nor retained, and compare every analyzer outcome and finding against the current full-fixture path. Missing required fields, unsupported schema versions, or a projection mismatch must fail closed. Test the actual Admin SDK projection path against the Firestore Emulator as well as unit fixtures.
+For the six financial collections, the adapter now applies `Query.select(...fields)` and independently drops any unlisted top-level fields from the object passed to the collector. The mocked adapter test asserts the exact selected field paths and proves that contact, beneficiary, provider and profile decoys are not retained. The Firestore Emulator integration test verifies the actual Admin SDK projection behavior, confirms the `users` exception remains unprojected, and re-reads the seeded source documents to prove the read-only transaction made no changes. Any future change to this allowlist must compare analyzer outcomes and findings against the unprojected fixture path; missing required fields, unsupported schema versions, or projection mismatches must fail closed.
 
 The `users` collection is a separate unresolved exception. `containsLegacyWalletField` normalizes every encountered key and recursively walks objects and arrays to depth six; it does not interpret profile values as balances. However, retrieving arbitrary, previously unknown nested keys through the current Firestore Admin SDK path requires reading the containing document data. Projecting only known paths could silently miss an unfamiliar historical wallet/balance key. Converting the returned document to a key-only tree immediately after retrieval could reduce in-process retention, but would **not** reduce the fields read from Firestore or the data transferred to the process. It is not a substitute for a true access-minimization design.
 
@@ -479,7 +479,7 @@ Two paths require an explicit architecture decision before any real-data run:
 
 Do not silently adopt option 2 or remove the recursive detector to make projection easier. A partial allowlist that weakens legacy detection is not acceptable.
 
-This is a real data-minimization blocker, not just a logging concern. Before any real-data run, independently review every field read from each of the seven collections. Decide and test how to preserve legacy-field detection while avoiding unnecessary profile, contact, beneficiary, and provider data. If that cannot be achieved without loading full sensitive documents, the operator environment and authorization must explicitly cover that broader data access; do not claim that the current collector reads only wallet fields.
+This remains a real production data-minimization blocker, not just a logging concern, because `users` still requires full-document access under the current arbitrary-key detector. Before any real-data run, the user-profile exception must either be explicitly approved for an isolated diagnostic runtime or replaced by a separately reviewed, versioned historical-field inventory with documented coverage limits. The six financial-collection projections reduce unnecessary data retrieval and retention, but they do not resolve the full-profile exception or the other production gates.
 
 The raw collected snapshot must remain in process memory only. Never print or persist document bodies, raw UIDs, payment/withdrawal references, bank data, profile fields, provider metadata, or credentials. A hashed owner key is pseudonymous data, not anonymous data.
 
@@ -510,7 +510,7 @@ Abort without returning a usable report if any of the following occurs:
 
 A failed run must not return its partial prefix as a report and must not retry at a newer snapshot while preserving the old run's identity. Any retry is a new, separately approved run with a new run record and a newly verified snapshot time.
 
-**Current status:** all of the production gates in this section remain unimplemented. There is no credential/bootstrap workflow, IAM verification, project/database identity guard, database-metadata reader, data-minimized production source, secure report handler, or two-person operator approval flow. The only runnable CLI remains fixture-only. Do not point the adapter at customer or production data.
+**Current status:** all of the production execution gates in this section remain unimplemented. The emulator-tested adapter now projects six financial collections, but it still reads complete `users` documents and has no credential/bootstrap workflow, IAM verification, project/database identity guard, database-metadata reader, secure report handler, or two-person operator approval flow. The only runnable CLI remains fixture-only. Do not point the adapter at customer or production data.
 
 ### 17.7 Repository governance is a separate release gate
 

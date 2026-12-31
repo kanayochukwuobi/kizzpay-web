@@ -2,6 +2,39 @@ import { FieldPath, Timestamp } from "firebase-admin/firestore";
 import { collectWalletBalancePreflightSnapshot } from "./walletBalancePreflightCollector.js";
 import { validateWalletPreflightReadTime } from "./walletPreflightReadTime.js";
 
+// Financial documents are projected to only the fields consumed by the analyzer.
+// The users collection intentionally remains unprojected because its recursive
+// legacy-field detector must inspect unfamiliar nested key names.
+export const WALLET_PREFLIGHT_FIELD_PROJECTIONS = Object.freeze({
+  walletLedger: Object.freeze(["ownerUid", "idempotencyKey", "transaction", "fingerprint", "postedAt"]),
+  walletAccounts: Object.freeze(["ownerUid", "walletType", "currency", "balanceMinor", "reservedMinor"]),
+  walletPayments: Object.freeze([
+    "ownerUid", "reference", "amountMinor", "currency", "createdAt", "status",
+    "ledgerId", "idempotencyRequestId", "refundStatus", "refundAmountMinor",
+    "refundReference", "refundCurrency", "refundDomain", "refundUpdatedAt",
+    "refundProcessedAt", "refundSettlementRequired",
+  ]),
+  walletFundingRequests: Object.freeze([
+    "ownerUid", "reference", "amountMinor", "currency", "createdAt", "status",
+  ]),
+  withdrawalRequests: Object.freeze([
+    "ownerUid", "reference", "currency", "amountMinor", "feeMinor",
+    "transferAmountMinor", "createdAt", "status", "ledgerId",
+  ]),
+  walletBalanceMigrations: Object.freeze([
+    "ownerUid", "status", "version", "ledgerRecords", "completedAt",
+    "updatedAt", "startedAt",
+  ]),
+});
+
+function projectDocumentData(document, selectedFields) {
+  const data = document.data();
+  if (!selectedFields || !data || typeof data !== "object" || Array.isArray(data)) return data;
+  return Object.fromEntries(selectedFields
+    .filter((field) => Object.hasOwn(data, field))
+    .map((field) => [field, data[field]]));
+}
+
 function fail(code, message) {
   const error = new Error(message);
   error.code = code;
@@ -62,9 +95,10 @@ export async function collectFirestoreWalletBalancePreflightSnapshot({
   return db.runTransaction(async (transaction) => {
     const readPage = async ({ collection, pageSize: requestedPageSize, cursor }) => {
       const collectionRef = db.collection(collection);
-      let query = collectionRef
-        .orderBy(FieldPath.documentId(), "asc")
-        .limit(requestedPageSize + 1);
+      const selectedFields = WALLET_PREFLIGHT_FIELD_PROJECTIONS[collection];
+      let query = collectionRef.orderBy(FieldPath.documentId(), "asc");
+      if (selectedFields) query = query.select(...selectedFields);
+      query = query.limit(requestedPageSize + 1);
       if (cursor !== null) {
         query = query.startAfter(cursor);
       }
@@ -77,7 +111,7 @@ export async function collectFirestoreWalletBalancePreflightSnapshot({
       return {
         documents: pageDocs.map((document) => ({
           id: document.id,
-          data: document.data(),
+          data: projectDocumentData(document, selectedFields),
         })),
         hasMore,
         nextCursor: hasMore && pageDocs.length
