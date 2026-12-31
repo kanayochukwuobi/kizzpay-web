@@ -8,6 +8,7 @@ import { createFirestorePaystackWebhookEventStore } from "../src/payments/firest
 import { createFirestoreLedgerStore } from "../src/wallet/firestoreLedgerStore.js";
 import { createFirestoreWithdrawalStore } from "../src/payments/firestoreWithdrawalStore.js";
 import { createLedgerTransaction } from "../src/wallet/ledgerModel.js";
+import { collectFirestoreWalletBalancePreflightSnapshot } from "../src/wallet/firestoreWalletBalancePreflightSource.js";
 import {
   buildWalletBalanceDocumentId,
   buildWalletBalanceMigrationDocumentId,
@@ -676,4 +677,81 @@ test("real Firestore fences release to the exact OTP finalization claim", {
   const released = await withdrawalStore.getRequestForAdmin(reserved.request.id);
   assert.equal(released.providerStatus, "otp");
   assert.equal(released.otpFinalizationClaimId, null);
+});
+
+test("real Firestore read-only wallet preflight pins one snapshot across all seven collections and paginates without writes", {
+  skip: !process.env.FIRESTORE_EMULATOR_HOST,
+}, async () => {
+  const ownerUid = "emulator-preflight-owner-" + randomUUID();
+  const collections = [
+    "users",
+    "walletLedger",
+    "walletAccounts",
+    "walletPayments",
+    "walletFundingRequests",
+    "withdrawalRequests",
+    "walletBalanceMigrations",
+  ];
+  const seeded = [];
+
+  try {
+    for (const collectionName of collections) {
+      const ids = [
+        "preflight-" + randomUUID().replaceAll("-", "") + "-a",
+        "preflight-" + randomUUID().replaceAll("-", "") + "-b",
+      ].sort();
+      const refs = ids.map((id) => db.collection(collectionName).doc(id));
+      for (let index = 0; index < refs.length; index += 1) {
+        await refs[index].create({
+          ownerUid,
+          preflightFixture: true,
+          sequence: index + 1,
+        });
+        seeded.push({ collectionName, ref: refs[index], id: ids[index] });
+      }
+    }
+
+    // Select the snapshot only after every fixture write has been acknowledged.
+    const readTime = new Date().toISOString();
+    const snapshot = await collectFirestoreWalletBalancePreflightSnapshot({
+      db,
+      readTime,
+      pageSize: 1,
+      validationNowMs: Date.now(),
+    });
+
+    assert.equal(snapshot.complete, true);
+    assert.equal(snapshot.readOnly, true);
+    assert.equal(snapshot.totals.collections, collections.length);
+    assert.equal(snapshot.totals.documents, collections.length * 2);
+    assert.equal(snapshot.totals.pages, collections.length * 2);
+    assert.equal(Date.parse(snapshot.snapshotTime), Date.parse(readTime));
+
+    for (const collectionName of collections) {
+      const collected = snapshot.collections[collectionName];
+      assert.equal(collected.complete, true, collectionName);
+      assert.equal(collected.documentCount, 2, collectionName);
+      assert.equal(collected.pageCount, 2, collectionName);
+      assert.deepEqual(
+        collected.documents.map((document) => document.id),
+        collected.documents.map((document) => document.id).slice().sort(),
+      );
+      assert.ok(collected.documents.every((document) =>
+        document.data.ownerUid === ownerUid && document.data.preflightFixture === true
+      ), collectionName);
+    }
+
+    // Re-read every seeded document outside the transaction to prove the
+    // adapter did not alter or remove any source record.
+    const after = await Promise.all(seeded.map(async ({ collectionName, ref, id }) => {
+      const document = await ref.get();
+      assert.equal(document.exists, true, collectionName + "/" + id);
+      assert.equal(document.data().ownerUid, ownerUid);
+      assert.equal(document.data().preflightFixture, true);
+      return document.id;
+    }));
+    assert.equal(after.length, collections.length * 2);
+  } finally {
+    await Promise.all(seeded.map(({ ref }) => ref.delete()));
+  }
 });
