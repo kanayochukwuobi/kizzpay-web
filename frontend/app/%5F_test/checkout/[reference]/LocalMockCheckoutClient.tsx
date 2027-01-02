@@ -7,7 +7,7 @@ export default function LocalMockCheckoutClient({ reference }: { reference: stri
   useEffect(() => {
     const timeout = window.setTimeout(() => {
       window.location.replace("/dashboard/fund-wallet?cancelled=1");
-    }, 5 * 60 * 1000);
+    }, 10 * 60 * 1000);
     return () => window.clearTimeout(timeout);
   }, []);
 
@@ -23,7 +23,7 @@ export default function LocalMockCheckoutClient({ reference }: { reference: stri
           Reference: {reference}
         </p>
         <p className="mt-4 text-sm text-slate-300">
-          Leave this page to test the abandoned-checkout return flow. This page will also return automatically after five minutes.
+          Leave this page to test the abandoned-checkout return flow. This page will also return automatically after ten minutes.
         </p>
         <Link
           href="/dashboard/fund-wallet?cancelled=1"
