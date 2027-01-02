@@ -79,7 +79,7 @@ test("local mock checkout URLs are accepted only for explicit same-origin loopba
     else process.env.NODE_ENV = previousNodeEnv;
   }
 });
-test("local checkout route is server-guarded and returns after five minutes", () => {
+test("local checkout route is server-guarded and returns after ten minutes", () => {
   const source = readFileSync(
     new URL("../app/%255F_test/checkout/[reference]/page.tsx", import.meta.url),
     "utf8",
@@ -91,6 +91,6 @@ test("local checkout route is server-guarded and returns after five minutes", ()
   assert.match(source, /process\.env\.NODE_ENV !== "development"/);
   assert.match(source, /ALLOW_LOCAL_MOCK_CHECKOUT/);
   assert.match(source, /NEXT_PUBLIC_USE_FIREBASE_EMULATORS/);
-  assert.match(client, /5 \* 60 \* 1000/);
+  assert.match(client, /10 \* 60 \* 1000/);
   assert.match(client, /cancelled=1/);
 });
