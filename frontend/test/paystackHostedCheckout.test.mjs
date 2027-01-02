@@ -79,6 +79,19 @@ test("local mock checkout URLs are accepted only for explicit same-origin loopba
     else process.env.NODE_ENV = previousNodeEnv;
   }
 });
+test("local mock checkout offers authenticated success simulation and returns through normal verification", () => {
+  const client = readFileSync(
+    new URL("../app/%255F_test/checkout/[reference]/LocalMockCheckoutClient.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(client, /useAuth/);
+  assert.match(client, /Simulate successful payment/);
+  assert.match(client, /\/api\/wallet-funding\/test\/complete/);
+  assert.match(client, /window\.location\.replace\(/);
+  assert.match(client, /dashboard\/fund-wallet\?reference=/);
+  assert.match(client, /Return to KizzPay without paying/);
+});
+
 test("local checkout route is server-guarded and returns after ten minutes", () => {
   const source = readFileSync(
     new URL("../app/%255F_test/checkout/[reference]/page.tsx", import.meta.url),
