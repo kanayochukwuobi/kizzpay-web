@@ -226,7 +226,13 @@ export function createFirestorePaymentStore({ db, serverTimestamp, allowLocalChe
         }
         const request = requestSnapshot.data();
         if (request.status === "ready") return Object.freeze({ status: "already_ready" });
-        if (request.status !== "initializing") {
+        const normalInitialization = request.status === "initializing"
+          && payment.initializationStatus === "initializing";
+        const localMockRecovery = allowLocalCheckout === true
+          && request.status === "uncertain"
+          && payment.initializationStatus === "uncertain"
+          && payment.customerCheckoutState !== "abandoned";
+        if (!normalInitialization && !localMockRecovery) {
           throw idempotencyError("Payment initialization is already being reconciled.", "PAYMENT_STATE_CONFLICT");
         }
         transaction.update(paymentRef, {

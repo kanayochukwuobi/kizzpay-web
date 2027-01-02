@@ -198,6 +198,73 @@ export function createWalletFundingService({ provider, paymentStore, ledgerStore
             message: "Your existing secure checkout session has been restored.",
           });
         }
+        const canRecoverLocalMockInitialization = provider.name === "local_mock"
+          && existing.status === "pending"
+          && ["initializing", "uncertain"].includes(existing.initializationStatus)
+          && existing.checkoutAuthorizationUrl == null
+          && existing.checkoutAccessCode == null
+          && existing.customerCheckoutState !== "abandoned";
+        if (canRecoverLocalMockInitialization) {
+          let authorizationUrl = null;
+          try {
+            const initialized = await provider.initialize({
+              reference: existing.reference,
+              amountMinor: existing.amountMinor,
+              currency: existing.currency,
+              customerUid: existing.ownerUid,
+              customerEmail,
+            });
+            const accessCode = typeof initialized?.accessCode === "string" && initialized.accessCode.trim()
+              ? initialized.accessCode.trim() : null;
+            authorizationUrl = typeof initialized?.authorizationUrl === "string"
+              ? initialized.authorizationUrl : null;
+            if (!initialized || initialized.reference !== existing.reference
+              || initialized.status !== "pending"
+              || accessCode !== null
+              || !isLocalMockCheckoutUrl(authorizationUrl)) {
+              throw safePaymentError("The local checkout session could not be safely restored.", "PAYMENT_PROVIDER_RESPONSE_INVALID");
+            }
+            await paymentStore.markInitializationReady(existing.reference, payment.ownerUid, {
+              authorizationUrl,
+              accessCode: null,
+            });
+            const restored = await paymentStore.get(existing.reference);
+            if (!restored || restored.ownerUid !== payment.ownerUid
+              || restored.status !== "pending"
+              || restored.initializationStatus !== "ready"
+              || restored.checkoutAuthorizationUrl !== authorizationUrl
+              || restored.checkoutAccessCode !== null) {
+              throw safePaymentError("The local checkout session could not be confirmed as ready.", "PAYMENT_INITIALIZATION_CONFLICT");
+            }
+          } catch (error) {
+            try {
+              await paymentStore.markInitializationUncertain(existing.reference, payment.ownerUid);
+            } catch {
+              // Keep the original error; the owner-bound reservation remains available for recovery.
+            }
+            const pendingError = new Error(
+              error instanceof Error && error.message
+                ? error.message
+                : "The local checkout recovery response was interrupted.",
+              { cause: error },
+            );
+            if (typeof error?.code === "string") pendingError.code = error.code;
+            pendingError.paymentReference = existing.reference;
+            pendingError.paymentAmountMinor = existing.amountMinor;
+            pendingError.paymentStatus = "pending";
+            throw pendingError;
+          }
+          return Object.freeze({
+            reference: existing.reference,
+            amountMinor: existing.amountMinor,
+            currency: existing.currency,
+            status: "pending",
+            authorizationUrl,
+            accessCode: null,
+            replayed: true,
+            message: "Your existing local checkout session has been restored.",
+          });
+        }
         return Object.freeze({
           reference: existing.reference, amountMinor: existing.amountMinor, currency: existing.currency,
           status: existing.status === "pending" ? "pending" : existing.status,

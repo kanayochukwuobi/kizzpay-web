@@ -681,8 +681,9 @@ const { user, loading } = useAuth();
       window.location.assign(result.authorizationUrl);
     } catch (error) {
       setCheckoutClosed(true);
-      setStatus("error");
-      setMessage("Secure checkout could not start. Your funding request is saved; check its status before starting another payment.");
+      setStatus("warning");
+      setPaymentHeading("Checkout status not confirmed");
+      setMessage("KizzPay could not confirm whether checkout initialization completed. Keep this amount unchanged and use Continue to payment again to safely resume the same request. Your wallet has not been credited.");
     } finally { initializeLock.current = false; setBusy(false); }
   }
 
