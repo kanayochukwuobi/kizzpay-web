@@ -37,7 +37,8 @@ test("the checkout session window is ten minutes from the checkout-loaded callba
   assert.equal(FUNDING_CHECKOUT_TIMEOUT_MS, 600_000);
   assert.equal(deadline, loadedAt + 600_000);
   assert.equal(hasFundingCheckoutExpired(deadline, loadedAt + 599_999), false);
-  assert.equal(hasFundingCheckoutExpired(deadline, loadedAt + 300_000), true);
+  assert.equal(hasFundingCheckoutExpired(deadline, loadedAt + 599_999), false);
+  assert.equal(hasFundingCheckoutExpired(deadline, loadedAt + 600_000), true);
 });
 
 test("invalid checkout timestamps never create an expiry deadline", () => {
