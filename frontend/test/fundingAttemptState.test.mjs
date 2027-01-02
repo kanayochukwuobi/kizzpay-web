@@ -31,13 +31,14 @@ test("ordinary verification failures remain visible and retryable", () => {
 });
 
 
-test("the Paystack checkout window is five minutes from the checkout-loaded callback", () => {
+test("the checkout session window is ten minutes from the checkout-loaded callback", () => {
   const loadedAt = 1_800_000_000_000;
   const deadline = getFundingCheckoutDeadline(loadedAt);
-  assert.equal(FUNDING_CHECKOUT_TIMEOUT_MS, 300_000);
-  assert.equal(deadline, loadedAt + 300_000);
-  assert.equal(hasFundingCheckoutExpired(deadline, loadedAt + 299_999), false);
-  assert.equal(hasFundingCheckoutExpired(deadline, loadedAt + 300_000), true);
+  assert.equal(FUNDING_CHECKOUT_TIMEOUT_MS, 600_000);
+  assert.equal(deadline, loadedAt + 600_000);
+  assert.equal(hasFundingCheckoutExpired(deadline, loadedAt + 599_999), false);
+  assert.equal(hasFundingCheckoutExpired(deadline, loadedAt + 599_999), false);
+  assert.equal(hasFundingCheckoutExpired(deadline, loadedAt + 600_000), true);
 });
 
 test("invalid checkout timestamps never create an expiry deadline", () => {

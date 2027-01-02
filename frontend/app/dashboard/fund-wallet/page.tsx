@@ -223,7 +223,7 @@ const { user, loading } = useAuth();
       setVerificationDetails(null);
       setSuccessDetails(null);
       setStatus("warning");
-      setMessage("Paystack has marked this checkout as abandoned. You can start a new funding attempt now. The previous reference remains in Recent Funding Attempts and can still be checked if Paystack later confirms a successful payment.");
+      setMessage("This checkout session has ended and the attempt is recorded as abandoned for now. You can start a new funding attempt. KizzPay will continue reconciling the previous reference, and your wallet will only be credited if the provider confirms a successful payment.");
     } else {
       setStatus("warning");
       setMessage("This previous checkout is still marked as abandoned. Its reference remains available in Recent Funding Attempts for reconciliation.");
