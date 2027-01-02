@@ -223,7 +223,7 @@ const { user, loading } = useAuth();
       setVerificationDetails(null);
       setSuccessDetails(null);
       setStatus("warning");
-      setMessage("Paystack has marked this checkout as abandoned. You can start a new funding attempt now. The previous reference remains in Recent Funding Attempts and can still be checked if Paystack later confirms a successful payment.");
+      setMessage("This checkout session has ended and the attempt is recorded as abandoned for now. You can start a new funding attempt. KizzPay will continue reconciling the previous reference, and your wallet will only be credited if the provider confirms a successful payment.");
     } else {
       setStatus("warning");
       setMessage("This previous checkout is still marked as abandoned. Its reference remains available in Recent Funding Attempts for reconciliation.");
@@ -657,7 +657,11 @@ const { user, loading } = useAuth();
         setMessage("The provider response was interrupted. Your funding request is saved and KizzPay will check its status. Your wallet has not been credited.");
         return;
       }
-      if (!isAllowedPaystackCheckoutUrl(result.authorizationUrl)) {
+      if (!isAllowedPaystackCheckoutUrl(result.authorizationUrl, {
+        allowLocalMock: process.env.NODE_ENV === "development"
+          && process.env.NEXT_PUBLIC_ALLOW_LOCAL_MOCK_CHECKOUT === "true"
+          && process.env.NEXT_PUBLIC_USE_FIREBASE_EMULATORS === "true",
+      })) {
         throw new Error("Paystack returned an invalid secure checkout destination.");
       }
       try {
@@ -677,8 +681,9 @@ const { user, loading } = useAuth();
       window.location.assign(result.authorizationUrl);
     } catch (error) {
       setCheckoutClosed(true);
-      setStatus("error");
-      setMessage("Secure checkout could not start. Your funding request is saved; check its status before starting another payment.");
+      setStatus("warning");
+      setPaymentHeading("Checkout status not confirmed");
+      setMessage("KizzPay could not confirm whether checkout initialization completed. Keep this amount unchanged and use Continue to payment again to safely resume the same request. Your wallet has not been credited.");
     } finally { initializeLock.current = false; setBusy(false); }
   }
 

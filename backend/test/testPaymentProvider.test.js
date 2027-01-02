@@ -55,7 +55,7 @@ test("test provider verifies only a completed payment with matching owner, amoun
   assert.equal(wrongOwner.status, "mismatch");
 });
 
-test("test provider rejects duplicate references and invalid payment inputs", async () => {
+test("test provider resumes identical pending references and rejects conflicting or invalid inputs", async () => {
   const provider = createTestPaymentProvider();
   const payment = {
     reference: "kizzpay_test_ref_003",
@@ -65,10 +65,24 @@ test("test provider rejects duplicate references and invalid payment inputs", as
   };
 
   await provider.initialize(payment);
-  await assert.rejects(provider.initialize(payment), { code: "PAYMENT_REFERENCE_CONFLICT" });
+  const resumed = await provider.initialize(payment);
+  assert.equal(resumed.reference, payment.reference);
+  assert.equal(resumed.status, "pending");
+  assert.match(resumed.message, /Existing test payment initialization restored/);
+  await assert.rejects(
+    provider.initialize({ ...payment, amountMinor: 60000 }),
+    { code: "PAYMENT_REFERENCE_CONFLICT" },
+  );
+  await assert.rejects(
+    provider.initialize({ ...payment, customerUid: "customer-b" }),
+    { code: "PAYMENT_REFERENCE_CONFLICT" },
+  );
   await assert.rejects(provider.initialize({ ...payment, amountMinor: 0 }), /positive integer/);
   await assert.rejects(provider.initialize({ ...payment, currency: "EUR" }), /Unsupported payment currency/);
   await assert.rejects(provider.initialize({ ...payment, reference: "short" }), /valid payment reference/);
+
+  await provider.completeForTest(payment.reference);
+  await assert.rejects(provider.initialize(payment), { code: "PAYMENT_STATE_CONFLICT" });
 });
 
 test("test provider does not allow completing the same payment twice", async () => {

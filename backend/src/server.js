@@ -498,8 +498,14 @@ if (paymentProvider) {
   app.use("/api/wallet-funding", createWalletFundingRouter({
     requireFirebaseAuth,
     fundingService,
+    ...(paymentProvider.name === "local_mock"
+      ? { localMockPaymentProvider: paymentProvider, paymentStore }
+      : {}),
   }));
 
+  // Bank payout and Paystack webhook APIs require the validated Paystack
+  // Test Mode transfer provider. The local mock adapter is funding-only.
+  if (paymentProvider.name === "paystack_test") {
   // Bank payout APIs are mounted only when the validated Test Mode provider
   // is active. The store retains only verified recipient codes and masked
   // account details; all wallet reservations and settlements are backend-only.
@@ -560,7 +566,12 @@ if (paymentProvider) {
   } else {
     console.warn("Paystack Test Mode webhook endpoint is disabled until PAYSTACK_WEBHOOK_SECRET is configured.");
   }
+  }
 }
 
 app.use((req, res) => res.status(404).json({ error: "Route not found" }));
-app.listen(PORT, () => console.log(`KizzPay API running at http://localhost:${PORT}`));
+const HOST = process.env.HOST || (process.env.NODE_ENV === "development" ? "127.0.0.1" : "0.0.0.0");
+app.listen(PORT, HOST, () => {
+  const displayHost = HOST || "0.0.0.0";
+  console.log(`KizzPay API running at http://${displayHost}:${PORT}`);
+});

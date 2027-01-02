@@ -20,7 +20,7 @@ export function getFundingVerificationFailure(timedOut, errorMessage) {
 }
 
 
-export const FUNDING_CHECKOUT_TIMEOUT_MS = 5 * 60 * 1000;
+export const FUNDING_CHECKOUT_TIMEOUT_MS = 10 * 60 * 1000;
 
 export function getFundingCheckoutDeadline(checkoutLoadedAt) {
   if (!Number.isSafeInteger(checkoutLoadedAt) || checkoutLoadedAt < 0) return null;

@@ -1,11 +1,11 @@
 import { createPaystackTestProvider } from "./paystackTestProvider.js";
+import { createTestPaymentProvider } from "./testPaymentProvider.js";
+import { assertLocalMockCheckoutEnvironment } from "./localMockCheckoutGuard.js";
 
 /**
- * Explicit payment-provider selection.
- *
- * Payments default to disabled. This configuration intentionally supports
- * Paystack Test Mode only; live credentials and live provider modes are
- * rejected rather than silently accepted.
+ * Payments default to disabled. Paystack Test Mode is the only hosted
+ * provider. local_mock is an isolated browser acceptance adapter and is
+ * accepted only with the fail-closed emulator guard.
  */
 export function createConfiguredPaymentProvider({
   env = process.env,
@@ -15,12 +15,37 @@ export function createConfiguredPaymentProvider({
     ? env.PAYMENT_PROVIDER.trim().toLowerCase()
     : "disabled";
 
-  if (selected === "" || selected === "disabled") {
-    return null;
+  if (selected === "" || selected === "disabled") return null;
+
+  if (selected === "local_mock") {
+    const safety = assertLocalMockCheckoutEnvironment(env);
+    const frontend = new URL(String(env.FRONTEND_URL || "http://localhost:3000"));
+    if (!["localhost", "127.0.0.1", "[::1]"].includes(frontend.hostname)
+      || frontend.protocol !== "http:") {
+      throw new Error("Local mock checkout requires an HTTP loopback frontend URL.");
+    }
+    const testProvider = createTestPaymentProvider();
+    return Object.freeze({
+      name: "local_mock",
+      async initialize(input) {
+        const result = await testProvider.initialize(input);
+        return Object.freeze({
+          ...result,
+          authorizationUrl: new URL(
+            "/__test/checkout/" + encodeURIComponent(result.reference),
+            frontend.origin,
+          ).toString(),
+        });
+      },
+      verify: (input) => testProvider.verify(input),
+      listRefundsForTransaction: (input) => testProvider.listRefundsForTransaction(input),
+      completeForTest: (reference) => testProvider.completeForTest(reference),
+      emulatorProjectId: safety.projectId,
+    });
   }
 
   if (selected !== "paystack_test") {
-    throw new Error("Unsupported payment provider. Only disabled and paystack_test are allowed.");
+    throw new Error("Unsupported payment provider. Only disabled, paystack_test, and guarded local_mock are allowed.");
   }
 
   const secretKey = env.PAYSTACK_SECRET_KEY;
@@ -33,8 +58,6 @@ export function createConfiguredPaymentProvider({
     const configuredFrontend = String(env.FRONTEND_URL || (env.NODE_ENV !== "production" ? "http://localhost:3000" : ""));
     const frontend = new URL(configuredFrontend);
     const isLoopback = ["localhost", "127.0.0.1", "[::1]"].includes(frontend.hostname);
-    // Paystack redirects the customer's browser, so a loopback callback is
-    // valid for local testing even though Paystack cannot call localhost as a webhook.
     if ((frontend.protocol === "https:" && !isLoopback)
       || (frontend.protocol === "http:" && isLoopback)) {
       callbackUrl = new URL("/dashboard/fund-wallet", frontend.origin).toString();

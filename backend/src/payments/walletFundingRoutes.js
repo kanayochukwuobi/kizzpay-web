@@ -30,7 +30,7 @@ function statusForFundingError(error) {
  * Customer funding routes. The owner UID is always taken from verified
  * Firebase middleware; request bodies never select an account owner.
  */
-export function createWalletFundingRouter({ requireFirebaseAuth, fundingService }) {
+export function createWalletFundingRouter({ requireFirebaseAuth, fundingService, localMockPaymentProvider, paymentStore }) {
   if (typeof requireFirebaseAuth !== "function") {
     throw new TypeError("Wallet funding routes require Firebase authentication middleware.");
   }
@@ -143,6 +143,70 @@ export function createWalletFundingRouter({ requireFirebaseAuth, fundingService 
       });
     }
   });
+
+  // A successful-payment simulator is exposed only when the server has selected
+  // the guarded local_mock provider. It marks the provider-side test payment as
+  // successful; the normal /verify route remains responsible for wallet credit.
+  if (localMockPaymentProvider?.name === "local_mock"
+    && typeof localMockPaymentProvider.completeForTest === "function"
+    && paymentStore && typeof paymentStore.get === "function") {
+    router.post("/test/complete", createUserRateLimiter({
+      windowMs: 60_000, maxRequests: 6, operation: "local-mock-funding-complete",
+    }), async (req, res) => {
+      const reference = req.body?.reference;
+      if (typeof reference !== "string" || !/^kizzpay_[a-f0-9]{32}$/.test(reference)) {
+        return res.status(400).set("Cache-Control", "no-store").json({
+          code: "PAYMENT_REFERENCE_INVALID",
+          error: "A valid local test payment reference is required.",
+        });
+      }
+
+      try {
+        const payment = await paymentStore.get(reference);
+        if (!payment || payment.ownerUid !== req.firebaseUser.uid) {
+          return res.status(404).set("Cache-Control", "no-store").json({
+            code: "PAYMENT_NOT_FOUND",
+            error: "Payment was not found.",
+          });
+        }
+        if (payment.status !== "pending"
+          || payment.initializationStatus !== "ready"
+          || payment.customerCheckoutState === "abandoned") {
+          return res.status(409).set("Cache-Control", "no-store").json({
+            code: "PAYMENT_STATE_CONFLICT",
+            error: "This local checkout can no longer be completed.",
+          });
+        }
+
+        const completion = await localMockPaymentProvider.completeForTest(reference);
+        if (!completion || completion.reference !== reference || completion.status !== "success"
+          || completion.domain !== "test" || completion.amountMinor !== payment.amountMinor
+          || completion.currency !== payment.currency) {
+          const error = new Error("The local test provider returned an invalid completion result.");
+          error.code = "PAYMENT_PROVIDER_RESPONSE_INVALID";
+          throw error;
+        }
+
+        return res.status(200).set("Cache-Control", "no-store").json({
+          reference,
+          status: "success",
+          credited: false,
+          amountMinor: payment.amountMinor,
+          currency: payment.currency,
+          message: "The local simulator marked this payment successful. KizzPay will verify it before crediting the wallet.",
+        });
+      } catch (error) {
+        const status = statusForFundingError(error);
+        console.error("Local mock checkout completion failed:", error?.code || "LOCAL_MOCK_COMPLETION_FAILED");
+        return res.status(status).set("Cache-Control", "no-store").json({
+          code: typeof error?.code === "string" ? error.code : "LOCAL_MOCK_COMPLETION_FAILED",
+          error: status === 409
+            ? "This local checkout cannot be completed again."
+            : "Unable to complete the local test checkout.",
+        });
+      }
+    });
+  }
 
   router.post("/verify", createUserRateLimiter({ windowMs: 60_000, maxRequests: 30, operation: "funding-verify" }), async (req, res) => {
     const reference = req.body?.reference;

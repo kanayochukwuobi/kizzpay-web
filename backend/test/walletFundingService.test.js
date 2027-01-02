@@ -205,6 +205,78 @@ test("wallet funding initialization reuses one reference for the same idempotenc
   assert.equal(initializeCalls, 1);
 });
 
+test("local mock provider can initialize its loopback checkout without a provider access code", async () => {
+  const provider = {
+    name: "local_mock",
+    async initialize({ reference }) {
+      return {
+        reference,
+        status: "pending",
+        authorizationUrl: "http://localhost:3000/__test/checkout/" + reference,
+        accessCode: null,
+      };
+    },
+    async verify() { return { verified: false, status: "pending" }; },
+  };
+  const { service, payments } = makeHarness({ provider });
+  const initialized = await service.initialize({
+    ownerUid: "customer-a",
+    amount: "100.00",
+    idempotencyKey: "funding-intent-key-localmock-001",
+  });
+  assert.equal(initialized.status, "pending");
+  assert.equal(initialized.authorizationUrl, "http://localhost:3000/__test/checkout/" + initialized.reference);
+  assert.equal(initialized.accessCode, null);
+  const stored = payments.get(initialized.reference);
+  assert.equal(stored.initializationStatus, "ready");
+  assert.equal(stored.checkoutAuthorizationUrl, initialized.authorizationUrl);
+  assert.equal(stored.checkoutAccessCode, null);
+});
+
+test("local mock retry restores an interrupted reservation using the original reference", async () => {
+  let initializeCalls = 0;
+  const provider = {
+    name: "local_mock",
+    async initialize({ reference }) {
+      initializeCalls += 1;
+      if (initializeCalls === 1) throw new Error("simulated interruption");
+      return {
+        reference,
+        status: "pending",
+        authorizationUrl: "http://localhost:3000/__test/checkout/" + reference,
+        accessCode: null,
+      };
+    },
+    async verify() { return { verified: false, status: "pending" }; },
+  };
+  const { service, payments, getLedgerPostCount } = makeHarness({ provider });
+  const input = {
+    ownerUid: "customer-a",
+    amount: "100.00",
+    idempotencyKey: "funding-intent-key-localmock-recovery-001",
+  };
+  let firstError;
+  try {
+    await service.initialize(input);
+  } catch (error) {
+    firstError = error;
+  }
+  assert.match(firstError.paymentReference, /^kizzpay_[a-f0-9]{32}$/);
+  assert.equal(payments.get(firstError.paymentReference).initializationStatus, "uncertain");
+
+  const restored = await service.initialize(input);
+  assert.equal(initializeCalls, 2);
+  assert.equal(restored.replayed, true);
+  assert.equal(restored.reference, firstError.paymentReference);
+  assert.equal(
+    restored.authorizationUrl,
+    "http://localhost:3000/__test/checkout/" + firstError.paymentReference,
+  );
+  assert.equal(payments.get(restored.reference).initializationStatus, "ready");
+  assert.equal(payments.size, 1);
+  assert.equal(getLedgerPostCount(), 0);
+});
+
 test("replayed funding initialization restores the same checkout session", async () => {
   let initializeCalls = 0;
   const provider = {

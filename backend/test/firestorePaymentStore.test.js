@@ -148,11 +148,12 @@ function makeFakeFirestore({ collideNextCreate = false } = {}) {
   return { db, documents };
 }
 
-function makeStore() {
+function makeStore({ allowLocalCheckout = false } = {}) {
   const fake = makeFakeFirestore();
   const store = createFirestorePaymentStore({
     db: fake.db,
     serverTimestamp: () => "SERVER_TIMESTAMP",
+    allowLocalCheckout,
   });
   return { ...fake, store };
 }
@@ -212,6 +213,101 @@ test("stores and replays the same owner-bound checkout session", async () => {
   assert.equal(replay.payment.initializationStatus, "ready");
   assert.equal(replay.payment.checkoutAuthorizationUrl, "https://checkout.paystack.com/test-session");
   assert.equal(replay.payment.checkoutAccessCode, "test-access-code");
+});
+
+test("persists a loopback local-mock checkout only when explicitly enabled", async () => {
+  const reference = payment().reference;
+  const url = "http://localhost:3000/__test/checkout/" + reference;
+  const { store, documents } = makeStore({ allowLocalCheckout: true });
+  await store.reserveInitialization(payment(), "funding-intent-key-localmock-001");
+  await store.markInitializationReady(reference, "customer-a", {
+    authorizationUrl: url,
+    accessCode: null,
+  });
+  const stored = [...documents.entries()].find(([documentPath, entry]) =>
+    documentPath.startsWith("walletPayments/") && entry.reference === reference)?.[1];
+  assert.equal(stored.initializationStatus, "ready");
+  assert.equal(stored.checkoutAuthorizationUrl, url);
+  assert.equal(stored.checkoutAccessCode, null);
+
+  const disabled = makeStore();
+  await disabled.store.reserveInitialization(payment(), "funding-intent-key-localmock-002");
+  await assert.rejects(
+    () => disabled.store.markInitializationReady(reference, "customer-a", {
+      authorizationUrl: url,
+      accessCode: null,
+    }),
+    /initialized checkout session/,
+  );
+});
+
+test("explicit local-mock store can safely finish an uncertain initialization", async () => {
+  const reference = payment().reference;
+  const url = "http://localhost:3000/__test/checkout/" + reference;
+  const { store, documents } = makeStore({ allowLocalCheckout: true });
+  await store.reserveInitialization(payment(), "funding-intent-key-localmock-recover-001");
+  const interrupted = await store.markInitializationUncertain(reference, "customer-a");
+  assert.equal(interrupted.status, "uncertain");
+
+  const restored = await store.reserveInitialization(
+    payment({ reference: "kizzpay_ffffffffffffffffffffffffffffffff" }),
+    "funding-intent-key-localmock-recover-001",
+  );
+  assert.equal(restored.created, false);
+  assert.equal(restored.payment.reference, reference);
+  assert.equal(restored.payment.initializationStatus, "uncertain");
+
+  await store.markInitializationReady(reference, "customer-a", {
+    authorizationUrl: url,
+    accessCode: null,
+  });
+  const savedPayment = [...documents.entries()].find(([path]) => path.startsWith("walletPayments/"))[1];
+  const savedRequest = [...documents.entries()].find(([path]) => path.startsWith("walletFundingRequests/"))[1];
+  assert.equal(savedPayment.initializationStatus, "ready");
+  assert.equal(savedPayment.checkoutAuthorizationUrl, url);
+  assert.equal(savedPayment.checkoutAccessCode, null);
+  assert.equal(savedRequest.status, "ready");
+});
+
+test("non-local provider cannot complete an uncertain initialization", async () => {
+  const reference = payment().reference;
+  const { store, documents } = makeStore();
+  await store.reserveInitialization(payment(), "funding-intent-key-paystack-uncertain-001");
+  await store.markInitializationUncertain(reference, "customer-a");
+  await assert.rejects(
+    () => store.markInitializationReady(reference, "customer-a", {
+      authorizationUrl: "https://checkout.paystack.com/test-session",
+      accessCode: "test-access-code",
+    }),
+    { code: "PAYMENT_STATE_CONFLICT" },
+  );
+  const savedPayment = [...documents.entries()].find(([path]) => path.startsWith("walletPayments/"))[1];
+  const savedRequest = [...documents.entries()].find(([path]) => path.startsWith("walletFundingRequests/"))[1];
+  assert.equal(savedPayment.initializationStatus, "uncertain");
+  assert.equal(savedRequest.status, "uncertain");
+});
+
+test("local-mock checkout persistence rejects non-loopback and non-test destinations", async () => {
+  const reference = payment().reference;
+  const invalidUrls = [
+    "http://example.com:3000/__test/checkout/" + reference,
+    "http://localhost:3001/__test/checkout/" + reference,
+    "http://localhost:3000/__test/checkout/not-a-reference",
+    "https://localhost:3000/__test/checkout/" + reference,
+    "http://localhost:3000/__test/checkout/" + reference + "?redirect=elsewhere",
+    "http://user@localhost:3000/__test/checkout/" + reference,
+  ];
+  for (const url of invalidUrls) {
+    const { store } = makeStore({ allowLocalCheckout: true });
+    await store.reserveInitialization(payment(), "funding-intent-key-localmock-" + invalidUrls.indexOf(url));
+    await assert.rejects(
+      () => store.markInitializationReady(reference, "customer-a", {
+        authorizationUrl: url,
+        accessCode: null,
+      }),
+      /approved payment URL/,
+    );
+  }
 });
 
 test("a late initialization error cannot mark an already-credited payment uncertain", async () => {

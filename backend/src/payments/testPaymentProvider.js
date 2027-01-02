@@ -30,9 +30,26 @@ export function createTestPaymentProvider() {
         throw new TypeError("An authenticated customer is required.");
       }
       if (payments.has(reference)) {
-        const error = new Error("Payment reference already exists.");
-        error.code = "PAYMENT_REFERENCE_CONFLICT";
-        throw error;
+        const existing = payments.get(reference);
+        const sameInitialization = existing.amountMinor === amountMinor
+          && existing.currency === currency
+          && existing.customerUid === customerUid.trim();
+        if (!sameInitialization) {
+          const error = new Error("Payment reference already exists with different initialization details.");
+          error.code = "PAYMENT_REFERENCE_CONFLICT";
+          throw error;
+        }
+        if (existing.status !== "pending") {
+          const error = new Error("A completed test payment cannot be initialized again.");
+          error.code = "PAYMENT_STATE_CONFLICT";
+          throw error;
+        }
+        return Object.freeze({
+          reference,
+          status: "pending",
+          authorizationUrl: null,
+          message: "Existing test payment initialization restored. No real payment has been requested.",
+        });
       }
 
       const payment = Object.freeze({

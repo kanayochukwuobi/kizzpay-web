@@ -4,7 +4,7 @@ import express from "express";
 import { createWalletFundingRouter } from "../src/payments/walletFundingRoutes.js";
 import { createWalletFundingAttemptsRouter } from "../src/payments/walletFundingAttemptsRoutes.js";
 
-function makeApp({ uid = "customer-a", service, paymentStore, authenticated = true } = {}) {
+function makeApp({ uid = "customer-a", service, paymentStore, localMockPaymentProvider = null, authenticated = true } = {}) {
   const app = express();
   app.use(express.json());
   const auth = (req, res, next) => {
@@ -26,6 +26,8 @@ function makeApp({ uid = "customer-a", service, paymentStore, authenticated = tr
   app.use("/api/wallet-funding", createWalletFundingRouter({
     requireFirebaseAuth: auth,
     fundingService,
+    localMockPaymentProvider,
+    paymentStore,
   }));
   return app;
 }
@@ -400,3 +402,129 @@ test("previously credited payments with unavailable refund verification return H
   assert.equal(body.credited, false);
 });
 
+
+
+test("local mock completion marks only the authenticated owner's ready payment as provider-successful", async () => {
+  const reference = "kizzpay_0123456789abcdef0123456789abcdef";
+  let providerCalls = 0;
+  let receivedReference = null;
+  const paymentStore = {
+    async get(value) {
+      assert.equal(value, reference);
+      return {
+        reference,
+        ownerUid: "customer-a",
+        amountMinor: 25000,
+        currency: "NGN",
+        status: "pending",
+        initializationStatus: "ready",
+        customerCheckoutState: null,
+      };
+    },
+  };
+  const localMockPaymentProvider = {
+    name: "local_mock",
+    async completeForTest(value) {
+      providerCalls += 1;
+      receivedReference = value;
+      return { reference: value, status: "success", amountMinor: 25000, currency: "NGN", domain: "test" };
+    },
+  };
+  const service = { async initialize() {}, async verify() {} };
+  const response = await request(
+    makeApp({ service, paymentStore, localMockPaymentProvider }),
+    "/api/wallet-funding/test/complete",
+    { reference, ownerUid: "attacker-selected-user" },
+  );
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    reference,
+    status: "success",
+    credited: false,
+    amountMinor: 25000,
+    currency: "NGN",
+    message: "The local simulator marked this payment successful. KizzPay will verify it before crediting the wallet.",
+  });
+  assert.equal(receivedReference, reference);
+  assert.equal(providerCalls, 1);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+});
+
+test("local mock completion hides a payment owned by another customer", async () => {
+  const reference = "kizzpay_0123456789abcdef0123456789abcdef";
+  let providerCalls = 0;
+  const paymentStore = {
+    async get() {
+      return {
+        reference,
+        ownerUid: "customer-b",
+        amountMinor: 25000,
+        currency: "NGN",
+        status: "pending",
+        initializationStatus: "ready",
+      };
+    },
+  };
+  const localMockPaymentProvider = {
+    name: "local_mock",
+    async completeForTest() { providerCalls += 1; },
+  };
+  const response = await request(
+    makeApp({ service: { async initialize() {}, async verify() {} }, paymentStore, localMockPaymentProvider }),
+    "/api/wallet-funding/test/complete",
+    { reference },
+  );
+  assert.equal(response.status, 404);
+  assert.equal(providerCalls, 0);
+});
+
+test("local mock completion rejects abandoned or unresolved checkout sessions", async () => {
+  const reference = "kizzpay_0123456789abcdef0123456789abcdef";
+  for (const payment of [
+    { ownerUid: "customer-a", status: "pending", initializationStatus: "ready", customerCheckoutState: "abandoned" },
+    { ownerUid: "customer-a", status: "pending", initializationStatus: "uncertain", customerCheckoutState: null },
+    { ownerUid: "customer-a", status: "credited", initializationStatus: "ready", customerCheckoutState: null },
+  ]) {
+    let providerCalls = 0;
+    const response = await request(
+      makeApp({
+        service: { async initialize() {}, async verify() {} },
+        paymentStore: { async get() { return { ...payment, reference, amountMinor: 25000, currency: "NGN" }; } },
+        localMockPaymentProvider: { name: "local_mock", async completeForTest() { providerCalls += 1; } },
+      }),
+      "/api/wallet-funding/test/complete",
+      { reference },
+    );
+    assert.equal(response.status, 409);
+    assert.equal(providerCalls, 0);
+  }
+});
+
+test("local mock completion is not mounted for non-mock providers", async () => {
+  const reference = "kizzpay_0123456789abcdef0123456789abcdef";
+  const response = await request(
+    makeApp({
+      service: { async initialize() {}, async verify() {} },
+      paymentStore: { async get() { throw new Error("must not run"); } },
+      localMockPaymentProvider: { name: "paystack_test", async completeForTest() { throw new Error("must not run"); } },
+    }),
+    "/api/wallet-funding/test/complete",
+    { reference },
+  );
+  assert.equal(response.status, 404);
+});
+
+test("local mock completion rejects malformed references before reading payment state", async () => {
+  let readCalls = 0;
+  const response = await request(
+    makeApp({
+      service: { async initialize() {}, async verify() {} },
+      paymentStore: { async get() { readCalls += 1; return null; } },
+      localMockPaymentProvider: { name: "local_mock", async completeForTest() { throw new Error("must not run"); } },
+    }),
+    "/api/wallet-funding/test/complete",
+    { reference: "not-a-payment-reference" },
+  );
+  assert.equal(response.status, 400);
+  assert.equal(readCalls, 0);
+});

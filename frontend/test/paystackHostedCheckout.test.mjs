@@ -26,7 +26,7 @@ test("Paystack hosted checkout rejects untrusted, insecure and malformed destina
 
 test("wallet funding navigates to the hosted Paystack page and does not load InlineJS", () => {
   const source = readFileSync(new URL("../app/dashboard/fund-wallet/page.tsx", import.meta.url), "utf8");
-  assert.match(source, /isAllowedPaystackCheckoutUrl\(result\.authorizationUrl\)/);
+  assert.match(source, /isAllowedPaystackCheckoutUrl\(result\.authorizationUrl, \{/);
   assert.match(source, /window\.location\.assign\(result\.authorizationUrl\)/);
   assert.doesNotMatch(source, /PaystackPop|resumeTransaction|js\.paystack\.co\/v2\/inline\.js/);
 });
@@ -45,4 +45,65 @@ test("fund wallet Back action is non-blocking and returns to Dashboard", () => {
   assert.ok(source.includes("function requestLeaveFundingPage() {"));
   assert.ok(source.includes('router.push("/dashboard")'));
   assert.doesNotMatch(source, /showLeaveDialog|Leave payment page\?/);
+});
+
+test("local mock checkout URLs are accepted only for explicit same-origin loopback development", () => {
+  const previousNodeEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = "development";
+  try {
+    const options = { allowLocalMock: true, expectedOrigin: "http://localhost:3000" };
+    assert.equal(
+      isAllowedPaystackCheckoutUrl(
+        "http://localhost:3000/__test/checkout/kizzpay_0123456789abcdef0123456789abcdef",
+        options,
+      ),
+      true,
+    );
+    for (const value of [
+      "http://127.0.0.1:3000/__test/checkout/kizzpay_0123456789abcdef0123456789abcdef",
+      "http://localhost:3001/__test/checkout/kizzpay_0123456789abcdef0123456789abcdef",
+      "http://localhost:3000/__test/checkout/not-a-reference",
+      "https://localhost:3000/__test/checkout/kizzpay_0123456789abcdef0123456789abcdef",
+    ]) {
+      assert.equal(isAllowedPaystackCheckoutUrl(value, options), false, value);
+    }
+    assert.equal(
+      isAllowedPaystackCheckoutUrl(
+        "http://localhost:3000/__test/checkout/kizzpay_0123456789abcdef0123456789abcdef",
+        { allowLocalMock: false, expectedOrigin: "http://localhost:3000" },
+      ),
+      false,
+    );
+  } finally {
+    if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previousNodeEnv;
+  }
+});
+test("local mock checkout offers authenticated success simulation and returns through normal verification", () => {
+  const client = readFileSync(
+    new URL("../app/%255F_test/checkout/[reference]/LocalMockCheckoutClient.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(client, /useAuth/);
+  assert.match(client, /Simulate successful payment/);
+  assert.match(client, /\/api\/wallet-funding\/test\/complete/);
+  assert.match(client, /window\.location\.replace\(/);
+  assert.match(client, /dashboard\/fund-wallet\?reference=/);
+  assert.match(client, /Return to KizzPay without paying/);
+});
+
+test("local checkout route is server-guarded and returns after ten minutes", () => {
+  const source = readFileSync(
+    new URL("../app/%255F_test/checkout/[reference]/page.tsx", import.meta.url),
+    "utf8",
+  );
+  const client = readFileSync(
+    new URL("../app/%255F_test/checkout/[reference]/LocalMockCheckoutClient.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /process\.env\.NODE_ENV !== "development"/);
+  assert.match(source, /ALLOW_LOCAL_MOCK_CHECKOUT/);
+  assert.match(source, /NEXT_PUBLIC_USE_FIREBASE_EMULATORS/);
+  assert.match(client, /10 \* 60 \* 1000/);
+  assert.match(client, /cancelled=1/);
 });
