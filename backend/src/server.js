@@ -498,6 +498,9 @@ if (paymentProvider) {
   app.use("/api/wallet-funding", createWalletFundingRouter({
     requireFirebaseAuth,
     fundingService,
+    ...(paymentProvider.name === "local_mock"
+      ? { localMockPaymentProvider: paymentProvider, paymentStore }
+      : {}),
   }));
 
   // Bank payout and Paystack webhook APIs require the validated Paystack
